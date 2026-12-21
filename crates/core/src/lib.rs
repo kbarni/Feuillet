@@ -10,6 +10,7 @@ pub mod history;
 pub mod id;
 pub mod model;
 pub mod ops;
+pub mod props;
 pub mod selection;
 pub mod slash;
 pub mod spans;

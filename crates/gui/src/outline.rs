@@ -1,8 +1,9 @@
 //! The outline: the document's headings in a side panel (`Ctrl+Shift+O`). The heading of the section the
 //! caret is in is marked; a click or Enter on a heading moves the caret there. Arrows move between
-//! headings (egui focus), Escape goes back to the text.
+//! headings (egui focus), Escape goes back to the text. Dragging a heading, or `Alt+↑/↓` on it, moves its
+//! whole section.
 
-use egui::{RichText, Ui};
+use egui::{Key, Modifiers, RichText, Sense, Stroke, Ui};
 use feuillet_core::{BlockId, BlockKind, Document};
 
 use crate::i18n::tr;
@@ -37,21 +38,36 @@ pub fn section_of(doc: &Document, headings: &[Heading], block: BlockId) -> Optio
         .rposition(|h| doc.index_of(h.block).is_some_and(|i| i <= at))
 }
 
+/// What the user did in the outline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Go to this heading.
+    Go(BlockId),
+    /// Move this heading's section past its previous or next sibling.
+    Move { heading: BlockId, up: bool },
+    /// Move this heading's section right before a block (`None`: to the end).
+    MoveTo {
+        heading: BlockId,
+        before: Option<BlockId>,
+    },
+}
+
 #[derive(Debug, Default)]
 pub struct Outline {
     /// Headings as of `rev`.
     cache: Option<(u64, Vec<Heading>)>,
-    focus_pending: bool,
+    /// Give keyboard focus to this heading on the next frame; `Some(None)`: to the current one.
+    focus_pending: Option<Option<BlockId>>,
 }
 
 impl Outline {
     /// Moves keyboard focus to the current heading on the next frame.
     pub fn focus(&mut self) {
-        self.focus_pending = true;
+        self.focus_pending = Some(None);
     }
 
-    /// Shows the headings; returns the one chosen.
-    pub fn show(&mut self, ui: &mut Ui, doc: &Document, caret_block: BlockId) -> Option<BlockId> {
+    /// Shows the headings; returns what the user did.
+    pub fn show(&mut self, ui: &mut Ui, doc: &Document, caret_block: BlockId) -> Option<Action> {
         let rev = doc.revision();
         if self.cache.as_ref().is_none_or(|(r, _)| *r != rev) {
             self.cache = Some((rev, headings(doc)));
@@ -71,7 +87,8 @@ impl Outline {
         let row_h =
             ui.text_style_height(&egui::TextStyle::Button) + ui.spacing().item_spacing.y + 4.0;
         let mut chosen = None;
-        let focus = std::mem::take(&mut self.focus_pending);
+        let focus = self.focus_pending.take();
+        let line = Stroke::new(2.0, ui.visuals().selection.stroke.color);
         egui::ScrollArea::vertical().auto_shrink(false).show_rows(
             ui,
             row_h,
@@ -89,17 +106,58 @@ impl Outline {
                             RichText::new(&h.text)
                         };
                         let on = current == Some(i);
-                        let r = ui.selectable_label(on, label);
+                        let r = ui.selectable_label(on, label).interact(Sense::drag());
                         // Screen readers hear the current section as the selected item of the list.
                         ui.ctx().accesskit_node_builder(r.id, |n| {
                             n.set_role(egui::accesskit::Role::ListItem);
                             n.set_selected(on);
                         });
-                        if on && focus {
-                            r.request_focus();
+                        match focus {
+                            Some(Some(b)) if b == h.block => r.request_focus(),
+                            Some(None) if on => r.request_focus(),
+                            _ => {}
                         }
                         if r.clicked() {
-                            chosen = Some(h.block);
+                            chosen = Some(Action::Go(h.block));
+                        }
+                        if r.has_focus() {
+                            let alt = |key| {
+                                ui.input_mut(|i| {
+                                    i.consume_key(Modifiers::ALT, key)
+                                        || i.consume_key(Modifiers::ALT | Modifiers::SHIFT, key)
+                                })
+                            };
+                            for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
+                                if alt(key) {
+                                    chosen = Some(Action::Move {
+                                        heading: h.block,
+                                        up,
+                                    });
+                                    // Keep the focus on the moved heading.
+                                    self.focus_pending = Some(Some(h.block));
+                                }
+                            }
+                        }
+                        r.dnd_set_drag_payload(h.block);
+                        // Dropping on the upper half of a row puts the section before that heading, on
+                        // the lower half before the next one.
+                        if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
+                            let upper = pointer.y < r.rect.center().y;
+                            let before = if upper {
+                                Some(h.block)
+                            } else {
+                                heads.get(i + 1).map(|n| n.block)
+                            };
+                            if r.dnd_hover_payload::<BlockId>().is_some() {
+                                let y = if upper { r.rect.top() } else { r.rect.bottom() };
+                                ui.painter().hline(r.rect.x_range(), y, line);
+                            }
+                            if let Some(dragged) = r.dnd_release_payload::<BlockId>() {
+                                chosen = Some(Action::MoveTo {
+                                    heading: *dragged,
+                                    before,
+                                });
+                            }
                         }
                     });
                 }

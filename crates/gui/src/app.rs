@@ -11,8 +11,9 @@ use crate::commands::{self, Command};
 use crate::editor::EditorView;
 use crate::fonts::Faces;
 use crate::i18n::tr;
-use crate::outline::Outline;
+use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
+use crate::properties::{Change, Properties};
 use crate::session::{Session, Status};
 use crate::sidebar::{Action, Library};
 use crate::theme::Tokens;
@@ -31,6 +32,8 @@ pub struct App {
     outline: Outline,
     /// The outline panel is shown.
     outline_open: bool,
+    properties: Properties,
+    properties_open: bool,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     title: String,
@@ -53,6 +56,8 @@ impl App {
             palette: Palette::default(),
             outline: Outline::default(),
             outline_open: false,
+            properties: Properties::default(),
+            properties_open: false,
             notice: None,
             title: String::new(),
             words: 0,
@@ -208,17 +213,40 @@ impl App {
                 None => {}
             }
         }
-        if self.outline_open && self.has_doc {
+        if (self.outline_open || self.properties_open) && self.has_doc {
             let caret = self.view.editor.selection().head.block;
             let mut chosen = None;
+            let mut change = None;
             Panel::right("outline")
                 .resizable(true)
-                .default_size(220.0)
+                .default_size(240.0)
                 .show(ui, |ui| {
-                    chosen = self.outline.show(ui, self.view.editor.doc(), caret);
+                    if self.properties_open {
+                        let fm = self.view.editor.doc().front_matter.as_deref();
+                        egui::ScrollArea::vertical()
+                            .id_salt("properties")
+                            .max_height(ui.available_height() * 0.5)
+                            .show(ui, |ui| change = self.properties.show(ui, fm));
+                        ui.add_space(12.0);
+                    }
+                    if self.outline_open {
+                        chosen = self.outline.show(ui, self.view.editor.doc(), caret);
+                    }
                 });
-            if let Some(block) = chosen {
-                self.view.go_to_block(block);
+            let now = ui.input(|i| i.time);
+            if let Some(change) = change {
+                self.apply_property_change(change, now);
+            }
+            match chosen {
+                Some(outline::Action::Go(block)) => self.view.go_to_block(block),
+                Some(outline::Action::Move { heading, up }) => {
+                    self.view.editor.move_section(Some(heading), up, now);
+                }
+                Some(outline::Action::MoveTo { heading, before }) => {
+                    self.view.editor.move_section_to(heading, before, now);
+                    self.view.go_to_block(heading);
+                }
+                None => {}
             }
         }
         self.banner(ui);
@@ -240,6 +268,20 @@ impl App {
         }
     }
 
+    fn apply_property_change(&mut self, change: Change, now: f64) {
+        let ed = &mut self.view.editor;
+        let result = match &change {
+            Change::Set(key, value) => ed.set_property(key, value, now),
+            Change::Add(key, value) => ed.add_property(key, value, now),
+            Change::Remove(key) => ed.remove_property(key, now),
+            Change::Yaml(text) => ed.set_properties_yaml(text, now),
+        };
+        match result {
+            Ok(()) => self.properties.applied(&change),
+            Err(e) => self.properties.refuse(prop_error(&e).to_owned()),
+        }
+    }
+
     fn run_app_command(&mut self, cmd: Command) {
         match cmd {
             Command::Palette => self.palette.open(),
@@ -247,6 +289,14 @@ impl App {
             Command::FocusLibrary => {
                 if let Some(lib) = &mut self.library {
                     lib.focus();
+                }
+            }
+            Command::ToggleProperties => {
+                self.properties_open = !self.properties_open;
+                if self.properties_open {
+                    self.properties.focus();
+                } else {
+                    self.view.focus();
                 }
             }
             Command::ToggleOutline => {
@@ -452,5 +502,18 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         App::ui(self, ui);
+    }
+}
+
+fn prop_error(e: &feuillet_core::props::PropError) -> &'static str {
+    use feuillet_core::props::PropError;
+    match e {
+        PropError::Unrecognised => tr("The properties of this file can't be edited here."),
+        PropError::BadKey => tr("A property name is one line, without a colon or #."),
+        PropError::Duplicate => tr("A property with this name already exists."),
+        PropError::NoSuchKey => tr("This property no longer exists."),
+        PropError::Delimiter => {
+            tr("A line of three dashes or dots would end the properties early.")
+        }
     }
 }

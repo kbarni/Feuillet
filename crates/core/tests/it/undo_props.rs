@@ -26,6 +26,11 @@ enum Cmd {
     Check,
     CopyPaste((usize, usize)),
     Replace((char, bool)),
+    MoveBlocks(bool),
+    MoveSection(bool),
+    DeleteBlocks,
+    Duplicate,
+    FrontMatter(Option<String>),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -47,6 +52,11 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Check),
         (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
         (proptest::char::range('a', 'e'), any::<bool>()).prop_map(Cmd::Replace),
+        any::<bool>().prop_map(Cmd::MoveBlocks),
+        any::<bool>().prop_map(Cmd::MoveSection),
+        Just(Cmd::DeleteBlocks),
+        Just(Cmd::Duplicate),
+        proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
     ]
 }
 
@@ -122,6 +132,11 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::LineBreak => ed.line_break(t),
         Cmd::Divider => ed.insert_divider(t),
         Cmd::Check => ed.toggle_checked(t),
+        Cmd::MoveBlocks(up) => ed.move_blocks(*up, t),
+        Cmd::MoveSection(up) => ed.move_section(None, *up, t),
+        Cmd::DeleteBlocks => ed.delete_blocks(t),
+        Cmd::Duplicate => ed.duplicate_blocks(t),
+        Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);

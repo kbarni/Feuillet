@@ -153,7 +153,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (`editor/`), library sidebar, autosave and the external-change prompt (`session.rs`), command table
   (`commands.rs`). Not in M1: folder picker, delete/rename/trash. M2 started: the palette (`palette.rs`,
   `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document; find and
-  replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`).
+  replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
+  sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document
+  properties (`core::props`, `gui/src/properties.rs`).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
   `core`, `md`, `store` and `gui` (binary `feuillet`); the others of design §5.2 come with their

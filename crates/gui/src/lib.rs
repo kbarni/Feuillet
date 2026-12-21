@@ -7,6 +7,7 @@ pub mod fonts;
 pub mod i18n;
 pub mod outline;
 pub mod palette;
+pub mod properties;
 pub mod sample;
 pub mod session;
 pub mod sidebar;

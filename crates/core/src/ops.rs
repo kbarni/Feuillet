@@ -3,7 +3,7 @@
 //! anything) when they don't hold.
 
 use crate::id::BlockId;
-use crate::model::{Block, BlockKind, Document};
+use crate::model::{Block, BlockKind, Document, NewBlock};
 use crate::spans::{self, Span};
 use crate::text::{byte_of, char_len};
 
@@ -55,6 +55,30 @@ pub enum Op {
         block: BlockId,
         from: Vec<Span>,
         to: Vec<Span>,
+    },
+    /// Moves `count` blocks, starting with `first` at index `from`, so that `first` ends at index `to`.
+    MoveBlocks {
+        first: BlockId,
+        count: usize,
+        from: usize,
+        to: usize,
+    },
+    /// Inserts a whole block at index `at`.
+    InsertBlock {
+        at: usize,
+        id: BlockId,
+        block: NewBlock,
+    },
+    /// Removes the block at index `at`; `id` and `block` describe it, for the inverse.
+    RemoveBlock {
+        at: usize,
+        id: BlockId,
+        block: NewBlock,
+    },
+    /// Replaces the YAML front matter (`None`: no front matter).
+    SetFrontMatter {
+        from: Option<String>,
+        to: Option<String>,
     },
 }
 
@@ -143,6 +167,20 @@ impl Op {
                 from: to,
                 to: from,
             },
+            Op::MoveBlocks {
+                first,
+                count,
+                from,
+                to,
+            } => Op::MoveBlocks {
+                first,
+                count,
+                from: to,
+                to: from,
+            },
+            Op::InsertBlock { at, id, block } => Op::RemoveBlock { at, id, block },
+            Op::RemoveBlock { at, id, block } => Op::InsertBlock { at, id, block },
+            Op::SetFrontMatter { from, to } => Op::SetFrontMatter { from: to, to: from },
         }
     }
 
@@ -260,6 +298,61 @@ impl Op {
                     return Err(OpError::Mismatch);
                 }
                 doc.block_mut(idx).spans = to.clone();
+            }
+            Op::MoveBlocks {
+                first,
+                count,
+                from,
+                to,
+            } => {
+                let n = doc.len();
+                if idx_of(doc, *first)? != *from
+                    || *count == 0
+                    || from + count > n
+                    || to + count > n
+                {
+                    return Err(OpError::Mismatch);
+                }
+                doc.move_blocks(*from, *count, *to);
+            }
+            Op::InsertBlock { at, id, block } => {
+                if *at > doc.len() || doc.index_of(*id).is_some() {
+                    return Err(OpError::Mismatch);
+                }
+                let len = char_len(&block.text);
+                if block.spans.iter().any(|s| s.end > len) {
+                    return Err(OpError::OutOfRange);
+                }
+                doc.insert_block(
+                    *at,
+                    Block {
+                        id: *id,
+                        kind: block.kind.clone(),
+                        text: block.text.clone(),
+                        spans: block.spans.clone(),
+                        indent: block.indent,
+                        rev: 0,
+                    },
+                );
+            }
+            Op::RemoveBlock { at, id, block } => {
+                let b = doc.blocks().get(*at).ok_or(OpError::Mismatch)?;
+                let same = b.id == *id
+                    && b.kind == block.kind
+                    && b.text == block.text
+                    && b.spans == block.spans
+                    && b.indent == block.indent;
+                // A document always keeps one block.
+                if !same || doc.len() < 2 {
+                    return Err(OpError::Mismatch);
+                }
+                doc.remove_block(*at);
+            }
+            Op::SetFrontMatter { from, to } => {
+                if doc.front_matter != *from {
+                    return Err(OpError::Mismatch);
+                }
+                doc.set_front_matter(to.clone());
             }
         }
         Ok(())

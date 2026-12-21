@@ -71,7 +71,7 @@ impl Block {
 }
 
 /// A block to build a document from.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewBlock {
     pub kind: BlockKind,
     pub text: String,
@@ -246,10 +246,24 @@ impl Document {
     }
 
     pub(crate) fn remove_block(&mut self, idx: usize) -> Block {
+        self.bump();
         let removed = self.blocks.remove(idx);
         self.index.remove(&removed.id);
         self.reindex(idx);
         removed
+    }
+
+    /// Moves `count` blocks from index `from` so the first lands at index `to` (an index in the result).
+    pub(crate) fn move_blocks(&mut self, from: usize, count: usize, to: usize) {
+        self.bump();
+        let moved: Vec<Block> = self.blocks.drain(from..from + count).collect();
+        self.blocks.splice(to..to, moved);
+        self.reindex(from.min(to));
+    }
+
+    pub(crate) fn set_front_matter(&mut self, front_matter: Option<String>) {
+        self.bump();
+        self.front_matter = front_matter;
     }
 
     /// Updates the index for blocks from `from` on, after an insert or remove shifted them.

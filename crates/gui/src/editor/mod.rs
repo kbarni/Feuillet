@@ -3,6 +3,7 @@
 //! [`feuillet_core::Editor`] commands only (CLAUDE.md, rule 12).
 
 mod find;
+mod handles;
 mod layout;
 
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use egui::{
     ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use feuillet_core::slash::{self, SlashEntry};
-use feuillet_core::{BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
+use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
 use crate::commands::Command;
 use crate::i18n::tr;
@@ -96,6 +97,12 @@ pub struct EditorView {
     refocus: bool,
     /// The find bar, when open.
     find: Option<find::FindBar>,
+    /// The block whose handle is being dragged, and the gap it would drop into.
+    handle_drag: Option<(BlockId, Option<usize>)>,
+    /// The block menu: the block it acts on, where it opens, and the pass it opened in.
+    block_menu: Option<(BlockId, Pos2, u64)>,
+    /// Where the block handle was drawn last frame; presses there are the handle's, not the text's.
+    handle_rect: Option<Rect>,
     pub stats: Stats,
 }
 
@@ -123,6 +130,9 @@ impl EditorView {
             last_copy: None,
             refocus: false,
             find: None,
+            handle_drag: None,
+            block_menu: None,
+            handle_rect: None,
             stats: Stats::default(),
         }
     }
@@ -181,6 +191,8 @@ impl EditorView {
                 self.relayout(ui, width, tokens);
 
                 self.paint(ui, viewport, tokens);
+                // After the page's own response, so the handle gets the pointer over it.
+                self.block_handles(ui, id, width, tokens);
 
                 let caret = self
                     .caret_rect(self.editor.selection().head)
@@ -220,6 +232,7 @@ impl EditorView {
                 self.scroll_to_top = false;
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
+                self.block_menu(ui);
             });
     }
 
@@ -773,7 +786,8 @@ impl EditorView {
 
         // A press on a menu, toolbar or popover above the page belongs to it.
         let on_page = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
-        if pressed && on_page && response.contains_pointer() {
+        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos));
+        if pressed && on_page && !on_handle && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
                 ui.memory_mut(|m| m.interrupt_ime());

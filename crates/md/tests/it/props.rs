@@ -104,3 +104,23 @@ proptest! {
         prop_assert_eq!(write_blocks(None, &back), md);
     }
 }
+
+proptest! {
+    /// Properties set by the panel survive a save and a reopen, whatever the document starts with.
+    #[test]
+    fn properties_survive_write_and_parse(
+        title in "[a-zé :#,'\"-]{0,12}",
+        tags in proptest::collection::vec("[a-zé :#,'\"-]{1,8}", 0..3),
+        first in block(),
+    ) {
+        use feuillet_core::props::{self, Value};
+        let fail = |e: props::PropError| TestCaseError::fail(e.to_string());
+        let fm = props::set(None, "title", &Value::Text(title.trim().to_owned())).map_err(fail)?;
+        let tags = Value::List(tags.iter().map(|t| t.trim().to_owned()).collect());
+        let fm = props::set(fm.as_deref(), "tags", &tags).map_err(fail)?;
+        let written = write_blocks(fm.as_deref(), &[first]);
+        let parsed = parse(&written);
+        prop_assert_eq!(&parsed.front_matter, &fm);
+        prop_assert_eq!(props::properties(parsed.front_matter.as_deref()), props::properties(fm.as_deref()));
+    }
+}

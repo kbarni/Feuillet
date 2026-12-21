@@ -931,6 +931,332 @@ impl Editor {
         });
     }
 
+    // ---- moving, deleting and duplicating blocks -------------------------------------------------------
+
+    /// Moves blocks `from..from + count` so the first ends at index `to`, then fixes list nesting around
+    /// them (an item can be at most one level deeper than the item above it).
+    fn move_range(&mut self, from: usize, count: usize, to: usize) -> Result<(), OpError> {
+        if from == to || count == 0 {
+            return Ok(());
+        }
+        let first = self.doc.blocks()[from].id;
+        self.run(Op::MoveBlocks {
+            first,
+            count,
+            from,
+            to,
+        })?;
+        // The moved blocks and the block after them, and the blocks around the place they left.
+        let last = self.doc.len().saturating_sub(1);
+        let mut fix: Vec<usize> = (to..=to + count).map(|i| i.min(last)).collect();
+        fix.extend([from.min(last), (from + count).min(last)]);
+        fix.sort_unstable();
+        fix.dedup();
+        for i in fix {
+            self.clamp_indent(i)?;
+        }
+        Ok(())
+    }
+
+    /// Lowers block `i`'s nesting to what the block above allows, and the following blocks after it.
+    fn clamp_indent(&mut self, i: usize) -> Result<(), OpError> {
+        let mut i = i;
+        while let Some(b) = self.doc.blocks().get(i) {
+            let max = match i.checked_sub(1).map(|p| &self.doc.blocks()[p]) {
+                Some(prev) if prev.kind.nests() && b.kind.nests() => prev.indent.saturating_add(1),
+                _ => 0,
+            };
+            if b.indent <= max {
+                return Ok(());
+            }
+            let id = b.id;
+            self.set_indent_op(id, max)?;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    /// `Alt+↑` / `Alt+↓`: moves the selected blocks one block up or down. The selection moves with them.
+    pub fn move_blocks(&mut self, up: bool, now: f64) {
+        let blocks = self.selected_block_indices();
+        let (Some(&a), Some(&b)) = (blocks.first(), blocks.last()) else {
+            return;
+        };
+        let count = b - a + 1;
+        let to = if up {
+            match a.checked_sub(1) {
+                Some(t) => t,
+                None => return,
+            }
+        } else if b + 1 < self.doc.len() {
+            a + 1
+        } else {
+            return;
+        };
+        self.edit(EditKind::Other, now, |ed| {
+            ed.move_range(a, count, to)?;
+            Ok(ed.sel)
+        });
+    }
+
+    /// The blocks of the section a heading starts: up to the next heading of the same or a higher level.
+    pub fn section_range(&self, heading: BlockId) -> Option<std::ops::Range<usize>> {
+        let i = self.doc.index_of(heading)?;
+        let BlockKind::Heading(level) = self.doc.blocks()[i].kind else {
+            return None;
+        };
+        let end = self.doc.blocks()[i + 1..]
+            .iter()
+            .position(|b| matches!(b.kind, BlockKind::Heading(l) if l <= level))
+            .map_or(self.doc.len(), |k| i + 1 + k);
+        Some(i..end)
+    }
+
+    /// The heading whose section holds the caret.
+    fn caret_section(&self) -> Option<BlockId> {
+        let at = self.doc.index_of(self.sel.head.block)?;
+        self.doc.blocks()[..=at]
+            .iter()
+            .rev()
+            .find(|b| matches!(b.kind, BlockKind::Heading(_)))
+            .map(|b| b.id)
+    }
+
+    /// Moves a section (a heading and its content) above the previous section of the same level, or below
+    /// the next one. Sections don't leave their parent: nothing happens at the first or last sibling.
+    /// `heading` is the caret's section when `None`.
+    pub fn move_section(&mut self, heading: Option<BlockId>, up: bool, now: f64) {
+        let Some(h) = heading.or_else(|| self.caret_section()) else {
+            return;
+        };
+        let Some(range) = self.section_range(h) else {
+            return;
+        };
+        let BlockKind::Heading(level) = self.doc.blocks()[range.start].kind else {
+            return;
+        };
+        let sibling =
+            |b: &crate::model::Block| matches!(b.kind, BlockKind::Heading(l) if l <= level);
+        let to = if up {
+            let Some(p) = self.doc.blocks()[..range.start].iter().rposition(sibling) else {
+                return;
+            };
+            if self.doc.blocks()[p].kind != BlockKind::Heading(level) {
+                return;
+            }
+            p
+        } else {
+            let Some(next) = self.doc.blocks().get(range.end) else {
+                return;
+            };
+            if next.kind != BlockKind::Heading(level) {
+                return;
+            }
+            let Some(next_range) = self.section_range(next.id) else {
+                return;
+            };
+            next_range.end - range.len()
+        };
+        let (from, count) = (range.start, range.len());
+        self.edit(EditKind::Other, now, |ed| {
+            ed.move_range(from, count, to)?;
+            Ok(ed.sel)
+        });
+    }
+
+    /// Moves a section so it starts right before block `before` (`None`: at the end), for dragging in the
+    /// outline. Nothing happens when `before` is inside the section.
+    pub fn move_section_to(&mut self, heading: BlockId, before: Option<BlockId>, now: f64) {
+        let Some(range) = self.section_range(heading) else {
+            return;
+        };
+        let target = match before {
+            Some(b) => match self.doc.index_of(b) {
+                Some(t) => t,
+                None => return,
+            },
+            None => self.doc.len(),
+        };
+        if range.contains(&target) || target == range.end {
+            return;
+        }
+        let to = if target > range.start {
+            target - range.len()
+        } else {
+            target
+        };
+        let (from, count) = (range.start, range.len());
+        self.edit(EditKind::Other, now, |ed| {
+            ed.move_range(from, count, to)?;
+            Ok(ed.sel)
+        });
+    }
+
+    /// Moves blocks `first..=last` so they start right before `before` (`None`: at the end), for dragging
+    /// a block's handle. Nothing happens when `before` is one of them.
+    pub fn move_blocks_to(
+        &mut self,
+        first: BlockId,
+        last: BlockId,
+        before: Option<BlockId>,
+        now: f64,
+    ) {
+        let (Some(a), Some(b)) = (self.doc.index_of(first), self.doc.index_of(last)) else {
+            return;
+        };
+        let (a, b) = (a.min(b), a.max(b));
+        let target = match before {
+            Some(id) => match self.doc.index_of(id) {
+                Some(t) => t,
+                None => return,
+            },
+            None => self.doc.len(),
+        };
+        if (a..=b + 1).contains(&target) {
+            return;
+        }
+        let count = b - a + 1;
+        let to = if target > a { target - count } else { target };
+        self.edit(EditKind::Other, now, |ed| {
+            ed.move_range(a, count, to)?;
+            Ok(ed.sel)
+        });
+    }
+
+    fn remove_op(&mut self, at: usize) -> Result<(), OpError> {
+        let b = &self.doc.blocks()[at];
+        let op = Op::RemoveBlock {
+            at,
+            id: b.id,
+            block: NewBlock {
+                kind: b.kind.clone(),
+                text: b.text.clone(),
+                spans: b.spans.clone(),
+                indent: b.indent,
+            },
+        };
+        self.run(op)
+    }
+
+    /// Deletes the selected blocks whole (the block menu). The caret goes to the block that took their
+    /// place; deleting every block leaves one empty paragraph.
+    pub fn delete_blocks(&mut self, now: f64) {
+        let blocks = self.selected_block_indices();
+        let (Some(&a), Some(&b)) = (blocks.first(), blocks.last()) else {
+            return;
+        };
+        self.edit(EditKind::Other, now, |ed| {
+            if b - a + 1 == ed.doc.len() {
+                let id = ed.doc.new_id();
+                ed.run(Op::InsertBlock {
+                    at: ed.doc.len(),
+                    id,
+                    block: NewBlock::new(BlockKind::Paragraph, ""),
+                })?;
+            }
+            for i in (a..=b).rev() {
+                ed.remove_op(i)?;
+            }
+            let at = a.min(ed.doc.len() - 1);
+            ed.clamp_indent(at)?;
+            Ok(Selection::caret(Pos::new(ed.doc.blocks()[at].id, 0)))
+        });
+    }
+
+    /// Inserts a copy of the selected blocks after them, and selects the copy.
+    pub fn duplicate_blocks(&mut self, now: f64) {
+        let blocks = self.selected_block_indices();
+        let (Some(&a), Some(&b)) = (blocks.first(), blocks.last()) else {
+            return;
+        };
+        self.edit(EditKind::Other, now, |ed| {
+            let mut ids = Vec::new();
+            for (k, i) in (a..=b).enumerate() {
+                let src = &ed.doc.blocks()[i];
+                let block = NewBlock {
+                    kind: src.kind.clone(),
+                    text: src.text.clone(),
+                    spans: src.spans.clone(),
+                    indent: src.indent,
+                };
+                let id = ed.doc.new_id();
+                ed.run(Op::InsertBlock {
+                    at: b + 1 + k,
+                    id,
+                    block,
+                })?;
+                ids.push(id);
+            }
+            let (Some(&first), Some(&last)) = (ids.first(), ids.last()) else {
+                return Ok(ed.sel);
+            };
+            let end = ed.block(last)?.char_len();
+            Ok(Selection {
+                anchor: Pos::new(first, 0),
+                head: Pos::new(last, end),
+            })
+        });
+    }
+
+    /// Sets a document property (adding it when new), as one undo step.
+    pub fn set_property(
+        &mut self,
+        key: &str,
+        value: &crate::props::Value,
+        now: f64,
+    ) -> Result<(), crate::props::PropError> {
+        let fm = crate::props::set(self.doc.front_matter.as_deref(), key, value)?;
+        self.set_front_matter(fm, now);
+        Ok(())
+    }
+
+    /// Adds an empty property. Refused when the key is taken.
+    pub fn add_property(
+        &mut self,
+        key: &str,
+        value: &crate::props::Value,
+        now: f64,
+    ) -> Result<(), crate::props::PropError> {
+        let fm = self.doc.front_matter.as_deref();
+        if crate::props::properties(fm).iter().any(|p| p.key == key) {
+            return Err(crate::props::PropError::Duplicate);
+        }
+        self.set_property(key, value, now)
+    }
+
+    /// Removes a document property, as one undo step.
+    pub fn remove_property(&mut self, key: &str, now: f64) -> Result<(), crate::props::PropError> {
+        let fm = crate::props::remove(self.doc.front_matter.as_deref(), key)?;
+        self.set_front_matter(fm, now);
+        Ok(())
+    }
+
+    /// Replaces the YAML between the `---` lines ("Edit as YAML"); empty text removes the front matter.
+    pub fn set_properties_yaml(
+        &mut self,
+        yaml: &str,
+        now: f64,
+    ) -> Result<(), crate::props::PropError> {
+        let fm = crate::props::with_body(self.doc.front_matter.as_deref(), yaml)?;
+        self.set_front_matter(fm, now);
+        Ok(())
+    }
+
+    /// Replaces the whole front matter, delimiters included.
+    pub fn set_front_matter(&mut self, front_matter: Option<String>, now: f64) {
+        let from = self.doc.front_matter.clone();
+        if from == front_matter {
+            return;
+        }
+        self.edit(EditKind::Other, now, |ed| {
+            ed.run(Op::SetFrontMatter {
+                from,
+                to: front_matter,
+            })?;
+            Ok(ed.sel)
+        });
+    }
+
     // ---- Markdown shortcuts ---------------------------------------------------------------------------
 
     fn apply_input_rules(&mut self, now: f64) {

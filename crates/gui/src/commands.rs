@@ -32,6 +32,12 @@ pub enum Command {
     LineBreak,
     /// Pastes the clipboard as plain text; handled by the view.
     PastePlain,
+    MoveUp,
+    MoveDown,
+    MoveSectionUp,
+    MoveSectionDown,
+    DuplicateBlocks,
+    DeleteBlocks,
     /// Find and replace in the document; handled by the view.
     Find,
     Replace,
@@ -42,10 +48,12 @@ pub enum Command {
     NewDocument,
     FocusLibrary,
     ToggleOutline,
+    ToggleProperties,
 }
 
-pub const ALL: [Command; 32] = [
+pub const ALL: [Command; 39] = [
     Command::ToggleOutline,
+    Command::ToggleProperties,
     Command::Find,
     Command::Replace,
     Command::FindNext,
@@ -72,6 +80,12 @@ pub const ALL: [Command; 32] = [
     Command::Checklist,
     Command::Quote,
     Command::Divider,
+    Command::MoveUp,
+    Command::MoveDown,
+    Command::MoveSectionUp,
+    Command::MoveSectionDown,
+    Command::DuplicateBlocks,
+    Command::DeleteBlocks,
     Command::ToggleChecked,
     Command::Indent,
     Command::Outdent,
@@ -112,6 +126,12 @@ impl Command {
             Command::Outdent => tr("Outdent"),
             Command::LineBreak => tr("Line break"),
             Command::PastePlain => tr("Paste as plain text"),
+            Command::MoveUp => tr("Move block up"),
+            Command::MoveDown => tr("Move block down"),
+            Command::MoveSectionUp => tr("Move section up"),
+            Command::MoveSectionDown => tr("Move section down"),
+            Command::DuplicateBlocks => tr("Duplicate block"),
+            Command::DeleteBlocks => tr("Delete block"),
             Command::Find => tr("Find in document"),
             Command::Replace => tr("Find and replace"),
             Command::FindNext => tr("Next match"),
@@ -120,6 +140,7 @@ impl Command {
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Go to the library"),
             Command::ToggleOutline => tr("Show or hide the outline"),
+            Command::ToggleProperties => tr("Show or hide the properties"),
         }
     }
 
@@ -153,6 +174,12 @@ impl Command {
             Command::Outdent => k(Modifiers::SHIFT, Key::Tab),
             Command::LineBreak => k(Modifiers::SHIFT, Key::Enter),
             Command::PastePlain => k(ctrl_shift, Key::V),
+            Command::MoveUp => k(Modifiers::ALT, Key::ArrowUp),
+            Command::MoveDown => k(Modifiers::ALT, Key::ArrowDown),
+            Command::MoveSectionUp => k(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowUp),
+            Command::MoveSectionDown => k(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowDown),
+            Command::DuplicateBlocks => k(ctrl_shift, Key::D),
+            Command::DeleteBlocks => k(ctrl_shift, Key::K),
             Command::Find => k(ctrl, Key::F),
             Command::Replace => k(ctrl, Key::H),
             Command::FindNext => k(Modifiers::NONE, Key::F3),
@@ -161,6 +188,7 @@ impl Command {
             Command::NewDocument => k(ctrl, Key::N),
             Command::FocusLibrary => k(ctrl_shift, Key::E),
             Command::ToggleOutline => k(ctrl_shift, Key::O),
+            Command::ToggleProperties => k(ctrl_shift, Key::I),
         })
     }
 
@@ -207,6 +235,7 @@ impl Command {
                 | Command::NewDocument
                 | Command::FocusLibrary
                 | Command::ToggleOutline
+                | Command::ToggleProperties
         )
     }
 
@@ -229,6 +258,12 @@ impl Command {
             Command::Checklist => ed.set_kind(list(false, Some(false)), now),
             Command::Quote => ed.set_kind(BlockKind::Quote, now),
             Command::Divider => ed.insert_divider(now),
+            Command::MoveUp => ed.move_blocks(true, now),
+            Command::MoveDown => ed.move_blocks(false, now),
+            Command::MoveSectionUp => ed.move_section(None, true, now),
+            Command::MoveSectionDown => ed.move_section(None, false, now),
+            Command::DuplicateBlocks => ed.duplicate_blocks(now),
+            Command::DeleteBlocks => ed.delete_blocks(now),
             Command::ToggleChecked => ed.toggle_checked(now),
             Command::Indent => ed.indent(1, now),
             Command::Outdent => ed.indent(-1, now),

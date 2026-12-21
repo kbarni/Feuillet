@@ -36,7 +36,7 @@ Priority: **P1** = first usable version, **P2** = soon after, **P3** = later or 
 | `/` menu | Fuzzy search, insert or convert a block, keyboard only | P1 |
 | Toolbar on selection | Bold, italic, link, highlight, code, turn into… | P1 |
 | Markdown shortcuts | `# ` → heading, `- ` → list, `[] ` → checklist, `> ` → quote, `**x**` → bold, `---` → divider | P1 |
-| Drag handle per block | Drag to move; click for the block menu (delete, duplicate, turn into, copy link) | P1 |
+| Drag handle per block | Drag to move (the selected blocks, when the handle's block is one of them); click for the block menu (delete, duplicate, turn into, copy link). Same actions as commands: `Alt+↑/↓`, `Ctrl+Shift+D`, `Ctrl+Shift+K` (M2: built, except "copy link", which waits for block links) | P1 |
 | Undo/redo | Typing grouped into bursts; each structural edit is its own step | P1 |
 | Callouts | `> [!note]`, `[!tip]`, `[!warning]`… with icon and colour | P2 |
 | Toggle blocks | Collapsible callout `> [!note]- Title` | P2 |
@@ -55,7 +55,7 @@ Priority: **P1** = first usable version, **P2** = soon after, **P3** = later or 
 | Footnotes | `[^1]`, edited in a popover, listed at the end | P2 |
 | Cross-references | `@fig:`, `@tbl:`, `@eq:`, `@sec:` with autocomplete; rendered as "Fig. 2" | P3 |
 | Citations | `[@smith2020]` from a BibTeX file or Zotero export, bibliography generated in a CSL style | P3 |
-| Outline sidebar | Headings list, click to jump, drag to reorder sections (M2: list, current section, jump by click or keyboard, `Ctrl+Shift+O`; reordering waits for a "move blocks" op in core) | P1 |
+| Outline sidebar | Headings list, click to jump, drag to reorder sections (built in M2: `Ctrl+Shift+O`; a section moves by drag or `Alt+↑/↓` on its heading, and `Alt+Shift+↑/↓` from the text moves the caret's section past its siblings) | P1 |
 | Word and character counts | Live, for the whole document or the selection | P1 |
 
 ### 2.3 Productivity
@@ -88,7 +88,7 @@ decided), no recent or favourite list in the sidebar, and no delete or rename (t
 later. A reload from disk starts a new undo history.
 | Snapshot history | Local snapshots every few minutes of editing; browse and restore, with a diff view | P2 |
 | Trash | Deleted documents go to the system trash | P1 |
-| Front matter | YAML properties (title, tags, date) shown as a small properties panel | P2 |
+| Front matter | YAML properties (title, tags, date) shown as a small properties panel (built in M2, `Ctrl+Shift+I`: one-line values and lists as fields, everything else kept byte for byte and changed with "Edit as YAML"; a change rewrites only its own lines) | P2 |
 
 ### 2.5 Import and export
 

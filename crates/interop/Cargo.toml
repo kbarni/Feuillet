@@ -13,12 +13,16 @@ craft-flow.workspace = true
 craft-wordmodel.workspace = true
 craft-docx.workspace = true
 craft-markdown.workspace = true
+craft-odf.workspace = true
+craft-html.workspace = true
+craft-latex.workspace = true
 typst.workspace = true
 typst-pdf.workspace = true
 typst-layout.workspace = true
 typst-kit.workspace = true
 
 [dev-dependencies]
+craft-odf.workspace = true
 craft-flow.workspace = true
 feuillet-md.workspace = true
 proptest.workspace = true

@@ -21,8 +21,10 @@ you have unsaved edits, Feuillet doesn't overwrite it: it asks which version to 
 
 Exporting (for example to a Word document) writes only the file you name in the save dialog. Importing a
 file reads it and creates a new `.md` document in your library folder (or next to the open document), under a
-name no other file uses; the imported file itself is not changed. Exported Word files carry the document's
-title, author, tags, description and date from its properties, as Word's own document properties. The open
+name no other file uses; the imported file itself is not changed. Exported files carry the document's
+title, author and tags from its properties (Word and OpenDocument files also its description and date), in
+the format's own place for them: document properties, the web page's `<head>`, or the PDF information of a
+LaTeX file. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 

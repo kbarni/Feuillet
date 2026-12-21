@@ -157,7 +157,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document
   properties (`core::props`, `gui/src/properties.rs`). M4 started: DOCX export and import (`crates/interop`, craft-libs at one
   pinned commit; `gui/src/interop.rs` for the dialogs, `Ctrl+E`); PDF export with typst
-  (`interop/src/pdf.rs`, design §5.6).
+  (`interop/src/pdf.rs`, design §5.6); ODT, HTML and LaTeX export.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
   `core`, `md`, `store`, `interop` and `gui` (binary `feuillet`); the others of design §5.2 come with their
@@ -169,7 +169,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   argument reopens the last one); `-- --sample 1000` opens a generated French sample document, never saved.
   Point it at a scratch folder when testing: it saves edits to real files.
 - **Checks:** besides rule 42, `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or
-  `OUT.pdf`) exports a file as Feuillet would (and `-- IN.docx` prints what it imports as);
+  `.pdf`, `.odt`, `.html`, `.tex`) exports a file as Feuillet would (and `-- IN.docx` prints what it imports as);
   `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU

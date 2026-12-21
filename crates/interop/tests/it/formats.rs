@@ -1,0 +1,88 @@
+//! ODT, HTML and LaTeX export: well-formed files that carry the text and name Feuillet as their writer.
+
+use feuillet_core::{BlockKind, Document, NewBlock};
+use feuillet_interop::{Format, export, import};
+
+fn doc() -> Document {
+    let mut d = Document::from_blocks(vec![
+        NewBlock::new(BlockKind::Heading(1), "Été & co"),
+        NewBlock::new(BlockKind::Paragraph, "50 % de $x$ {a} #1 <b> \\fin"),
+        NewBlock::new(
+            BlockKind::ListItem {
+                ordered: false,
+                checked: Some(true),
+            },
+            "fait",
+        ),
+    ]);
+    d.front_matter = Some("---\ntitle: Essai\nlang: fr\n---\n\n".into());
+    d
+}
+
+fn text(format: Format) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(String::from_utf8(export(&doc(), format)?)?)
+}
+
+#[test]
+fn every_export_names_feuillet_and_never_the_library_it_came_from()
+-> Result<(), Box<dyn std::error::Error>> {
+    for format in [
+        Format::Docx,
+        Format::Odt,
+        Format::Html,
+        Format::Latex,
+        Format::Pdf,
+    ] {
+        let bytes = export(&doc(), format)?;
+        let haystack = String::from_utf8_lossy(&bytes);
+        assert!(!haystack.contains("WordCraft"), "{format:?}");
+        // Zipped formats: the parts that name the writer.
+        let part = match format {
+            Format::Docx => Some("docProps/app.xml"),
+            Format::Odt => Some("meta.xml"),
+            _ => None,
+        };
+        if let Some(part) = part {
+            let mut pkg = craft_odf::Package::open(&bytes, &craft_odf::Limits::default())?;
+            let xml = String::from_utf8(pkg.read(part)?.ok_or(part)?)?;
+            assert!(
+                xml.contains("Feuillet") && !xml.contains("WordCraft"),
+                "{format:?}: {xml}"
+            );
+        }
+    }
+    assert!(text(Format::Html)?.contains("content=\"Feuillet\""));
+    assert!(text(Format::Latex)?.starts_with("% Written by Feuillet."));
+    Ok(())
+}
+
+#[test]
+fn html_and_latex_carry_the_text_safely() -> Result<(), Box<dyn std::error::Error>> {
+    let html = text(Format::Html)?;
+    assert!(html.contains("<html lang=\"fr\">"));
+    assert!(html.contains("<title>Essai</title>"));
+    assert!(html.contains("Été &amp; co"));
+    assert!(html.contains("&lt;b&gt;"), "markup in the text is escaped");
+
+    let tex = text(Format::Latex)?;
+    assert!(tex.contains("\\begin{document}") && tex.contains("\\end{document}"));
+    assert!(tex.contains("Été \\& co"));
+    assert!(
+        tex.contains("50 \\% de \\$x\\$ \\{a\\} \\#1"),
+        "special characters are escaped: {tex}"
+    );
+    assert!(tex.contains("\\item[$\\boxtimes$] fait") && tex.contains("\\usepackage{amssymb}"));
+    assert!(
+        !tex.contains('☒'),
+        "pdfLaTeX can't typeset the box character"
+    );
+    Ok(())
+}
+
+#[test]
+fn only_word_files_are_imported() {
+    for format in [Format::Pdf, Format::Odt, Format::Html, Format::Latex] {
+        assert!(!format.imports());
+        assert!(import(b"anything", format).is_err());
+    }
+}

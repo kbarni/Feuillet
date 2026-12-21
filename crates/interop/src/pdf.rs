@@ -196,8 +196,9 @@ impl Writer {
             fonts.join(", ")
         );
         // A language code sets hyphenation and quotes; only letters are passed on.
-        if let Some(l) =
-            lang.filter(|l| (2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase()))
+        if let Some(l) = lang
+            .and_then(|l| l.split('-').next())
+            .filter(|l| (2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase()))
         {
             let _ = write!(self.out, ", lang: {}", lit(l));
         }

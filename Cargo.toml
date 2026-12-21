@@ -19,6 +19,9 @@ craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30a
 craft-wordmodel = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-docx = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-markdown = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-odf = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["text"] }
+craft-html = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["flow"] }
+craft-latex = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 directories = "6.0"
 nucleo-matcher = "0.3"
 # PDF export (design §5.6, option A): typst compiled in-process, system fonts only (no embedded fonts).

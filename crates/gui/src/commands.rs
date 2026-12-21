@@ -51,14 +51,20 @@ pub enum Command {
     ToggleProperties,
     Export,
     ExportPdf,
+    ExportOdt,
+    ExportHtml,
+    ExportLatex,
     Import,
 }
 
-pub const ALL: [Command; 42] = [
+pub const ALL: [Command; 45] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::Export,
     Command::ExportPdf,
+    Command::ExportOdt,
+    Command::ExportHtml,
+    Command::ExportLatex,
     Command::Import,
     Command::Find,
     Command::Replace,
@@ -149,6 +155,9 @@ impl Command {
             Command::ToggleProperties => tr("Show or hide the properties"),
             Command::Export => tr("Export as Word document (.docx)…"),
             Command::ExportPdf => tr("Export as PDF…"),
+            Command::ExportOdt => tr("Export as OpenDocument text (.odt)…"),
+            Command::ExportHtml => tr("Export as web page (.html)…"),
+            Command::ExportLatex => tr("Export as LaTeX (.tex)…"),
             Command::Import => tr("Import a Word document (.docx)…"),
         }
     }
@@ -199,7 +208,11 @@ impl Command {
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
             Command::Export => k(ctrl, Key::E),
-            Command::Import | Command::ExportPdf => return None,
+            Command::Import
+            | Command::ExportPdf
+            | Command::ExportOdt
+            | Command::ExportHtml
+            | Command::ExportLatex => return None,
         })
     }
 
@@ -249,6 +262,9 @@ impl Command {
                 | Command::ToggleProperties
                 | Command::Export
                 | Command::ExportPdf
+                | Command::ExportOdt
+                | Command::ExportHtml
+                | Command::ExportLatex
                 | Command::Import
         )
     }

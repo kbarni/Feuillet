@@ -19,6 +19,9 @@ impl App {
         let (title, kind) = match format {
             Format::Docx => (tr("Export as Word document"), tr("Word document")),
             Format::Pdf => (tr("Export as PDF"), tr("PDF document")),
+            Format::Odt => (tr("Export as OpenDocument text"), tr("OpenDocument text")),
+            Format::Html => (tr("Export as web page"), tr("Web page")),
+            Format::Latex => (tr("Export as LaTeX"), tr("LaTeX document")),
         };
         let current = self.document_path();
         let stem = current.as_deref().and_then(Path::file_stem).map_or_else(

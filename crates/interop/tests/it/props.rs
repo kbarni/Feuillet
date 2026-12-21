@@ -82,12 +82,17 @@ proptest! {
         prop_assert_eq!(summary(&back.doc), summary(&expected(&doc)));
     }
 
-    /// Any document typesets: the generated typst never has a syntax error, whatever the text holds.
+    /// Any document typesets (the generated typst never has a syntax error, whatever the text holds) and
+    /// exports to the other formats.
     #[test]
     fn random_documents_export_to_pdf(blocks in prop::collection::vec(block(), 1..12)) {
         let doc = Document::from_blocks(valid(blocks));
         let pdf = export(&doc, Format::Pdf).map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert!(pdf.starts_with(b"%PDF-"));
+        for format in [Format::Odt, Format::Html, Format::Latex] {
+            let out = export(&doc, format).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
+            prop_assert!(!out.is_empty());
+        }
     }
 }
 

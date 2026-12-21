@@ -5,6 +5,7 @@
 //! Export never changes the document. Import builds a new document and reports what it couldn't bring
 //! over, so the UI can say so instead of dropping it silently.
 
+mod brand;
 mod flow;
 mod pdf;
 
@@ -19,22 +20,37 @@ pub enum Format {
     Docx,
     /// PDF, typeset with typst. Export only.
     Pdf,
+    /// OpenDocument text (LibreOffice). Export only for now.
+    Odt,
+    /// A standalone web page. Export only for now.
+    Html,
+    /// A LaTeX article that compiles with any TeX distribution. Export only.
+    Latex,
 }
 
 impl Format {
-    pub const ALL: [Format; 2] = [Format::Docx, Format::Pdf];
+    pub const ALL: [Format; 5] = [
+        Format::Docx,
+        Format::Pdf,
+        Format::Odt,
+        Format::Html,
+        Format::Latex,
+    ];
 
     /// The file extension, without the dot.
     pub fn extension(self) -> &'static str {
         match self {
             Format::Docx => "docx",
             Format::Pdf => "pdf",
+            Format::Odt => "odt",
+            Format::Html => "html",
+            Format::Latex => "tex",
         }
     }
 
     /// Whether files in this format can be imported.
     pub fn imports(self) -> bool {
-        self != Format::Pdf
+        self == Format::Docx
     }
 
     /// The format of a file name's extension.
@@ -91,20 +107,36 @@ pub fn export(doc: &Document, format: Format) -> Result<Vec<u8>, Error> {
     let flow = to_flow(doc);
     match format {
         Format::Docx => {
+            brand::docx();
             let word = craft_flow::to_doc(&flow);
             craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => {
-            let props = feuillet_core::props::properties(doc.front_matter.as_deref());
-            let lang = props
-                .iter()
-                .find(|p| p.key == "lang")
-                .and_then(|p| match &p.value {
-                    feuillet_core::props::Value::Text(t) => Some(t.as_str()),
-                    _ => None,
-                });
-            pdf::pdf(&flow, lang)
+        Format::Pdf => pdf::pdf(&flow, lang(doc).as_deref()),
+        Format::Odt => {
+            let bytes =
+                craft_odf::text::export(&craft_flow::to_doc(&flow)).map_err(Error::Write)?;
+            brand::odt(bytes)
         }
+        Format::Html => {
+            let lang = lang(doc).unwrap_or_else(|| "en".to_owned());
+            Ok(brand::html(craft_html::doc::export_flow(&flow, &lang)).into_bytes())
+        }
+        Format::Latex => {
+            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(&flow))).into_bytes())
+        }
+    }
+}
+
+/// The document's language (`lang:` in the front matter), when it is a plain language tag.
+fn lang(doc: &Document) -> Option<String> {
+    let props = feuillet_core::props::properties(doc.front_matter.as_deref());
+    match &props.iter().find(|p| p.key == "lang")?.value {
+        feuillet_core::props::Value::Text(t)
+            if !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') =>
+        {
+            Some(t.to_ascii_lowercase())
+        }
+        _ => None,
     }
 }
 
@@ -116,7 +148,12 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             let word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
             craft_flow::from_doc(&word)
         }
-        Format::Pdf => return Err(Error::Read("PDF files can't be imported".to_owned())),
+        Format::Pdf | Format::Odt | Format::Html | Format::Latex => {
+            return Err(Error::Read(format!(
+                "{} files can't be imported yet",
+                format.extension()
+            )));
+        }
     };
     let (doc, losses) = from_flow(&flow);
     Ok(Imported { doc, losses })

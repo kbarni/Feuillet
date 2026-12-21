@@ -39,6 +39,11 @@ impl Library {
         }
     }
 
+    /// The documents in the library, in tree order.
+    pub fn documents(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|e| !e.is_dir)
+    }
+
     /// Rescans on the next frame (after creating a document).
     pub fn refresh(&mut self) {
         self.scanned_at = None;
@@ -64,12 +69,15 @@ impl Library {
         ui.horizontal(|ui| {
             ui.strong(title);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let cmd = crate::commands::Command::NewDocument;
                 let tip = format!(
                     "{} ({})",
-                    tr("New document"),
-                    ui.ctx().format_shortcut(&new_shortcut())
+                    cmd.name(),
+                    cmd.shortcut_text(ui.ctx()).unwrap_or_default()
                 );
-                if ui.button("+").on_hover_text(&tip).clicked() {
+                let r = ui.button("+").on_hover_text(&tip);
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cmd.name()));
+                if r.clicked() {
                     action = Some(Action::New);
                 }
             });
@@ -154,15 +162,4 @@ fn fold_arrow(ui: &mut Ui, folded: bool) {
         color,
         egui::Stroke::NONE,
     ));
-}
-
-pub fn new_shortcut() -> egui::KeyboardShortcut {
-    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N)
-}
-
-pub fn focus_shortcut() -> egui::KeyboardShortcut {
-    egui::KeyboardShortcut::new(
-        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-        egui::Key::E,
-    )
 }

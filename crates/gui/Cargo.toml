@@ -16,6 +16,7 @@ feuillet-core.workspace = true
 feuillet-md.workspace = true
 feuillet-store.workspace = true
 fontique.workspace = true
+nucleo-matcher.workspace = true
 eframe.workspace = true
 egui.workspace = true
 

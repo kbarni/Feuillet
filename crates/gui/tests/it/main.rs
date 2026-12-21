@@ -2,4 +2,7 @@
 
 mod editing;
 mod files;
+mod find;
 mod formatting;
+mod outline;
+mod palette;

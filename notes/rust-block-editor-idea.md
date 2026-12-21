@@ -55,7 +55,7 @@ Priority: **P1** = first usable version, **P2** = soon after, **P3** = later or 
 | Footnotes | `[^1]`, edited in a popover, listed at the end | P2 |
 | Cross-references | `@fig:`, `@tbl:`, `@eq:`, `@sec:` with autocomplete; rendered as "Fig. 2" | P3 |
 | Citations | `[@smith2020]` from a BibTeX file or Zotero export, bibliography generated in a CSL style | P3 |
-| Outline sidebar | Headings list, click to jump, drag to reorder sections | P1 |
+| Outline sidebar | Headings list, click to jump, drag to reorder sections (M2: list, current section, jump by click or keyboard, `Ctrl+Shift+O`; reordering waits for a "move blocks" op in core) | P1 |
 | Word and character counts | Live, for the whole document or the selection | P1 |
 
 ### 2.3 Productivity
@@ -66,7 +66,8 @@ Priority: **P1** = first usable version, **P2** = soon after, **P3** = later or 
 | Links between documents | `[[Other note]]` and `[[Other note#Heading]]` with autocomplete; follow with `Ctrl+click` | P2 |
 | Backlinks | Panel listing every document that links to this one | P2 |
 | Links to a block | Copy a block's link (`^block-id`, Obsidian syntax) | P3 |
-| Command palette | `Ctrl+P`: open documents, run any command, fuzzy search | P1 |
+| Command palette | `Ctrl+P`: open documents, run any command, fuzzy search (built at the start of M2: commands with their shortcuts, library documents, recent ones first) | P1 |
+| Find and replace | `Ctrl+F` / `Ctrl+H` in the open document; case and accents ignored unless asked, whole words; replace one or all (one undo step), keeping the marks of the replaced text (built in M2) | P1 |
 | Search everywhere | `Ctrl+Shift+F` across the library, results grouped by document | P2 |
 | Open tasks view | Every unchecked `- [ ]` across the library, grouped by document | P3 |
 | Due dates | `📅 2026-12-24` or `@2026-12-24` in a task (Obsidian Tasks syntax) | P3 |
@@ -347,7 +348,7 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
 | GUI | `eframe`/`egui` 0.38 (stock, not the storytold fork) | glow (OpenGL) renderer, not wgpu: 13 MB instead of 29 MB; `egui_extras` for images |
 | Text shaping (if egui's falls short) | `cosmic-text` or `parley` | Only if needed for complex scripts or ligatures |
 | Markdown | `comrak` | GFM, math, footnotes, wiki links, alerts; own passes for the rest |
-| Fuzzy matching | `nucleo-matcher` | Palette and link autocomplete (M2); the `/` menu's few entries use simple prefix matching in `core::slash` |
+| Fuzzy matching | `nucleo-matcher` (MPL-2.0) | Palette (M2, built): commands and library documents, case- and accent-insensitive. Link autocomplete later; the `/` menu's few entries use simple prefix matching in `core::slash` |
 | System fonts | `fontique` | Finds the default sans-serif and monospace faces (also used by egui's system font provider) |
 | Syntax highlighting | `syntect` (via `egui_extras`) | Code blocks |
 | Math | to evaluate (§8): `typst` math layout, or LaTeX → MathML + own layout; `craft-math` for OMML/MathML export | |

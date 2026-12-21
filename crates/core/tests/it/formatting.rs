@@ -199,3 +199,26 @@ fn a_slash_command_replaces_the_typed_query_in_one_undo_step() {
     e.undo();
     assert_eq!(e.doc().blocks()[0].text, "note /tit");
 }
+
+#[test]
+fn replacing_keeps_marks_and_undoes_in_one_step() {
+    use feuillet_core::find::{FindOptions, find_all};
+    let mut e = Editor::new(Document::from_blocks([
+        feuillet_core::NewBlock::new(BlockKind::Paragraph, "un chat, le Chat")
+            .spans(vec![Span::new(3, 7, Mark::Bold)]),
+        feuillet_core::NewBlock::new(BlockKind::Paragraph, "chats"),
+    ]));
+    let found = find_all(e.doc(), "chat", FindOptions::default());
+    assert_eq!(found.len(), 3);
+    e.replace(&found, "chien", 0.0);
+    let texts: Vec<_> = e.doc().blocks().iter().map(|b| b.text.clone()).collect();
+    assert_eq!(texts, ["un chien, le chien", "chiens"]);
+    assert_eq!(
+        e.doc().blocks()[0].spans,
+        [Span::new(3, 8, Mark::Bold)],
+        "the bold word stays bold"
+    );
+    e.undo();
+    assert_eq!(e.doc().blocks()[0].text, "un chat, le Chat");
+    assert_eq!(e.doc().blocks()[1].text, "chats");
+}

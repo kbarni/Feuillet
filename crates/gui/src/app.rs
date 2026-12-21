@@ -7,11 +7,14 @@ use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::{Document, Editor};
 use feuillet_store::Prefs;
 
+use crate::commands::{self, Command};
 use crate::editor::EditorView;
 use crate::fonts::Faces;
 use crate::i18n::tr;
+use crate::outline::Outline;
+use crate::palette::{Doc, Item, Palette};
 use crate::session::{Session, Status};
-use crate::sidebar::{self, Action, Library};
+use crate::sidebar::{Action, Library};
 use crate::theme::Tokens;
 
 #[derive(Debug)]
@@ -24,6 +27,10 @@ pub struct App {
     library: Option<Library>,
     /// Preferences and where they are kept; `None` keeps nothing (tests, the sample).
     prefs: Option<(PathBuf, Prefs)>,
+    palette: Palette,
+    outline: Outline,
+    /// The outline panel is shown.
+    outline_open: bool,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     title: String,
@@ -43,6 +50,9 @@ impl App {
             has_doc: true,
             library: None,
             prefs: None,
+            palette: Palette::default(),
+            outline: Outline::default(),
+            outline_open: false,
             notice: None,
             title: String::new(),
             words: 0,
@@ -153,16 +163,18 @@ impl App {
         self.frame_ms = self.frame_ms * 0.9 + dt * 0.1;
 
         // App-wide shortcuts, before the editor sees the keys.
-        if ui.input_mut(|i| i.consume_shortcut(&sidebar::new_shortcut())) {
-            self.new_document();
-        }
-        if ui.input_mut(|i| i.consume_shortcut(&sidebar::focus_shortcut()))
-            && let Some(lib) = &mut self.library
-        {
-            lib.focus();
+        for cmd in commands::ALL.into_iter().filter(|c| c.is_app()) {
+            if let Some(sc) = cmd.shortcut()
+                && ui.input_mut(|i| i.consume_shortcut(&sc))
+            {
+                self.run_app_command(cmd);
+            }
         }
         // Escape outside the editor (sidebar, banners) gives the editor focus back.
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && ui.memory(|m| m.focused().is_none()) {
+        if !self.palette.is_open()
+            && ui.input(|i| i.key_pressed(egui::Key::Escape))
+            && ui.memory(|m| m.focused().is_none())
+        {
             self.view.focus();
         }
 
@@ -196,6 +208,19 @@ impl App {
                 None => {}
             }
         }
+        if self.outline_open && self.has_doc {
+            let caret = self.view.editor.selection().head.block;
+            let mut chosen = None;
+            Panel::right("outline")
+                .resizable(true)
+                .default_size(220.0)
+                .show(ui, |ui| {
+                    chosen = self.outline.show(ui, self.view.editor.doc(), caret);
+                });
+            if let Some(block) = chosen {
+                self.view.go_to_block(block);
+            }
+        }
         self.banner(ui);
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
@@ -206,11 +231,79 @@ impl App {
                     self.empty_state(ui);
                 }
             });
+        self.show_palette(ui, now);
         // The status bar is drawn before the editor, so show a changed count on the next frame.
         let words = self.view.word_count();
         if words != self.words {
             self.words = words;
             ui.ctx().request_repaint();
+        }
+    }
+
+    fn run_app_command(&mut self, cmd: Command) {
+        match cmd {
+            Command::Palette => self.palette.open(),
+            Command::NewDocument => self.new_document(),
+            Command::FocusLibrary => {
+                if let Some(lib) = &mut self.library {
+                    lib.focus();
+                }
+            }
+            Command::ToggleOutline => {
+                self.outline_open = !self.outline_open;
+                if self.outline_open {
+                    self.outline.focus();
+                } else {
+                    self.view.focus();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn show_palette(&mut self, ui: &Ui, now: f64) {
+        if !self.palette.is_open() {
+            return;
+        }
+        let docs: Vec<Doc> = self.library.as_ref().map_or_else(Vec::new, |lib| {
+            lib.documents()
+                .map(|e| Doc {
+                    path: e.path.clone(),
+                    name: e.name.clone(),
+                    folder: e
+                        .path
+                        .parent()
+                        .and_then(|p| p.strip_prefix(&lib.root).ok())
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                })
+                .collect()
+        });
+        let recent = self
+            .prefs
+            .as_ref()
+            .map(|(_, p)| p.recent.clone())
+            .unwrap_or_default();
+        let current = self.path().map(Path::to_path_buf);
+        let chosen = self
+            .palette
+            .show(ui.ctx(), &docs, &recent, current.as_deref());
+        match chosen {
+            Some(Item::Document(d)) => {
+                if current.as_deref() != Some(d.path.as_path()) {
+                    self.open(&d.path);
+                }
+                self.view.focus();
+            }
+            Some(Item::Command(cmd)) if cmd.is_app() => self.run_app_command(cmd),
+            Some(Item::Command(cmd)) => {
+                self.view.focus();
+                if self.has_doc {
+                    self.view.run_command(ui.ctx(), cmd, now);
+                }
+            }
+            None if !self.palette.is_open() => self.view.focus(),
+            None => {}
         }
     }
 
@@ -314,10 +407,11 @@ impl App {
             ui.add_space(ui.available_height() * 0.3);
             if self.library.is_some() {
                 ui.label(tr("Open a document from the library, or create one."));
+                let cmd = Command::NewDocument;
                 let label = format!(
                     "{} ({})",
-                    tr("New document"),
-                    ui.ctx().format_shortcut(&sidebar::new_shortcut())
+                    cmd.name(),
+                    cmd.shortcut_text(ui.ctx()).unwrap_or_default()
                 );
                 if ui.button(label).clicked() {
                     self.new_document();

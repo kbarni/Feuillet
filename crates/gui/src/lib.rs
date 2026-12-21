@@ -5,6 +5,8 @@ pub mod commands;
 pub mod editor;
 pub mod fonts;
 pub mod i18n;
+pub mod outline;
+pub mod palette;
 pub mod sample;
 pub mod session;
 pub mod sidebar;

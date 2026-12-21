@@ -25,6 +25,7 @@ enum Cmd {
     Divider,
     Check,
     CopyPaste((usize, usize)),
+    Replace((char, bool)),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -45,6 +46,7 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Divider),
         Just(Cmd::Check),
         (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
+        (proptest::char::range('a', 'e'), any::<bool>()).prop_map(Cmd::Replace),
     ]
 }
 
@@ -120,6 +122,10 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::LineBreak => ed.line_break(t),
         Cmd::Divider => ed.insert_divider(t),
         Cmd::Check => ed.toggle_checked(t),
+        Cmd::Replace((c, long)) => {
+            let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
+            ed.replace(&found, if *long { "é\nz" } else { "" }, t);
+        }
         Cmd::CopyPaste(at) => {
             let frag = ed.selected_fragment();
             let to = pick(ed, *at);

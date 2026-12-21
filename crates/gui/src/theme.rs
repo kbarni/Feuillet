@@ -22,6 +22,9 @@ pub struct Tokens {
     pub raw_text: Color32,
     pub raw_bg: Color32,
     pub divider: Color32,
+    /// Background of found text, and of the current match.
+    pub find_match: Color32,
+    pub find_current: Color32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
@@ -48,6 +51,11 @@ pub struct Tokens {
 impl Tokens {
     pub fn new(v: &Visuals, faces: Option<Faces>) -> Self {
         let rgb = Color32::from_rgb;
+        let (find_match, find_current) = if v.dark_mode {
+            (rgb(0x5a, 0x40, 0x18), rgb(0x9a, 0x5a, 0x10))
+        } else {
+            (rgb(0xff, 0xdc, 0xa8), rgb(0xff, 0xae, 0x52))
+        };
         let (page_bg, text, muted, link, code_bg, highlight_bg, raw_bg) = if v.dark_mode {
             (
                 rgb(0x1d, 0x1e, 0x20),
@@ -84,6 +92,8 @@ impl Tokens {
             raw_text: muted,
             raw_bg,
             divider: muted.gamma_multiply(0.6),
+            find_match,
+            find_current,
             page_width: 720.0,
             page_margin: 32.0,
             block_gap: 6.0,

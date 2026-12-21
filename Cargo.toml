@@ -14,6 +14,7 @@ feuillet-core = { path = "crates/core" }
 feuillet-md = { path = "crates/md" }
 feuillet-store = { path = "crates/store" }
 directories = "6.0"
+nucleo-matcher = "0.3"
 tempfile = "3.27"
 # glow (OpenGL) instead of the default wgpu renderer: a much smaller binary. Web-only features are left out.
 eframe = { version = "0.38.1", default-features = false, features = [

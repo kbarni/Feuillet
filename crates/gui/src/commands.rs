@@ -32,9 +32,27 @@ pub enum Command {
     LineBreak,
     /// Pastes the clipboard as plain text; handled by the view.
     PastePlain,
+    /// Find and replace in the document; handled by the view.
+    Find,
+    Replace,
+    FindNext,
+    FindPrevious,
+    /// App commands, handled by the app.
+    Palette,
+    NewDocument,
+    FocusLibrary,
+    ToggleOutline,
 }
 
-pub const ALL: [Command; 24] = [
+pub const ALL: [Command; 32] = [
+    Command::ToggleOutline,
+    Command::Find,
+    Command::Replace,
+    Command::FindNext,
+    Command::FindPrevious,
+    Command::Palette,
+    Command::NewDocument,
+    Command::FocusLibrary,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -94,6 +112,14 @@ impl Command {
             Command::Outdent => tr("Outdent"),
             Command::LineBreak => tr("Line break"),
             Command::PastePlain => tr("Paste as plain text"),
+            Command::Find => tr("Find in document"),
+            Command::Replace => tr("Find and replace"),
+            Command::FindNext => tr("Next match"),
+            Command::FindPrevious => tr("Previous match"),
+            Command::Palette => tr("Search commands and documents"),
+            Command::NewDocument => tr("New document"),
+            Command::FocusLibrary => tr("Go to the library"),
+            Command::ToggleOutline => tr("Show or hide the outline"),
         }
     }
 
@@ -127,6 +153,14 @@ impl Command {
             Command::Outdent => k(Modifiers::SHIFT, Key::Tab),
             Command::LineBreak => k(Modifiers::SHIFT, Key::Enter),
             Command::PastePlain => k(ctrl_shift, Key::V),
+            Command::Find => k(ctrl, Key::F),
+            Command::Replace => k(ctrl, Key::H),
+            Command::FindNext => k(Modifiers::NONE, Key::F3),
+            Command::FindPrevious => k(Modifiers::SHIFT, Key::F3),
+            Command::Palette => k(ctrl, Key::P),
+            Command::NewDocument => k(ctrl, Key::N),
+            Command::FocusLibrary => k(ctrl_shift, Key::E),
+            Command::ToggleOutline => k(ctrl_shift, Key::O),
         })
     }
 
@@ -155,6 +189,25 @@ impl Command {
             Command::Highlight => Mark::Highlight,
             _ => return None,
         })
+    }
+
+    /// Whether this is a find command: they work while the find bar has focus too.
+    pub fn is_find(self) -> bool {
+        matches!(
+            self,
+            Command::Find | Command::Replace | Command::FindNext | Command::FindPrevious
+        )
+    }
+
+    /// Whether the app runs this command, rather than the editor.
+    pub fn is_app(self) -> bool {
+        matches!(
+            self,
+            Command::Palette
+                | Command::NewDocument
+                | Command::FocusLibrary
+                | Command::ToggleOutline
+        )
     }
 
     /// Runs the command on the editor. Returns false for the commands the view handles itself

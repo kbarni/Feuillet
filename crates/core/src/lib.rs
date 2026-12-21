@@ -5,6 +5,7 @@
 //! the caller, in seconds, so undo grouping stays testable.
 
 pub mod editor;
+pub mod find;
 pub mod history;
 pub mod id;
 pub mod model;

@@ -2,6 +2,7 @@
 //! selection for the whole document, so a selection can span blocks. Edits go through
 //! [`feuillet_core::Editor`] commands only (CLAUDE.md, rule 12).
 
+mod find;
 mod layout;
 
 use std::sync::Arc;
@@ -72,6 +73,8 @@ pub struct EditorView {
     /// Preferred x (document coordinates) for repeated up/down moves.
     h_pos: Option<f32>,
     scroll_to_caret: bool,
+    /// Scroll so the caret's line is at the top (a jump from the outline), not just visible.
+    scroll_to_top: bool,
     drag: Option<DragMode>,
     last_press: Option<(f64, Pos2, u8)>,
     focus_requested: bool,
@@ -91,6 +94,8 @@ pub struct EditorView {
     last_copy: Option<(String, Vec<NewBlock>)>,
     /// Give the editor focus back on the next frame (after a popover or menu closes).
     refocus: bool,
+    /// The find bar, when open.
+    find: Option<find::FindBar>,
     pub stats: Stats,
 }
 
@@ -104,6 +109,7 @@ impl EditorView {
             preedit: None,
             h_pos: None,
             scroll_to_caret: false,
+            scroll_to_top: false,
             drag: None,
             last_press: None,
             focus_requested: false,
@@ -116,12 +122,18 @@ impl EditorView {
             plain_paste: None,
             last_copy: None,
             refocus: false,
+            find: None,
             stats: Stats::default(),
         }
     }
 
     pub fn show(&mut self, ui: &mut Ui, tokens: &Tokens) {
         let id = ui.make_persistent_id("feuillet-editor");
+        let now = ui.input(|i| i.time);
+        self.find_shortcuts(ui);
+        if self.find.is_some() {
+            self.find_bar(ui, now);
+        }
         ScrollArea::vertical()
             .auto_shrink(false)
             .show_viewport(ui, |ui, viewport| {
@@ -200,10 +212,12 @@ impl EditorView {
                         });
                     }
                     if self.scroll_to_caret {
-                        ui.scroll_to_rect(caret.expand2(vec2(0.0, 24.0)), None);
+                        let align = self.scroll_to_top.then_some(egui::Align::TOP);
+                        ui.scroll_to_rect(caret.expand2(vec2(0.0, 24.0)), align);
                     }
                 }
                 self.scroll_to_caret = false;
+                self.scroll_to_top = false;
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
             });
@@ -246,6 +260,38 @@ impl EditorView {
         self.stats.laid_out =
             self.layout
                 .update(ui.ctx(), self.editor.doc(), width, tokens, preedit);
+    }
+
+    /// Runs an editor command (from a shortcut, the toolbar or the palette). App commands
+    /// ([`Command::is_app`]) do nothing here.
+    pub fn run_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
+        match cmd {
+            Command::Link => self.open_link_editor(),
+            Command::PastePlain => {
+                self.plain_paste = Some(ctx.cumulative_pass_nr());
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+            }
+            _ if cmd.is_find() => self.run_find_command(cmd),
+            _ if cmd.is_app() => return,
+            _ => {
+                cmd.run(&mut self.editor, now);
+                self.after_edit();
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    /// Puts the caret at the start of a block, scrolls to it and gives the editor focus (the outline).
+    pub fn go_to_block(&mut self, block: feuillet_core::BlockId) {
+        if self.editor.doc().index_of(block).is_some() {
+            self.editor
+                .set_selection(Selection::caret(Pos::new(block, 0)));
+            self.h_pos = None;
+            self.end_of_row = None;
+            self.scroll_to_caret = true;
+            self.scroll_to_top = true;
+            self.refocus = true;
+        }
     }
 
     /// Gives the editor keyboard focus on the next frame.
@@ -645,19 +691,7 @@ impl EditorView {
 
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
         if let Some(cmd) = Command::for_key(key, m) {
-            match cmd {
-                Command::Link => self.open_link_editor(),
-                Command::PastePlain => {
-                    self.plain_paste = Some(ui.ctx().cumulative_pass_nr());
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-                }
-                _ => {
-                    cmd.run(&mut self.editor, now);
-                    self.after_edit();
-                }
-            }
-            ui.ctx().request_repaint();
+            self.run_command(ui.ctx(), cmd, now);
             return;
         }
         let ed = &mut self.editor;
@@ -711,6 +745,7 @@ impl EditorView {
             Key::Backspace => ed.delete_backward(word, now),
             Key::Delete => ed.delete_forward(word, now),
             Key::Enter => ed.newline(now),
+            Key::Escape if self.find.is_some() => self.close_find(),
             Key::Escape => ed.set_selection(Selection::caret(ed.selection().head)),
             _ => return,
         }
@@ -1181,6 +1216,18 @@ impl EditorView {
                 let w = b.galley.job.wrap.max_width.max(b.galley.size().x);
                 let r = Rect::from_min_size(at, vec2(w, b.height)).expand2(vec2(8.0, 4.0));
                 painter.rect_filled(r, 4.0, tokens.raw_bg);
+            }
+            if let Some(bar) = &self.find {
+                for (from, to, current) in bar.in_block(b.id) {
+                    let color = if current {
+                        tokens.find_current
+                    } else {
+                        tokens.find_match
+                    };
+                    for r in selection_rects(&b.galley, from, to, false, 0.0) {
+                        painter.rect_filled(r.translate(at.to_vec2()), 2.0, color);
+                    }
+                }
             }
             if let Some((from, to, nl)) = sel.range_in_block(doc, i) {
                 for r in selection_rects(&b.galley, from, to, nl, tokens.body_size * 0.35) {

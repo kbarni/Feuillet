@@ -897,6 +897,40 @@ impl Editor {
         });
     }
 
+    /// Replaces found text with `with`, as one undo step. The replacement keeps the marks that covered the
+    /// whole match; in text blocks a line break in `with` becomes a space. The caret ends after the first
+    /// replacement. Matches that no longer fit the document are skipped.
+    pub fn replace(&mut self, matches: &[crate::find::Match], with: &str, now: f64) {
+        if matches.is_empty() {
+            return;
+        }
+        let mut sorted = matches.to_vec();
+        sorted.sort_by_key(|m| (self.doc.index_of(m.block), m.start));
+        sorted.dedup();
+        self.edit(EditKind::Other, now, |ed| {
+            let mut first = None;
+            for m in sorted.iter().rev() {
+                let Ok(b) = ed.block(m.block) else { continue };
+                if m.start >= m.end || m.end > b.char_len() {
+                    continue;
+                }
+                let text = if b.kind == BlockKind::Raw {
+                    with.to_owned()
+                } else {
+                    with.replace(['\n', '\r'], " ")
+                };
+                let marks: Vec<Mark> = spans::marks_at(&b.spans, m.start)
+                    .into_iter()
+                    .filter(|mk| spans::covers(&b.spans, m.start, m.end, mk))
+                    .collect();
+                ed.delete_text(m.block, m.start, m.end)?;
+                let len = ed.insert_plain(m.block, m.start, &text, &marks)?;
+                first = Some(Pos::new(m.block, m.start + len));
+            }
+            Ok(first.map_or(ed.sel, Selection::caret))
+        });
+    }
+
     // ---- Markdown shortcuts ---------------------------------------------------------------------------
 
     fn apply_input_rules(&mut self, now: f64) {

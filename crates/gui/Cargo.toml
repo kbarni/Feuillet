@@ -1,0 +1,23 @@
+[package]
+name = "feuillet-gui"
+description = "Feuillet desktop app (egui)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "feuillet"
+path = "src/main.rs"
+
+[dependencies]
+feuillet-core.workspace = true
+eframe.workspace = true
+egui.workspace = true
+
+[dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
+
+[lints]
+workspace = true

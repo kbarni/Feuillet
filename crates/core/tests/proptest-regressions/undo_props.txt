@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc bbd38bb301787a9f166a7bf4f2f5deac9bc849f9057b629a9a75767b14ba0810 # shrinks to start = Document { blocks: [Block { id: BlockId(1), kind: Paragraph, text: "", rev: 1 }], next_id: 1, next_rev: 1 }, cmds = [Type("."), Undo]

@@ -1,0 +1,18 @@
+//! Feuillet's editing core: the document model, positions and selections, primitive operations, undo
+//! history and editor commands.
+//!
+//! This crate does no I/O and knows nothing about the UI (see `CLAUDE.md`, rule 11). Time is passed in by
+//! the caller, in seconds, so undo grouping stays testable.
+
+pub mod editor;
+pub mod history;
+pub mod id;
+pub mod model;
+pub mod ops;
+pub mod selection;
+pub mod text;
+
+pub use editor::{Editor, Motion};
+pub use id::BlockId;
+pub use model::{Block, BlockKind, Document};
+pub use selection::{Pos, Selection};

@@ -146,14 +146,21 @@ The app is offline and private (design §1.4). These rules keep it that way.
 
 ## This repository
 
-- **Status:** design phase. Only `notes/` and the policy files exist; there is no Cargo workspace yet. The first
-  work is milestone **M0** (design §6): the rich-text block widget in egui, with caret and selection across
-  blocks, IME, and smooth scrolling of 1,000 blocks. Don't build features on the editor layer before M0 passes.
+- **Status:** milestone **M0** (design §6) in progress: the rich-text block widget in egui. `feuillet-core`
+  has the flat block model, selections, invertible ops, undo and editor commands; `feuillet-gui` has the
+  custom editor widget (`crates/gui/src/editor/`). There is no Markdown parsing, file opening or saving yet
+  (M1). Don't build features on the editor layer before M0 is signed off.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
-- **Layout (planned):** a Cargo workspace at the repository root (the `feuillet/` tree of design §5.2), crates in `crates/`, named
-  `feuillet-<crate>` (`feuillet-core`, `feuillet-md`, …), fonts and icons in `assets/`. Shared lints and pinned
-  dependency versions in the root `Cargo.toml`, with `unsafe_code = "forbid"`.
-- **Run (once it exists):** `cargo run -p feuillet-gui -- <folder-or-file.md>`.
+- **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
+  `core` and `gui` (binary `feuillet`); `md`, `store` and the others of design §5.2 come with their
+  milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
+  egui/eframe are pinned to 0.38; their API differs from older versions (`App::ui`, panels shown inside a
+  `Ui`, IME events owned by the focused widget), so check the source in `~/.cargo/registry` before guessing.
+- **Run:** `cargo run --release -p feuillet-gui -- --sample 1000` opens a generated French sample document.
+- **Checks:** besides rule 42, `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
+  `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU
+  adapter). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
+  typing, Enter and scrolling.
 - **Docs to keep current:** `notes/rust-block-editor-idea.md` (design), `PRIVACY.md` (written ahead of the code;
   check it against the code before the first release), `ATTRIBUTION.md` (with the first adapted code or asset).
 - **Markdown dialect** (design §4.2): CommonMark + GFM, Pandoc attributes, citations and grid tables,

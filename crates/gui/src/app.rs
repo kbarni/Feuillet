@@ -4,6 +4,7 @@ use egui::{CentralPanel, Frame, Panel, Ui};
 use feuillet_core::{Document, Editor};
 
 use crate::editor::EditorView;
+use crate::fonts::Faces;
 use crate::i18n::tr;
 use crate::theme::Tokens;
 
@@ -13,6 +14,8 @@ pub struct App {
     /// Word count shown in the status bar.
     words: usize,
     frame_ms: f32,
+    /// System font faces, when [`crate::fonts::install`] ran.
+    faces: Option<Faces>,
 }
 
 impl App {
@@ -21,11 +24,17 @@ impl App {
             view: EditorView::new(Editor::new(doc)),
             words: 0,
             frame_ms: 0.0,
+            faces: None,
         }
     }
 
+    /// Uses the system fonts loaded by [`crate::fonts::install`].
+    pub fn set_faces(&mut self, faces: Faces) {
+        self.faces = Some(faces);
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
-        let tokens = Tokens::from_visuals(ui.visuals());
+        let tokens = Tokens::new(ui.visuals(), self.faces);
         let dt = ui.input(|i| i.unstable_dt) * 1000.0;
         self.frame_ms = self.frame_ms * 0.9 + dt * 0.1;
 

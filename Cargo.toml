@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/gui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -11,6 +11,7 @@ repository = "https://github.com/kbarni/Feuillet"
 
 [workspace.dependencies]
 feuillet-core = { path = "crates/core" }
+feuillet-md = { path = "crates/md" }
 # glow (OpenGL) instead of the default wgpu renderer: a much smaller binary. Web-only features are left out.
 eframe = { version = "0.38.1", default-features = false, features = [
     "accesskit",
@@ -24,6 +25,7 @@ eframe = { version = "0.38.1", default-features = false, features = [
 ] }
 egui = "0.38.1"
 egui_kittest = "0.38.1"
+fontique = "0.13"
 proptest = "1.12"
 unicode-segmentation = "1.14"
 

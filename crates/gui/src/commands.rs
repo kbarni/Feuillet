@@ -1,0 +1,187 @@
+//! Editor commands with their names and shortcuts. The keyboard handler, the toolbar's tooltips and (in
+//! M2) the palette all read this one table, so a shortcut shown is the shortcut that works.
+
+use egui::{Key, KeyboardShortcut, Modifiers};
+use feuillet_core::{BlockKind, Editor, Mark};
+
+use crate::i18n::tr;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    Undo,
+    Redo,
+    SelectAll,
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Code,
+    Highlight,
+    /// Opens the link popover; handled by the view.
+    Link,
+    Paragraph,
+    Heading(u8),
+    BulletList,
+    NumberedList,
+    Checklist,
+    Quote,
+    Divider,
+    ToggleChecked,
+    Indent,
+    Outdent,
+    LineBreak,
+    /// Pastes the clipboard as plain text; handled by the view.
+    PastePlain,
+}
+
+pub const ALL: [Command; 24] = [
+    Command::Undo,
+    Command::Redo,
+    Command::SelectAll,
+    Command::Bold,
+    Command::Italic,
+    Command::Underline,
+    Command::Strike,
+    Command::Code,
+    Command::Highlight,
+    Command::Link,
+    Command::Paragraph,
+    Command::Heading(1),
+    Command::Heading(2),
+    Command::Heading(3),
+    Command::BulletList,
+    Command::NumberedList,
+    Command::Checklist,
+    Command::Quote,
+    Command::Divider,
+    Command::ToggleChecked,
+    Command::Indent,
+    Command::Outdent,
+    Command::LineBreak,
+    Command::PastePlain,
+];
+
+/// Extra keys for a command, besides its main shortcut (not shown).
+const ALIASES: [(Command, KeyboardShortcut); 1] = [(
+    Command::Redo,
+    KeyboardShortcut::new(Modifiers::COMMAND, Key::Y),
+)];
+
+impl Command {
+    pub fn name(self) -> &'static str {
+        match self {
+            Command::Undo => tr("Undo"),
+            Command::Redo => tr("Redo"),
+            Command::SelectAll => tr("Select all"),
+            Command::Bold => tr("Bold"),
+            Command::Italic => tr("Italic"),
+            Command::Underline => tr("Underline"),
+            Command::Strike => tr("Strikethrough"),
+            Command::Code => tr("Inline code"),
+            Command::Highlight => tr("Highlight"),
+            Command::Link => tr("Link…"),
+            Command::Paragraph => tr("Turn into text"),
+            Command::Heading(1) => tr("Turn into heading 1"),
+            Command::Heading(2) => tr("Turn into heading 2"),
+            Command::Heading(_) => tr("Turn into heading 3"),
+            Command::BulletList => tr("Turn into bulleted list"),
+            Command::NumberedList => tr("Turn into numbered list"),
+            Command::Checklist => tr("Turn into checklist"),
+            Command::Quote => tr("Turn into quote"),
+            Command::Divider => tr("Insert divider"),
+            Command::ToggleChecked => tr("Check or uncheck"),
+            Command::Indent => tr("Indent"),
+            Command::Outdent => tr("Outdent"),
+            Command::LineBreak => tr("Line break"),
+            Command::PastePlain => tr("Paste as plain text"),
+        }
+    }
+
+    pub fn shortcut(self) -> Option<KeyboardShortcut> {
+        let ctrl = Modifiers::COMMAND;
+        let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        let ctrl_alt = Modifiers::COMMAND | Modifiers::ALT;
+        let k = KeyboardShortcut::new;
+        Some(match self {
+            Command::Undo => k(ctrl, Key::Z),
+            Command::Redo => k(ctrl_shift, Key::Z),
+            Command::SelectAll => k(ctrl, Key::A),
+            Command::Bold => k(ctrl, Key::B),
+            Command::Italic => k(ctrl, Key::I),
+            Command::Underline => k(ctrl, Key::U),
+            Command::Strike => k(ctrl_shift, Key::X),
+            Command::Code => k(ctrl, Key::E),
+            Command::Highlight => k(ctrl_shift, Key::H),
+            Command::Link => k(ctrl, Key::K),
+            Command::Paragraph => k(ctrl_alt, Key::Num0),
+            Command::Heading(1) => k(ctrl_alt, Key::Num1),
+            Command::Heading(2) => k(ctrl_alt, Key::Num2),
+            Command::Heading(_) => k(ctrl_alt, Key::Num3),
+            Command::BulletList => k(ctrl_shift, Key::Num8),
+            Command::NumberedList => k(ctrl_shift, Key::Num7),
+            Command::Checklist => k(ctrl_shift, Key::Num9),
+            Command::Quote => k(ctrl_shift, Key::Period),
+            Command::Divider => return None,
+            Command::ToggleChecked => k(ctrl, Key::Enter),
+            Command::Indent => k(Modifiers::NONE, Key::Tab),
+            Command::Outdent => k(Modifiers::SHIFT, Key::Tab),
+            Command::LineBreak => k(Modifiers::SHIFT, Key::Enter),
+            Command::PastePlain => k(ctrl_shift, Key::V),
+        })
+    }
+
+    /// The command for a key press, if any.
+    pub fn for_key(key: Key, modifiers: Modifiers) -> Option<Command> {
+        let hit =
+            |s: &KeyboardShortcut| s.logical_key == key && modifiers.matches_exact(s.modifiers);
+        ALL.into_iter()
+            .find(|c| c.shortcut().is_some_and(|s| hit(&s)))
+            .or_else(|| ALIASES.iter().find(|(_, s)| hit(s)).map(|(c, _)| *c))
+    }
+
+    /// The shortcut as shown to the user, e.g. "Ctrl+B".
+    pub fn shortcut_text(self, ctx: &egui::Context) -> Option<String> {
+        self.shortcut().map(|s| ctx.format_shortcut(&s))
+    }
+
+    /// The mark a formatting command toggles.
+    pub fn mark(self) -> Option<Mark> {
+        Some(match self {
+            Command::Bold => Mark::Bold,
+            Command::Italic => Mark::Italic,
+            Command::Underline => Mark::Underline,
+            Command::Strike => Mark::Strike,
+            Command::Code => Mark::Code,
+            Command::Highlight => Mark::Highlight,
+            _ => return None,
+        })
+    }
+
+    /// Runs the command on the editor. Returns false for the commands the view handles itself
+    /// ([`Command::Link`], [`Command::PastePlain`]).
+    pub fn run(self, ed: &mut Editor, now: f64) -> bool {
+        if let Some(mark) = self.mark() {
+            ed.toggle_mark(mark, now);
+            return true;
+        }
+        let list = |ordered, checked| BlockKind::ListItem { ordered, checked };
+        match self {
+            Command::Undo => ed.undo(),
+            Command::Redo => ed.redo(),
+            Command::SelectAll => ed.select_all(),
+            Command::Paragraph => ed.set_kind(BlockKind::Paragraph, now),
+            Command::Heading(n) => ed.set_kind(BlockKind::Heading(n), now),
+            Command::BulletList => ed.set_kind(list(false, None), now),
+            Command::NumberedList => ed.set_kind(list(true, None), now),
+            Command::Checklist => ed.set_kind(list(false, Some(false)), now),
+            Command::Quote => ed.set_kind(BlockKind::Quote, now),
+            Command::Divider => ed.insert_divider(now),
+            Command::ToggleChecked => ed.toggle_checked(now),
+            Command::Indent => ed.indent(1, now),
+            Command::Outdent => ed.indent(-1, now),
+            Command::LineBreak => ed.line_break(now),
+            _ => return false,
+        }
+        true
+    }
+}

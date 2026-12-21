@@ -1,7 +1,9 @@
-//! Feuillet's egui front end. M0: the block editor spike on a generated sample document.
+//! Feuillet's egui front end.
 
 pub mod app;
+pub mod commands;
 pub mod editor;
+pub mod fonts;
 pub mod i18n;
 pub mod sample;
 pub mod theme;

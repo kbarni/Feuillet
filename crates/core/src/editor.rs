@@ -3,10 +3,18 @@
 
 use crate::history::{EditKind, History, Transaction};
 use crate::id::BlockId;
-use crate::model::{BlockKind, Document};
+use crate::model::{BlockKind, Document, NewBlock};
 use crate::ops::{Op, OpError};
 use crate::selection::{Pos, Selection};
+use crate::spans::{self, Mark, Span};
 use crate::text;
+
+/// What a `/` menu entry does to the block it was typed in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockAction {
+    Kind(BlockKind),
+    Divider,
+}
 
 /// Caret motions that don't need layout. Up/down and visual line start/end depend on wrapping, so the
 /// GUI computes those and calls [`Editor::set_selection`].
@@ -29,6 +37,8 @@ pub struct Editor {
     history: History,
     /// Ops of the edit in progress, recorded as one transaction.
     pending: Vec<Op>,
+    /// Marks the next typed text gets, set by Ctrl+B and friends at a caret (cleared when the caret moves).
+    typing_marks: Option<Vec<Mark>>,
 }
 
 impl Editor {
@@ -39,6 +49,7 @@ impl Editor {
             sel,
             history: History::default(),
             pending: Vec::new(),
+            typing_marks: None,
         }
     }
 
@@ -65,6 +76,7 @@ impl Editor {
             head: self.clamp(sel.head),
         };
         self.history.break_burst();
+        self.typing_marks = None;
     }
 
     fn clamp(&self, pos: Pos) -> Pos {
@@ -75,10 +87,6 @@ impl Editor {
             ),
             None => Pos::new(self.doc.first().id, 0),
         }
-    }
-
-    fn block_text(&self, id: BlockId) -> &str {
-        self.doc.get(id).map_or("", |b| b.text.as_str())
     }
 
     /// Where `motion` takes the caret from `pos`.
@@ -152,6 +160,73 @@ impl Editor {
         out
     }
 
+    /// The marks shown as active in the toolbar: at a caret, those typing would use; over a selection, those
+    /// covering all of the selected text.
+    pub fn active_marks(&self) -> Vec<Mark> {
+        if self.sel.is_caret() {
+            if let Some(m) = &self.typing_marks {
+                return m.clone();
+            }
+            let pos = self.sel.head;
+            return self
+                .doc
+                .get(pos.block)
+                .map(|b| spans::marks_for_typing(&b.spans, pos.offset))
+                .unwrap_or_default();
+        }
+        let ranges = self.text_ranges();
+        let Some((first, _, _)) = ranges.first() else {
+            return Vec::new();
+        };
+        let candidates: Vec<Mark> = self.doc.blocks()[*first]
+            .spans
+            .iter()
+            .map(|s| s.mark.clone())
+            .collect();
+        let mut out: Vec<Mark> = candidates
+            .into_iter()
+            .filter(|m| {
+                ranges
+                    .iter()
+                    .all(|(i, a, b)| spans::covers(&self.doc.blocks()[*i].spans, *a, *b, m))
+            })
+            .collect();
+        out.dedup();
+        out
+    }
+
+    /// The link around a position: its char range and target.
+    pub fn link_at(&self, pos: Pos) -> Option<(usize, usize, String)> {
+        let b = self.doc.get(pos.block)?;
+        b.spans.iter().find_map(|s| match &s.mark {
+            Mark::Link(url) if s.start <= pos.offset && pos.offset <= s.end => {
+                Some((s.start, s.end, url.clone()))
+            }
+            _ => None,
+        })
+    }
+
+    /// Non-empty selected char ranges in text blocks, as `(block index, from, to)`.
+    fn text_ranges(&self) -> Vec<(usize, usize, usize)> {
+        self.selected_block_indices()
+            .into_iter()
+            .filter_map(|i| {
+                let b = &self.doc.blocks()[i];
+                let (from, to, _) = self.sel.range_in_block(&self.doc, i)?;
+                (b.kind.is_text() && from < to).then_some((i, from, to))
+            })
+            .collect()
+    }
+
+    /// Indices of the blocks the selection touches (the caret's block for a caret).
+    fn selected_block_indices(&self) -> Vec<usize> {
+        let (s, e) = self.sel.ordered(&self.doc);
+        match (self.doc.index_of(s.block), self.doc.index_of(e.block)) {
+            (Some(a), Some(b)) => (a..=b).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     // ---- edits ----------------------------------------------------------------------------------------
 
     fn run(&mut self, op: Op) -> Result<(), OpError> {
@@ -160,19 +235,21 @@ impl Editor {
         Ok(())
     }
 
-    /// Runs `f` as one transaction. If any op fails, everything `f` applied is rolled back.
+    /// Runs `f` as one transaction; `f` returns the selection after the edit. If any op fails, everything
+    /// `f` applied is rolled back.
     fn edit(
         &mut self,
         kind: EditKind,
         now: f64,
-        f: impl FnOnce(&mut Self) -> Result<Pos, OpError>,
-    ) {
+        f: impl FnOnce(&mut Self) -> Result<Selection, OpError>,
+    ) -> bool {
         let before = self.sel;
         self.pending.clear();
         match f(self) {
-            Ok(caret) => {
+            Ok(sel) => {
                 let ops = std::mem::take(&mut self.pending);
-                self.sel = Selection::caret(caret);
+                let changed = !ops.is_empty();
+                self.sel = sel;
                 self.history.record(
                     Transaction {
                         ops,
@@ -182,6 +259,7 @@ impl Editor {
                     kind,
                     now,
                 );
+                changed
             }
             Err(_) => {
                 for op in std::mem::take(&mut self.pending).iter().rev() {
@@ -189,8 +267,103 @@ impl Editor {
                     let _ = op.inverse().apply(&mut self.doc);
                 }
                 self.sel = before;
+                false
             }
         }
+    }
+
+    fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
+        self.doc.get(id).ok_or(OpError::NoSuchBlock(id))
+    }
+
+    fn delete_text(&mut self, block: BlockId, from: usize, to: usize) -> Result<(), OpError> {
+        if from >= to {
+            return Ok(());
+        }
+        let b = self.block(block)?;
+        let text = b.text[text::byte_of(&b.text, from)..text::byte_of(&b.text, to)].to_owned();
+        let spans = spans::extract(&b.spans, from, to);
+        self.run(Op::DeleteText {
+            block,
+            at: from,
+            text,
+            spans,
+        })
+    }
+
+    fn insert_plain(
+        &mut self,
+        block: BlockId,
+        at: usize,
+        text: &str,
+        marks: &[Mark],
+    ) -> Result<usize, OpError> {
+        let len = text::char_len(text);
+        if len == 0 {
+            return Ok(0);
+        }
+        let spans = marks
+            .iter()
+            .map(|m| Span::new(0, len, m.clone()))
+            .collect::<Vec<_>>();
+        let mut spans = spans;
+        spans::normalize(&mut spans);
+        self.run(Op::InsertText {
+            block,
+            at,
+            text: text.to_owned(),
+            spans,
+        })?;
+        Ok(len)
+    }
+
+    fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
+        let from = self.block(block)?.kind.clone();
+        if from != to {
+            self.run(Op::SetKind { block, from, to })?;
+        }
+        Ok(())
+    }
+
+    fn set_indent_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
+        let from = self.block(block)?.indent;
+        if from != to {
+            self.run(Op::SetIndent { block, from, to })?;
+        }
+        Ok(())
+    }
+
+    fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
+        let from = self.block(block)?.spans.clone();
+        if from != to {
+            self.run(Op::SetSpans { block, from, to })?;
+        }
+        Ok(())
+    }
+
+    /// Merges the block after `block` into it. A divider takes the kind and indent of what is merged into
+    /// it, so deleting across a divider removes the divider rather than giving it text.
+    fn merge_next(&mut self, block: BlockId) -> Result<(), OpError> {
+        let idx = self
+            .doc
+            .index_of(block)
+            .ok_or(OpError::NoSuchBlock(block))?;
+        let first = &self.doc.blocks()[idx];
+        let (at, was_divider) = (first.char_len(), first.kind == BlockKind::Divider);
+        let next = self.doc.blocks().get(idx + 1).ok_or(OpError::Mismatch)?;
+        let (next_id, next_kind, next_indent) = (next.id, next.kind.clone(), next.indent);
+        self.run(Op::Merge {
+            block,
+            at,
+            next: next_id,
+            next_kind: next_kind.clone(),
+            next_indent,
+        })?;
+        if was_divider {
+            self.set_kind_op(block, next_kind)?;
+            self.set_indent_op(block, next_indent)?;
+        }
+        Ok(())
     }
 
     /// Deletes `start..end` (document order) and returns where the caret goes.
@@ -204,58 +377,23 @@ impl Editor {
             .index_of(end.block)
             .ok_or(OpError::NoSuchBlock(end.block))?;
         if si == ei {
-            let t = self.block_text(start.block);
-            let (a, b) = (text::byte_of(t, start.offset), text::byte_of(t, end.offset));
-            if a < b {
-                let text = t[a..b].to_owned();
-                self.run(Op::DeleteText {
-                    block: start.block,
-                    at: start.offset,
-                    text,
-                })?;
-            }
+            self.delete_text(start.block, start.offset, end.offset)?;
             return Ok(start);
         }
-        let t = self.block_text(start.block);
-        let tail = t[text::byte_of(t, start.offset)..].to_owned();
-        if !tail.is_empty() {
-            self.run(Op::DeleteText {
-                block: start.block,
-                at: start.offset,
-                text: tail,
-            })?;
-        }
+        let len = self.block(start.block)?.char_len();
+        self.delete_text(start.block, start.offset, len)?;
         let ids: Vec<BlockId> = self.doc.blocks()[si + 1..=ei]
             .iter()
             .map(|b| b.id)
             .collect();
         for id in ids {
-            let t = self.block_text(id);
             let cut = if id == end.block {
-                text::byte_of(t, end.offset)
+                end.offset
             } else {
-                t.len()
+                self.block(id)?.char_len()
             };
-            let head = t[..cut].to_owned();
-            if !head.is_empty() {
-                self.run(Op::DeleteText {
-                    block: id,
-                    at: 0,
-                    text: head,
-                })?;
-            }
-            let next_kind = self
-                .doc
-                .get(id)
-                .map(|b| b.kind.clone())
-                .ok_or(OpError::NoSuchBlock(id))?;
-            let at = self.doc.get(start.block).map_or(0, |b| b.char_len());
-            self.run(Op::Merge {
-                block: start.block,
-                at,
-                next: id,
-                next_kind,
-            })?;
+            self.delete_text(id, 0, cut)?;
+            self.merge_next(start.block)?;
         }
         Ok(start)
     }
@@ -271,22 +409,45 @@ impl Editor {
     }
 
     fn split_at(&mut self, pos: Pos) -> Result<Pos, OpError> {
-        let kind = self
-            .doc
-            .get(pos.block)
-            .map(|b| b.kind.continuation())
-            .ok_or(OpError::NoSuchBlock(pos.block))?;
+        let b = self.block(pos.block)?;
+        let new_kind = b.kind.continuation();
+        let new_indent = if new_kind.nests() { b.indent } else { 0 };
         let new_block = self.doc.new_id();
         self.run(Op::Split {
             block: pos.block,
             at: pos.offset,
             new_block,
-            new_kind: kind,
+            new_kind,
+            new_indent,
         })?;
         Ok(Pos::new(new_block, 0))
     }
 
-    /// Types or pastes `text` over the selection. Newlines split blocks.
+    /// Inserts `text` over the selection: newlines split blocks (or are kept, in raw blocks), and the text
+    /// gets the marks typing would give it. Returns the caret.
+    fn insert_inner(&mut self, text: &str) -> Result<Pos, OpError> {
+        let mut caret = self.delete_selection_inner()?;
+        if self.block(caret.block)?.kind == BlockKind::Divider {
+            caret = self.split_at(Pos::new(caret.block, 0))?;
+        }
+        if self.block(caret.block)?.kind == BlockKind::Raw {
+            caret.offset += self.insert_plain(caret.block, caret.offset, text, &[])?;
+            return Ok(caret);
+        }
+        let marks = match self.typing_marks.clone() {
+            Some(m) => m,
+            None => spans::marks_for_typing(&self.block(caret.block)?.spans, caret.offset),
+        };
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                caret = self.split_at(caret)?;
+            }
+            caret.offset += self.insert_plain(caret.block, caret.offset, line, &marks)?;
+        }
+        Ok(caret)
+    }
+
+    /// Pastes or inserts `text` over the selection. Newlines split blocks.
     pub fn insert_text(&mut self, text: &str, now: f64) {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         if text.is_empty() {
@@ -297,84 +458,132 @@ impl Editor {
         } else {
             EditKind::Typing
         };
-        self.edit(kind, now, |ed| {
+        let marks = self.typing_marks.clone();
+        self.edit(kind, now, |ed| ed.insert_inner(&text).map(Selection::caret));
+        // Marks chosen at a caret keep applying while typing continues.
+        self.typing_marks = marks;
+    }
+
+    /// Types `text` from the keyboard: like [`Editor::insert_text`], then applies the Markdown shortcuts
+    /// (`# `, `- `, `**bold**`…) as their own undo step, so Ctrl+Z gives back the literal text.
+    pub fn type_text(&mut self, text: &str, now: f64) {
+        self.insert_text(text, now);
+        if self.sel.is_caret() && text::char_len(text) == 1 {
+            self.apply_input_rules(now);
+        }
+    }
+
+    /// Shift+Enter: a line break inside the block.
+    pub fn line_break(&mut self, now: f64) {
+        self.edit(EditKind::Other, now, |ed| {
             let mut caret = ed.delete_selection_inner()?;
-            for (i, line) in text.split('\n').enumerate() {
-                if i > 0 {
-                    caret = ed.split_at(caret)?;
-                }
-                if !line.is_empty() {
-                    ed.run(Op::InsertText {
-                        block: caret.block,
-                        at: caret.offset,
-                        text: line.to_owned(),
-                    })?;
-                    caret.offset += text::char_len(line);
-                }
+            if matches!(
+                ed.block(caret.block)?.kind,
+                BlockKind::Divider | BlockKind::Heading(_)
+            ) {
+                return Ok(Selection::caret(caret));
             }
-            Ok(caret)
+            let marks = spans::marks_for_typing(&ed.block(caret.block)?.spans, caret.offset);
+            caret.offset += ed.insert_plain(caret.block, caret.offset, "\n", &marks)?;
+            Ok(Selection::caret(caret))
         });
     }
 
-    /// Enter: splits the block at the caret. In an empty list item or quote, turns it into a paragraph
-    /// instead, which is how you leave a list.
+    /// Enter. Splits the block at the caret; in a raw block, inserts a newline. In an empty list item or
+    /// quote it leaves the list (outdenting a nested item first). At the start of a heading, it pushes the
+    /// heading down and leaves an empty paragraph above.
     pub fn newline(&mut self, now: f64) {
-        self.edit(EditKind::Other, now, |ed| {
-            let caret = ed.delete_selection_inner()?;
-            if let Some(b) = ed.doc.get(caret.block)
-                && b.text.is_empty()
-                && matches!(b.kind, BlockKind::ListItem { .. } | BlockKind::Quote)
-            {
-                let from = b.kind.clone();
-                ed.run(Op::SetKind {
-                    block: caret.block,
-                    from,
-                    to: BlockKind::Paragraph,
-                })?;
-                return Ok(caret);
-            }
-            ed.split_at(caret)
+        if !self.sel.is_caret()
+            || self
+                .doc
+                .get(self.sel.head.block)
+                .is_some_and(|b| b.kind != BlockKind::Raw)
+        {
+            self.edit(EditKind::Other, now, |ed| {
+                let caret = ed.delete_selection_inner()?;
+                let b = ed.block(caret.block)?;
+                let (kind, indent, empty) = (b.kind.clone(), b.indent, b.text.is_empty());
+                if empty && matches!(kind, BlockKind::ListItem { .. } | BlockKind::Quote) {
+                    if indent > 0 {
+                        ed.set_indent_op(caret.block, indent - 1)?;
+                    } else {
+                        ed.set_kind_op(caret.block, BlockKind::Paragraph)?;
+                    }
+                    return Ok(Selection::caret(caret));
+                }
+                if caret.offset == 0 && !empty && matches!(kind, BlockKind::Heading(_)) {
+                    let new_block = ed.doc.new_id();
+                    ed.run(Op::Split {
+                        block: caret.block,
+                        at: 0,
+                        new_block,
+                        new_kind: kind,
+                        new_indent: 0,
+                    })?;
+                    ed.set_kind_op(caret.block, BlockKind::Paragraph)?;
+                    return Ok(Selection::caret(Pos::new(new_block, 0)));
+                }
+                ed.split_at(caret).map(Selection::caret)
+            });
+        } else {
+            self.insert_text_raw_newline(now);
+        }
+    }
+
+    fn insert_text_raw_newline(&mut self, now: f64) {
+        self.edit(EditKind::Typing, now, |ed| {
+            let mut caret = ed.sel.head;
+            caret.offset += ed.insert_plain(caret.block, caret.offset, "\n", &[])?;
+            Ok(Selection::caret(caret))
         });
     }
 
     /// Backspace (by grapheme, or by word with `word`). At the start of a block that isn't a paragraph, it
-    /// turns the block into a paragraph; at the start of a paragraph, it joins it to the previous block.
+    /// turns the block into a paragraph; at the start of a paragraph, it joins it to the previous block,
+    /// removes a divider before it, or steps into a raw block before it.
     pub fn delete_backward(&mut self, word: bool, now: f64) {
         self.edit(EditKind::Deleting, now, |ed| {
             if !ed.sel.is_caret() {
-                return ed.delete_selection_inner();
+                return ed.delete_selection_inner().map(Selection::caret);
             }
             let pos = ed.sel.head;
-            if pos.offset == 0 {
-                let idx = ed
-                    .doc
-                    .index_of(pos.block)
-                    .ok_or(OpError::NoSuchBlock(pos.block))?;
-                let kind = ed.doc.blocks()[idx].kind.clone();
-                if kind != BlockKind::Paragraph {
-                    ed.run(Op::SetKind {
-                        block: pos.block,
-                        from: kind,
-                        to: BlockKind::Paragraph,
-                    })?;
-                    return Ok(pos);
-                }
-                let Some(prev) = idx.checked_sub(1).map(|i| &ed.doc.blocks()[i]) else {
-                    return Ok(pos);
-                };
-                let target = Pos::new(prev.id, prev.char_len());
-                return ed.delete_range(target, pos);
+            if pos.offset > 0 {
+                let target =
+                    ed.motion_target(pos, if word { Motion::WordLeft } else { Motion::Left });
+                return ed.delete_range(target, pos).map(Selection::caret);
             }
-            let target = ed.motion_target(pos, if word { Motion::WordLeft } else { Motion::Left });
-            ed.delete_range(target, pos)
+            let idx = ed
+                .doc
+                .index_of(pos.block)
+                .ok_or(OpError::NoSuchBlock(pos.block))?;
+            let kind = ed.doc.blocks()[idx].kind.clone();
+            if kind.is_text() && kind != BlockKind::Paragraph {
+                ed.set_kind_op(pos.block, BlockKind::Paragraph)?;
+                ed.set_indent_op(pos.block, 0)?;
+                return Ok(Selection::caret(pos));
+            }
+            let Some(prev) = idx.checked_sub(1).map(|i| &ed.doc.blocks()[i]) else {
+                return Ok(Selection::caret(pos));
+            };
+            let prev_end = Pos::new(prev.id, prev.char_len());
+            match prev.kind {
+                BlockKind::Raw => Ok(Selection::caret(prev_end)),
+                BlockKind::Divider => {
+                    let prev_id = prev.id;
+                    ed.merge_next(prev_id)?;
+                    Ok(Selection::caret(Pos::new(prev_id, 0)))
+                }
+                _ => ed.delete_range(prev_end, pos).map(Selection::caret),
+            }
         });
     }
 
-    /// Delete key (by grapheme, or by word with `word`). At the end of a block, joins the next one to it.
+    /// Delete key (by grapheme, or by word with `word`). At the end of a block, joins the next one to it;
+    /// a raw block after it is left alone.
     pub fn delete_forward(&mut self, word: bool, now: f64) {
         self.edit(EditKind::Deleting, now, |ed| {
             if !ed.sel.is_caret() {
-                return ed.delete_selection_inner();
+                return ed.delete_selection_inner().map(Selection::caret);
             }
             let pos = ed.sel.head;
             let target = ed.motion_target(
@@ -385,48 +594,462 @@ impl Editor {
                     Motion::Right
                 },
             );
-            ed.delete_range(pos, target)
+            if target.block != pos.block && ed.block(target.block)?.kind == BlockKind::Raw {
+                return Ok(Selection::caret(pos));
+            }
+            ed.delete_range(pos, target).map(Selection::caret)
         });
     }
 
     /// Deletes the selection (Cut, after the text was copied).
     pub fn delete_selection(&mut self, now: f64) {
         if !self.sel.is_caret() {
-            self.edit(EditKind::Other, now, Self::delete_selection_inner);
+            self.edit(EditKind::Other, now, |ed| {
+                ed.delete_selection_inner().map(Selection::caret)
+            });
         }
     }
 
+    /// Turns the selected blocks into `kind`. Blocks that can't nest lose their indent; dividers and raw
+    /// blocks are left alone.
     pub fn set_kind(&mut self, kind: BlockKind, now: f64) {
-        let block = self.sel.head.block;
-        let before = self.sel;
+        let blocks = self.selected_block_indices();
         self.edit(EditKind::Other, now, |ed| {
-            let from = ed
-                .doc
-                .get(block)
-                .map(|b| b.kind.clone())
-                .ok_or(OpError::NoSuchBlock(block))?;
-            if from != kind {
-                ed.run(Op::SetKind {
-                    block,
-                    from,
-                    to: kind,
-                })?;
+            for i in blocks {
+                let b = &ed.doc.blocks()[i];
+                if !b.kind.is_text() {
+                    continue;
+                }
+                let id = b.id;
+                ed.set_kind_op(id, kind.clone())?;
+                if !kind.nests() {
+                    ed.set_indent_op(id, 0)?;
+                }
             }
-            Ok(ed.sel.head)
+            Ok(ed.sel)
         });
-        // Changing a block's kind doesn't move text, so a range selection stays as it was.
-        self.sel = before;
+    }
+
+    /// Ctrl+Enter: checks or unchecks the selected checklist items; other text blocks become unchecked
+    /// checklist items.
+    pub fn toggle_checked(&mut self, now: f64) {
+        let blocks = self.selected_block_indices();
+        self.edit(EditKind::Other, now, |ed| {
+            for i in blocks {
+                let b = &ed.doc.blocks()[i];
+                let to = match &b.kind {
+                    BlockKind::ListItem {
+                        ordered,
+                        checked: Some(c),
+                    } => BlockKind::ListItem {
+                        ordered: *ordered,
+                        checked: Some(!c),
+                    },
+                    k if k.is_text() => BlockKind::ListItem {
+                        ordered: false,
+                        checked: Some(false),
+                    },
+                    _ => continue,
+                };
+                let id = b.id;
+                ed.set_kind_op(id, to)?;
+            }
+            Ok(ed.sel)
+        });
+    }
+
+    /// Tab (`delta` 1) and Shift+Tab (`delta` -1) on the selected list items. An item can be at most one
+    /// level deeper than the list item before it.
+    pub fn indent(&mut self, delta: i8, now: f64) {
+        let blocks = self.selected_block_indices();
+        self.edit(EditKind::Other, now, |ed| {
+            for i in blocks {
+                let b = &ed.doc.blocks()[i];
+                if !b.kind.nests() {
+                    continue;
+                }
+                let max = match i.checked_sub(1).map(|p| &ed.doc.blocks()[p]) {
+                    Some(prev) if prev.kind.nests() => prev.indent.saturating_add(1),
+                    _ => 0,
+                };
+                let to = (i16::from(b.indent) + i16::from(delta)).clamp(0, i16::from(max));
+                let id = b.id;
+                ed.set_indent_op(id, u8::try_from(to).unwrap_or(0))?;
+            }
+            Ok(ed.sel)
+        });
+    }
+
+    /// Ctrl+B and friends. Over a selection, adds the mark if any selected text lacks it, otherwise removes
+    /// it. At a caret, switches the mark for the text typed next.
+    pub fn toggle_mark(&mut self, mark: Mark, now: f64) {
+        if self.sel.is_caret() {
+            let mut marks = self.active_marks();
+            match marks.iter().position(|m| *m == mark) {
+                Some(i) => {
+                    marks.remove(i);
+                }
+                None => marks.push(mark),
+            }
+            self.typing_marks = Some(marks);
+            return;
+        }
+        let ranges = self.text_ranges();
+        let on = !ranges
+            .iter()
+            .all(|(i, a, b)| spans::covers(&self.doc.blocks()[*i].spans, *a, *b, &mark));
+        self.apply_mark(&ranges, &mark, on, now);
+    }
+
+    /// Sets (`Some`) or removes (`None`) a link on the selection. At a caret inside a link, `None` removes
+    /// that link and `Some` changes its target.
+    pub fn set_link(&mut self, url: Option<String>, now: f64) {
+        let mut ranges = self.text_ranges();
+        if ranges.is_empty() {
+            let pos = self.sel.head;
+            if let (Some((a, b, _)), Some(i)) = (self.link_at(pos), self.doc.index_of(pos.block)) {
+                ranges.push((i, a, b));
+            }
+        }
+        let mark = Mark::Link(url.clone().unwrap_or_default());
+        self.apply_mark(&ranges, &mark, url.is_some(), now);
+    }
+
+    fn apply_mark(&mut self, ranges: &[(usize, usize, usize)], mark: &Mark, on: bool, now: f64) {
+        let ranges = ranges.to_vec();
+        self.edit(EditKind::Other, now, |ed| {
+            for (i, a, b) in ranges {
+                let blk = &ed.doc.blocks()[i];
+                let (id, to) = (blk.id, spans::with_mark(&blk.spans, a, b, mark, on));
+                ed.set_spans_op(id, to)?;
+            }
+            Ok(ed.sel)
+        });
+    }
+
+    /// Inserts a divider after the caret's block (or turns an empty paragraph into one), with an empty
+    /// paragraph after it for the caret.
+    pub fn insert_divider(&mut self, now: f64) {
+        self.edit(EditKind::Other, now, |ed| {
+            let caret = ed.delete_selection_inner()?;
+            ed.divider_at(caret).map(Selection::caret)
+        });
+    }
+
+    fn divider_at(&mut self, caret: Pos) -> Result<Pos, OpError> {
+        let b = self.block(caret.block)?;
+        let (empty_paragraph, len) = (
+            b.kind == BlockKind::Paragraph && b.text.is_empty(),
+            b.char_len(),
+        );
+        let divider = if empty_paragraph {
+            self.set_kind_op(caret.block, BlockKind::Divider)?;
+            self.set_indent_op(caret.block, 0)?;
+            caret.block
+        } else {
+            let new_block = self.doc.new_id();
+            self.run(Op::Split {
+                block: caret.block,
+                at: len,
+                new_block,
+                new_kind: BlockKind::Divider,
+                new_indent: 0,
+            })?;
+            new_block
+        };
+        let para = self.doc.new_id();
+        self.run(Op::Split {
+            block: divider,
+            at: 0,
+            new_block: para,
+            new_kind: BlockKind::Paragraph,
+            new_indent: 0,
+        })?;
+        Ok(Pos::new(para, 0))
+    }
+
+    /// Checks or unchecks one checklist item (a click on its box). The selection doesn't move.
+    pub fn toggle_checked_block(&mut self, block: BlockId, now: f64) {
+        self.edit(EditKind::Other, now, |ed| {
+            if let BlockKind::ListItem {
+                ordered,
+                checked: Some(c),
+            } = ed.block(block)?.kind
+            {
+                ed.set_kind_op(
+                    block,
+                    BlockKind::ListItem {
+                        ordered,
+                        checked: Some(!c),
+                    },
+                )?;
+            }
+            Ok(ed.sel)
+        });
+    }
+
+    /// Removes the typed text `from..to` (a `/` command) and applies `action` to its block, as one undo
+    /// step.
+    pub fn convert_typed(&mut self, from: Pos, to: Pos, action: BlockAction, now: f64) {
+        self.edit(EditKind::Other, now, |ed| {
+            if from.block != to.block {
+                return Err(OpError::Mismatch);
+            }
+            ed.delete_text(from.block, from.offset, to.offset)?;
+            match action {
+                BlockAction::Kind(kind) => {
+                    if !kind.nests() {
+                        ed.set_indent_op(from.block, 0)?;
+                    }
+                    ed.set_kind_op(from.block, kind)?;
+                    Ok(Selection::caret(from))
+                }
+                BlockAction::Divider => ed.divider_at(from).map(Selection::caret),
+            }
+        });
+    }
+
+    /// The selection as blocks: the selected part of each block, with its kind, marks and indent.
+    pub fn selected_fragment(&self) -> Vec<NewBlock> {
+        let mut out = Vec::new();
+        for i in self.selected_block_indices() {
+            let b = &self.doc.blocks()[i];
+            let Some((from, to, _)) = self.sel.range_in_block(&self.doc, i) else {
+                continue;
+            };
+            let text = b.text[text::byte_of(&b.text, from)..text::byte_of(&b.text, to)].to_owned();
+            out.push(NewBlock {
+                kind: b.kind.clone(),
+                text,
+                spans: spans::extract(&b.spans, from, to),
+                indent: b.indent,
+            });
+        }
+        out
+    }
+
+    /// Pastes blocks over the selection. The first block's text joins the caret's block and the last
+    /// block's text joins the rest of it; blocks in between are inserted whole.
+    pub fn insert_fragment(&mut self, blocks: &[NewBlock], now: f64) {
+        if blocks.is_empty() {
+            return;
+        }
+        self.edit(EditKind::Other, now, |ed| {
+            let mut caret = ed.delete_selection_inner()?;
+            if ed.block(caret.block)?.kind == BlockKind::Divider {
+                caret = ed.split_at(Pos::new(caret.block, 0))?;
+            }
+            let insert = |ed: &mut Self, at: Pos, b: &NewBlock| -> Result<usize, OpError> {
+                let len = text::char_len(&b.text);
+                if len > 0 {
+                    let mut spans = b.spans.clone();
+                    spans.iter_mut().for_each(|s| s.end = s.end.min(len));
+                    spans::normalize(&mut spans);
+                    ed.run(Op::InsertText {
+                        block: at.block,
+                        at: at.offset,
+                        text: b.text.clone(),
+                        spans,
+                    })?;
+                }
+                Ok(len)
+            };
+            let n = blocks.len();
+            // Pasting into an empty paragraph gives it the first pasted block's kind.
+            let target = ed.block(caret.block)?;
+            if target.char_len() == 0
+                && target.kind == BlockKind::Paragraph
+                && blocks[0].kind != BlockKind::Paragraph
+            {
+                let first = &blocks[0];
+                ed.set_kind_op(caret.block, first.kind.clone())?;
+                if first.kind.nests() {
+                    ed.set_indent_op(caret.block, first.indent)?;
+                }
+            }
+            caret.offset += insert(ed, caret, &blocks[0])?;
+            if n == 1 {
+                return Ok(Selection::caret(caret));
+            }
+            // Split off the rest of the block; middle blocks go in between.
+            let tail = ed.split_at(caret)?;
+            let mut prev = caret.block;
+            for b in &blocks[1..n - 1] {
+                let len = ed.block(prev)?.char_len();
+                let id = ed.doc.new_id();
+                ed.run(Op::Split {
+                    block: prev,
+                    at: len,
+                    new_block: id,
+                    new_kind: b.kind.clone(),
+                    new_indent: if b.kind.nests() { b.indent } else { 0 },
+                })?;
+                insert(ed, Pos::new(id, 0), b)?;
+                prev = id;
+            }
+            let last = &blocks[n - 1];
+            let end = insert(ed, tail, last)?;
+            if last.kind != ed.block(tail.block)?.kind && ed.block(tail.block)?.char_len() == end {
+                // The pasted block ends the paste whole: keep its kind.
+                ed.set_kind_op(tail.block, last.kind.clone())?;
+            }
+            Ok(Selection::caret(Pos::new(tail.block, end)))
+        });
+    }
+
+    // ---- Markdown shortcuts ---------------------------------------------------------------------------
+
+    fn apply_input_rules(&mut self, now: f64) {
+        let pos = self.sel.head;
+        let Some(b) = self.doc.get(pos.block) else {
+            return;
+        };
+        if !b.kind.is_text() {
+            return;
+        }
+        let chars: Vec<char> = b.text.chars().collect();
+        if pos.offset == 0 || pos.offset > chars.len() {
+            return;
+        }
+        let typed = chars[pos.offset - 1];
+        let prefix: String = chars[..pos.offset].iter().collect();
+        if let Some(kind) = block_rule(&prefix, &b.kind) {
+            let n = pos.offset;
+            self.edit(EditKind::Other, now, |ed| {
+                ed.delete_text(pos.block, 0, n)?;
+                ed.set_kind_op(pos.block, kind)?;
+                Ok(Selection::caret(Pos::new(pos.block, 0)))
+            });
+        } else if typed == '-' && b.kind == BlockKind::Paragraph && b.text == "---" {
+            self.edit(EditKind::Other, now, |ed| {
+                ed.delete_text(pos.block, 0, 3)?;
+                ed.divider_at(Pos::new(pos.block, 0)).map(Selection::caret)
+            });
+        } else if let Some((open, close, delim_len, mark)) = inline_rule(&chars, pos.offset) {
+            let rest = self
+                .active_marks()
+                .into_iter()
+                .filter(|m| *m != mark)
+                .collect();
+            self.edit(EditKind::Other, now, |ed| {
+                ed.delete_text(pos.block, close, close + delim_len)?;
+                ed.delete_text(pos.block, open, open + delim_len)?;
+                let (start, end) = (open, close - delim_len);
+                let spans = spans::with_mark(&ed.block(pos.block)?.spans, start, end, &mark, true);
+                ed.set_spans_op(pos.block, spans)?;
+                Ok(Selection::caret(Pos::new(pos.block, end)))
+            });
+            // Text typed after the closing delimiter is not in the mark.
+            self.typing_marks = Some(rest);
+        }
     }
 
     pub fn undo(&mut self) {
         if let Ok(Some(sel)) = self.history.undo(&mut self.doc) {
             self.sel = sel;
+            self.typing_marks = None;
         }
     }
 
     pub fn redo(&mut self) {
         if let Ok(Some(sel)) = self.history.redo(&mut self.doc) {
             self.sel = sel;
+            self.typing_marks = None;
         }
     }
+}
+
+/// The block kind a typed prefix (ending with the space just typed) turns a block into.
+fn block_rule(prefix: &str, kind: &BlockKind) -> Option<BlockKind> {
+    let bullet = BlockKind::ListItem {
+        ordered: false,
+        checked: None,
+    };
+    let task = |checked| BlockKind::ListItem {
+        ordered: false,
+        checked: Some(checked),
+    };
+    match kind {
+        BlockKind::Paragraph => match prefix {
+            "# " => Some(BlockKind::Heading(1)),
+            "## " => Some(BlockKind::Heading(2)),
+            "### " => Some(BlockKind::Heading(3)),
+            "- " | "* " | "+ " => Some(bullet),
+            "[] " | "[ ] " => Some(task(false)),
+            "[x] " | "[X] " => Some(task(true)),
+            "> " => Some(BlockKind::Quote),
+            _ => {
+                let digits = prefix
+                    .strip_suffix(". ")
+                    .or_else(|| prefix.strip_suffix(") "))?;
+                (!digits.is_empty()
+                    && digits.len() <= 3
+                    && digits.chars().all(|c| c.is_ascii_digit()))
+                .then_some(BlockKind::ListItem {
+                    ordered: true,
+                    checked: None,
+                })
+            }
+        },
+        // "- [ ] " typed in order: "- " made a bullet, then "[ ] " makes it a task.
+        BlockKind::ListItem { checked: None, .. } => match prefix {
+            "[] " | "[ ] " => Some(task(false)),
+            "[x] " | "[X] " => Some(task(true)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// An inline shortcut completed by the char just typed (at `offset - 1`): `**bold**`, `__bold__`,
+/// `*italic*`, `_italic_`, `` `code` ``, `==highlight==`, `~~strike~~`. Returns the opener's start, the
+/// closer's start, the delimiter length and the mark.
+fn inline_rule(chars: &[char], offset: usize) -> Option<(usize, usize, usize, Mark)> {
+    const RULES: &[(&str, Mark)] = &[
+        ("**", Mark::Bold),
+        ("__", Mark::Bold),
+        ("==", Mark::Highlight),
+        ("~~", Mark::Strike),
+        ("*", Mark::Italic),
+        ("_", Mark::Italic),
+        ("`", Mark::Code),
+    ];
+    for (delim, mark) in RULES {
+        let d: Vec<char> = delim.chars().collect();
+        let n = d.len();
+        if offset < 2 * n + 1 || chars[offset - n..offset] != d[..] {
+            continue;
+        }
+        let close = offset - n;
+        // A single `*` or `_` closer must not be part of a longer run.
+        if n == 1 && close > 0 && chars[close - 1] == d[0] {
+            continue;
+        }
+        let inner_end = close;
+        if chars[inner_end - 1].is_whitespace() {
+            continue;
+        }
+        // Find the nearest opener before the closer.
+        let mut open = None;
+        let mut i = inner_end.checked_sub(1 + n)?;
+        loop {
+            if chars[i..i + n] == d[..] {
+                // The opener must start a word, so `2*3*4` or `snake_case` stay literal.
+                let before_ok = i == 0 || (chars[i - 1] != d[0] && !chars[i - 1].is_alphanumeric());
+                let after = chars[i + n];
+                if before_ok && !after.is_whitespace() && i + n < inner_end {
+                    open = Some(i);
+                }
+                break;
+            }
+            if i == 0 {
+                break;
+            }
+            i -= 1;
+        }
+        if let Some(open) = open {
+            return Some((open, close, n, mark.clone()));
+        }
+    }
+    None
 }

@@ -1,7 +1,7 @@
 //! Random edit sequences: the selection stays valid after each step, undoing everything gives back the
 //! original document, and redoing everything gives back the edited one.
 
-use feuillet_core::{BlockKind, Document, Editor, Motion, Pos, Selection};
+use feuillet_core::{BlockKind, Document, Editor, Mark, Motion, Pos, Selection};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug)]
@@ -18,12 +18,19 @@ enum Cmd {
     Kind(u8),
     Undo,
     Redo,
+    Mark(u8),
+    Link(bool),
+    Indent(bool),
+    LineBreak,
+    Divider,
+    Check,
+    CopyPaste((usize, usize)),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
     prop_oneof![
         ((0usize..8, 0usize..12), (0usize..8, 0usize..12)).prop_map(|(a, h)| Cmd::Select { a, h }),
-        "[a-zé e\u{301}\n.]{1,6}".prop_map(Cmd::Type),
+        "[a-zé e\u{301}\n.*_#>`=~-]{1,6}".prop_map(Cmd::Type),
         Just(Cmd::Newline),
         any::<bool>().prop_map(Cmd::Back),
         any::<bool>().prop_map(Cmd::Del),
@@ -31,6 +38,13 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         (0u8..4).prop_map(Cmd::Kind),
         Just(Cmd::Undo),
         Just(Cmd::Redo),
+        (0u8..6).prop_map(Cmd::Mark),
+        any::<bool>().prop_map(Cmd::Link),
+        any::<bool>().prop_map(Cmd::Indent),
+        Just(Cmd::LineBreak),
+        Just(Cmd::Divider),
+        Just(Cmd::Check),
+        (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
     ]
 }
 
@@ -65,7 +79,12 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
             };
             ed.set_selection(sel);
         }
-        Cmd::Type(s) => ed.insert_text(s, t),
+        // Typing char by char also exercises the Markdown shortcuts.
+        Cmd::Type(s) => {
+            for c in s.chars() {
+                ed.type_text(&c.to_string(), t);
+            }
+        }
         Cmd::Newline => ed.newline(t),
         Cmd::Back(w) => ed.delete_backward(*w, t),
         Cmd::Del(w) => ed.delete_forward(*w, t),
@@ -84,6 +103,29 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         }
         Cmd::Undo => ed.undo(),
         Cmd::Redo => ed.redo(),
+        Cmd::Mark(m) => {
+            let mark = [
+                Mark::Bold,
+                Mark::Italic,
+                Mark::Code,
+                Mark::Highlight,
+                Mark::Strike,
+                Mark::Underline,
+            ][*m as usize % 6]
+                .clone();
+            ed.toggle_mark(mark, t);
+        }
+        Cmd::Link(on) => ed.set_link(on.then(|| "https://example.org".to_owned()), t),
+        Cmd::Indent(i) => ed.indent(if *i { 1 } else { -1 }, t),
+        Cmd::LineBreak => ed.line_break(t),
+        Cmd::Divider => ed.insert_divider(t),
+        Cmd::Check => ed.toggle_checked(t),
+        Cmd::CopyPaste(at) => {
+            let frag = ed.selected_fragment();
+            let to = pick(ed, *at);
+            ed.set_selection(Selection::caret(to));
+            ed.insert_fragment(&frag, t);
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! A generated sample document for testing the editor: French text with accents, headings, lists,
 //! checklists and quotes. The sentences are our own.
 
-use feuillet_core::{BlockKind, Document};
+use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span};
 
 const SENTENCES: &[&str] = &[
     "Le vent d'été traverse la vigne et sèche les feuilles après l'orage.",
@@ -49,19 +49,23 @@ impl Lcg {
 
 pub fn document(blocks: usize) -> Document {
     let mut rng = Lcg(42);
-    let mut out: Vec<(BlockKind, String)> = Vec::with_capacity(blocks);
-    out.push((
+    let mut out: Vec<NewBlock> = Vec::with_capacity(blocks);
+    out.push(NewBlock::new(
         BlockKind::Heading(1),
-        "Document d'essai de Feuillet".to_owned(),
+        "Document d'essai de Feuillet",
     ));
+    out.extend(showcase());
     let mut section = 0;
     while out.len() < blocks {
         let i = out.len();
         if i % 24 == 1 {
-            out.push((
-                BlockKind::Heading(2),
-                format!("{}. {}", section + 1, HEADINGS[section % HEADINGS.len()]),
-            ));
+            push(
+                &mut out,
+                (
+                    BlockKind::Heading(2),
+                    format!("{}. {}", section + 1, HEADINGS[section % HEADINGS.len()]),
+                ),
+            );
             section += 1;
             continue;
         }
@@ -70,42 +74,95 @@ pub fn document(blocks: usize) -> Document {
                 let ordered = rng.next(2) == 0;
                 for _ in 0..3 {
                     let text = SENTENCES[rng.next(SENTENCES.len())].to_owned();
-                    out.push((
-                        BlockKind::ListItem {
-                            ordered,
-                            checked: None,
-                        },
-                        text,
-                    ));
+                    push(
+                        &mut out,
+                        (
+                            BlockKind::ListItem {
+                                ordered,
+                                checked: None,
+                            },
+                            text,
+                        ),
+                    );
                 }
             }
             1 => {
                 for _ in 0..2 {
                     let checked = Some(rng.next(2) == 0);
                     let text = ITEMS[rng.next(ITEMS.len())].to_owned();
-                    out.push((
-                        BlockKind::ListItem {
-                            ordered: false,
-                            checked,
-                        },
-                        text,
-                    ));
+                    push(
+                        &mut out,
+                        (
+                            BlockKind::ListItem {
+                                ordered: false,
+                                checked,
+                            },
+                            text,
+                        ),
+                    );
                 }
             }
-            2 => out.push((
-                BlockKind::Quote,
-                SENTENCES[rng.next(SENTENCES.len())].to_owned(),
-            )),
-            3 if i.is_multiple_of(7) => out.push((BlockKind::Heading(3), "Remarques".to_owned())),
+            2 => push(
+                &mut out,
+                (
+                    BlockKind::Quote,
+                    SENTENCES[rng.next(SENTENCES.len())].to_owned(),
+                ),
+            ),
+            3 if i.is_multiple_of(7) => {
+                push(&mut out, (BlockKind::Heading(3), "Remarques".to_owned()))
+            }
             _ => {
                 let n = 1 + rng.next(4);
                 let text: Vec<&str> = (0..n)
                     .map(|_| SENTENCES[rng.next(SENTENCES.len())])
                     .collect();
-                out.push((BlockKind::Paragraph, text.join(" ")));
+                push(&mut out, (BlockKind::Paragraph, text.join(" ")));
             }
         }
     }
     out.truncate(blocks.max(1));
     Document::from_blocks(out)
+}
+
+fn push(out: &mut Vec<NewBlock>, block: (BlockKind, String)) {
+    out.push(block.into());
+}
+
+/// A short section near the top with every kind of block and mark, to look at the rendering.
+fn showcase() -> Vec<NewBlock> {
+    let item = |ordered| BlockKind::ListItem {
+        ordered,
+        checked: None,
+    };
+    let marked = "Le gras, l'italique, le souligné, le barré, le code, le surlignage et un lien.";
+    let at = |word: &str| {
+        let start = marked.find(word).map_or(0, |b| marked[..b].chars().count());
+        (start, start + word.chars().count())
+    };
+    let span = |word: &str, mark: Mark| {
+        let (a, b) = at(word);
+        Span::new(a, b, mark)
+    };
+    vec![
+        NewBlock::new(BlockKind::Paragraph, marked).spans(vec![
+            span("gras", Mark::Bold),
+            span("italique", Mark::Italic),
+            span("souligné", Mark::Underline),
+            span("barré", Mark::Strike),
+            span("code", Mark::Code),
+            span("surlignage", Mark::Highlight),
+            span("un lien", Mark::Link("https://example.org".to_owned())),
+        ]),
+        NewBlock::new(item(false), "Une liste à puces"),
+        NewBlock::new(item(false), "avec un niveau imbriqué").indent(1),
+        NewBlock::new(item(true), "et une sous-liste numérotée").indent(2),
+        NewBlock::new(item(true), "deuxième point").indent(2),
+        NewBlock::new(item(false), "de retour au premier niveau"),
+        NewBlock::new(BlockKind::Divider, ""),
+        NewBlock::new(
+            BlockKind::Raw,
+            "| Parcelle | Rendement |\n|----------|-----------|\n| A        | 42 hl/ha  |",
+        ),
+    ]
 }

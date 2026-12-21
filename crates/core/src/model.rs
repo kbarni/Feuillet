@@ -1,16 +1,19 @@
-//! The document model. For M0 a document is a flat list of blocks of plain text; inline marks, nesting and
-//! the other block kinds of the design document (§5.3) come with M1.
+//! The document model: a flat list of blocks, each with plain text, inline marks over it, a kind and an
+//! indent level. Nesting (a list inside a list) is the indent level, which is how the editor shows it;
+//! the Markdown writer rebuilds the nested structure. Anything the model can't represent is a `Raw` block
+//! that holds its Markdown source unchanged.
 
 use std::collections::HashMap;
 
 use crate::id::BlockId;
+use crate::spans::{Span, normalize};
 use crate::text::char_len;
 
 /// What a block is. Its text is stored separately in [`Block::text`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BlockKind {
     Paragraph,
-    /// Level 1 to 3 (4 to 6 are kept on import, not offered).
+    /// Level 1 to 6 (only 1 to 3 are offered in menus).
     Heading(u8),
     ListItem {
         ordered: bool,
@@ -18,6 +21,10 @@ pub enum BlockKind {
         checked: Option<bool>,
     },
     Quote,
+    Divider,
+    /// Markdown source the editor can't represent (a table, code block, HTML…), kept and written back as
+    /// is. Its text is the source and may contain newlines.
+    Raw,
 }
 
 impl BlockKind {
@@ -29,8 +36,18 @@ impl BlockKind {
                 checked: checked.map(|_| false),
             },
             BlockKind::Quote => BlockKind::Quote,
-            BlockKind::Paragraph | BlockKind::Heading(_) => BlockKind::Paragraph,
+            _ => BlockKind::Paragraph,
         }
+    }
+
+    /// Whether the block's text is styled text (as opposed to a divider or raw source).
+    pub fn is_text(&self) -> bool {
+        !matches!(self, BlockKind::Divider | BlockKind::Raw)
+    }
+
+    /// Whether the block can be indented (nested). Only list items nest for now.
+    pub fn nests(&self) -> bool {
+        matches!(self, BlockKind::ListItem { .. })
     }
 }
 
@@ -39,6 +56,10 @@ pub struct Block {
     pub id: BlockId,
     pub kind: BlockKind,
     pub text: String,
+    /// Inline marks, normalized (see [`crate::spans`]).
+    pub spans: Vec<Span>,
+    /// Nesting level, 0 for top level.
+    pub indent: u8,
     /// Bumped on every change, so views can cache layout per block. Not part of the content.
     pub rev: u64,
 }
@@ -49,8 +70,46 @@ impl Block {
     }
 }
 
+/// A block to build a document from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewBlock {
+    pub kind: BlockKind,
+    pub text: String,
+    pub spans: Vec<Span>,
+    pub indent: u8,
+}
+
+impl NewBlock {
+    pub fn new(kind: BlockKind, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            text: text.into(),
+            spans: Vec::new(),
+            indent: 0,
+        }
+    }
+
+    pub fn spans(mut self, spans: Vec<Span>) -> Self {
+        self.spans = spans;
+        self
+    }
+
+    pub fn indent(mut self, indent: u8) -> Self {
+        self.indent = indent;
+        self
+    }
+}
+
+impl From<(BlockKind, String)> for NewBlock {
+    fn from((kind, text): (BlockKind, String)) -> Self {
+        NewBlock::new(kind, text)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Document {
+    /// YAML front matter, without the `---` delimiters, kept as is.
+    pub front_matter: Option<String>,
     blocks: Vec<Block>,
     /// Block id → index in `blocks`, kept in step with every insert and remove.
     index: HashMap<BlockId, usize>,
@@ -64,15 +123,26 @@ impl Document {
         Self::from_blocks([(BlockKind::Paragraph, String::new())])
     }
 
-    pub fn from_blocks(blocks: impl IntoIterator<Item = (BlockKind, String)>) -> Self {
+    pub fn from_blocks<B: Into<NewBlock>>(blocks: impl IntoIterator<Item = B>) -> Self {
         let mut doc = Document::default();
-        for (kind, text) in blocks {
+        for b in blocks {
+            let NewBlock {
+                kind,
+                text,
+                mut spans,
+                indent,
+            } = b.into();
+            let len = char_len(&text);
+            spans.iter_mut().for_each(|s| s.end = s.end.min(len));
+            normalize(&mut spans);
             let id = doc.new_id();
             let rev = doc.bump();
             doc.blocks.push(Block {
                 id,
                 kind,
                 text,
+                spans,
+                indent,
                 rev,
             });
         }
@@ -82,6 +152,8 @@ impl Document {
                 id,
                 kind: BlockKind::Paragraph,
                 text: String::new(),
+                spans: Vec::new(),
+                indent: 0,
                 rev: 0,
             });
         }
@@ -118,7 +190,7 @@ impl Document {
         &self.blocks[self.blocks.len() - 1]
     }
 
-    /// Changes whenever any block changes; views use it to cache document-wide results (word counts).
+    /// Changes whenever any block changes; views use it to cache document-wide results.
     pub fn revision(&self) -> u64 {
         self.next_rev
     }
@@ -129,14 +201,17 @@ impl Document {
         BlockId(self.next_id)
     }
 
-    /// Same blocks, kinds and text, ignoring revisions.
+    /// Same blocks (ids, kinds, text, marks, indents), ignoring revisions.
     pub fn same_content(&self, other: &Document) -> bool {
-        self.blocks.len() == other.blocks.len()
-            && self
-                .blocks
-                .iter()
-                .zip(&other.blocks)
-                .all(|(a, b)| a.id == b.id && a.kind == b.kind && a.text == b.text)
+        self.front_matter == other.front_matter
+            && self.blocks.len() == other.blocks.len()
+            && self.blocks.iter().zip(&other.blocks).all(|(a, b)| {
+                a.id == b.id
+                    && a.kind == b.kind
+                    && a.text == b.text
+                    && a.spans == b.spans
+                    && a.indent == b.indent
+            })
     }
 
     /// The whole text, blocks separated by newlines.
@@ -163,18 +238,10 @@ impl Document {
         b
     }
 
-    pub(crate) fn insert_block(&mut self, idx: usize, id: BlockId, kind: BlockKind, text: String) {
+    pub(crate) fn insert_block(&mut self, idx: usize, block: Block) {
         let rev = self.bump();
-        self.next_id = self.next_id.max(id.0);
-        self.blocks.insert(
-            idx,
-            Block {
-                id,
-                kind,
-                text,
-                rev,
-            },
-        );
+        self.next_id = self.next_id.max(block.id.0);
+        self.blocks.insert(idx, Block { rev, ..block });
         self.reindex(idx);
     }
 

@@ -127,9 +127,11 @@ fn screenshot_of_the_sample() {
             |ui, app: &mut App| app.ui(ui),
             App::new(feuillet_gui::sample::document(1000)),
         );
+    let faces = feuillet_gui::fonts::install(&h.ctx);
+    h.state_mut().set_faces(faces);
     h.run();
-    // Select from the middle of the first paragraph into the next block, to show a cross-block selection.
-    let (from, to) = (screen(&h, 2, 20), screen(&h, 3, 30));
+    // Select from inside the formatted paragraph into the next block, to show a cross-block selection.
+    let (from, to) = (screen(&h, 1, 20), screen(&h, 2, 10));
     press(&h, from, true);
     h.run();
     h.event(Event::PointerMoved(to));

@@ -1,0 +1,70 @@
+//! Feuillet's Markdown dialect (design §4): CommonMark + GFM with Obsidian highlights, wiki links and
+//! callouts, math and footnotes. [`parse`] reads a file into blocks; [`write`] writes a document back as
+//! canonical Markdown. What the editor can't represent is kept verbatim, so opening and saving a file
+//! never loses content.
+
+mod parse;
+mod write;
+
+use comrak::Options;
+use feuillet_core::{Document, Span, spans};
+
+pub use parse::{Parsed, parse};
+pub use write::{collapse_breaks, write, write_blocks};
+
+/// Parses a Markdown file into a document.
+pub fn read(markdown: &str) -> Document {
+    let parsed = parse(markdown);
+    let mut doc = Document::from_blocks(parsed.blocks);
+    doc.front_matter = parsed.front_matter;
+    doc
+}
+
+/// The comrak options for the dialect. Extensions are on so their syntax is recognised (and kept as is)
+/// rather than misread as plain text that the writer would then escape.
+fn options() -> Options<'static> {
+    let mut o = Options::default();
+    let e = &mut o.extension;
+    e.strikethrough = true;
+    e.table = true;
+    e.tasklist = true;
+    e.footnotes = true;
+    e.front_matter_delimiter = Some("---".to_owned());
+    e.math_dollars = true;
+    e.wikilinks_title_after_pipe = true;
+    e.highlight = true;
+    e.alerts = true;
+    o.parse.leave_link_reference_definitions = true;
+    o
+}
+
+/// Spans in canonical form for `text`: normalized, and not covering newlines (hard line breaks carry no
+/// formatting) except inside raw source.
+pub fn canonical_spans(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
+    // Resolve overlaps (links) before splitting, so the result doesn't depend on the input's order.
+    spans::normalize(&mut spans);
+    let breaks: Vec<usize> = text
+        .chars()
+        .enumerate()
+        .filter(|(_, c)| *c == '\n')
+        .map(|(i, _)| i)
+        .collect();
+    if !breaks.is_empty() {
+        let mut out = Vec::with_capacity(spans.len());
+        for s in spans {
+            if s.mark == feuillet_core::Mark::Raw {
+                out.push(s);
+                continue;
+            }
+            let mut start = s.start;
+            for &b in breaks.iter().filter(|&&b| b >= s.start && b < s.end) {
+                out.push(Span::new(start, b, s.mark.clone()));
+                start = b + 1;
+            }
+            out.push(Span::new(start, s.end, s.mark));
+        }
+        spans = out;
+    }
+    spans::normalize(&mut spans);
+    spans
+}

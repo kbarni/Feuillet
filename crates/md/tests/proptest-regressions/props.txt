@@ -1,0 +1,13 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8fba9921d20bc61cc6e30f49aeac3fffefb4f9f344a8e5eb781974e8a94c665f # shrinks to blocks = [NewBlock { kind: ListItem { ordered: false, checked: None }, text: "\n", spans: [], indent: 0 }]
+cc 082db064e0268aab925120136fc2e6d5f4e5d2b046120d10c55ec1297e9aa3ee # shrinks to blocks = [NewBlock { kind: Paragraph, text: "|aa<À", spans: [Span { start: 0, end: 5, mark: Link("a") }, Span { start: 0, end: 1, mark: Link("b") }], indent: 0 }]
+cc b4be571fbcd40ca8a52027c97521746a9b31c725a31585125566e2c25bb4dfd0 # shrinks to blocks = [NewBlock { kind: Paragraph, text: "a~#[-#\n|", spans: [Span { start: 4, end: 8, mark: Link(".") }, Span { start: 0, end: 8, mark: Link("a") }], indent: 0 }]
+cc 9fe201be1387815bfdfd8cde1fbd905a61191d96e99d29ceaa9b75a0c0894325 # shrinks to blocks = [NewBlock { kind: Divider, text: "", spans: [], indent: 0 }, NewBlock { kind: Divider, text: "", spans: [], indent: 0 }]
+cc ee177cfbcdefb5ea3c5ede5b0ed557d4ff2ffcaa4a1715350bf9c42ed890c2d7 # shrinks to blocks = [NewBlock { kind: Paragraph, text: "\n", spans: [], indent: 0 }, NewBlock { kind: Paragraph, text: "a", spans: [], indent: 0 }]
+cc 105206fa7f3c1a19c8459600329d4d2042fe04fdddcb15cc257ec101603a03c2 # shrinks to blocks = [NewBlock { kind: ListItem { ordered: false, checked: None }, text: "|", spans: [], indent: 0 }, NewBlock { kind: ListItem { ordered: false, checked: None }, text: "", spans: [], indent: 1 }]
+cc 91f9240e7d5368e54a70a065e1d19bed60bed717413951e0a58d24e06ed1d1ed # shrinks to blocks = [NewBlock { kind: Paragraph, text: "\na", spans: [Span { start: 1, end: 2, mark: Link("..") }, Span { start: 0, end: 2, mark: Link("a") }], indent: 0 }]

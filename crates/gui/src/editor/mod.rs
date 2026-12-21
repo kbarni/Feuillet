@@ -8,11 +8,13 @@ use std::sync::Arc;
 
 use egui::text::{CCursor, CharIndex, Galley};
 use egui::{
-    Event, EventFilter, ImeEvent, Key, Modifiers, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    Area, Event, EventFilter, Frame, ImeEvent, Key, Modifiers, Order, Pos2, Rect, RichText, Role,
+    ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
-use feuillet_core::{BlockKind, Editor, Motion, Pos, Selection, text};
+use feuillet_core::slash::{self, SlashEntry};
+use feuillet_core::{BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
+use crate::commands::Command;
 use crate::i18n::tr;
 use crate::theme::Tokens;
 use layout::{Layout, Marker, Placed};
@@ -34,6 +36,22 @@ enum DragMode {
         start: Pos,
         end: Pos,
     },
+}
+
+/// The open `/` menu: where the `/` was typed, and the highlighted entry.
+#[derive(Clone, Copy, Debug)]
+struct SlashMenu {
+    at: Pos,
+    selected: usize,
+}
+
+/// The open link popover: the URL being edited and the selection it applies to.
+#[derive(Clone, Debug)]
+struct LinkEdit {
+    url: String,
+    sel: Selection,
+    /// Whether the text field has been given focus yet.
+    focused: bool,
 }
 
 /// Counters for the status bar, to check that only visible blocks are painted.
@@ -65,6 +83,14 @@ pub struct EditorView {
     /// solid while the user is active and blinks after.
     activity: (Selection, u64, bool),
     last_activity: f64,
+    slash: Option<SlashMenu>,
+    link: Option<LinkEdit>,
+    /// The pass number of a `Ctrl+Shift+V`: the paste that follows inserts plain text.
+    plain_paste: Option<u64>,
+    /// The last text copied and the blocks it came from, to paste them back exactly.
+    last_copy: Option<(String, Vec<NewBlock>)>,
+    /// Give the editor focus back on the next frame (after a popover or menu closes).
+    refocus: bool,
     pub stats: Stats,
 }
 
@@ -85,6 +111,11 @@ impl EditorView {
             end_of_row: None,
             activity: (editor_sel, 0, false),
             last_activity: 0.0,
+            slash: None,
+            link: None,
+            plain_paste: None,
+            last_copy: None,
+            refocus: false,
             stats: Stats::default(),
         }
     }
@@ -115,7 +146,7 @@ impl EditorView {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
                 }
 
-                if !self.focus_requested {
+                if !self.focus_requested || std::mem::take(&mut self.refocus) {
                     response.request_focus();
                     self.focus_requested = true;
                 }
@@ -127,7 +158,8 @@ impl EditorView {
                                 tab: true,
                                 horizontal_arrows: true,
                                 vertical_arrows: true,
-                                escape: false,
+                                // Escape closes menus and collapses the selection; it must not drop focus.
+                                escape: true,
                             },
                         );
                     });
@@ -173,6 +205,7 @@ impl EditorView {
                 }
                 self.scroll_to_caret = false;
                 self.expose_accessibility(ui, id, viewport, tokens);
+                self.show_overlays(ui, id, response.has_focus(), tokens);
             });
     }
 
@@ -373,8 +406,7 @@ impl EditorView {
             match event {
                 Event::Text(t) if self.preedit.is_none() => {
                     if !t.chars().all(char::is_control) {
-                        self.editor.insert_text(&t, now);
-                        self.after_edit();
+                        self.type_text(&t, now);
                     }
                 }
                 Event::Copy => self.copy(ui),
@@ -384,7 +416,9 @@ impl EditorView {
                     self.after_edit();
                 }
                 Event::Paste(s) => {
-                    self.editor.insert_text(&s, now);
+                    let pass = ui.ctx().cumulative_pass_nr();
+                    let plain = self.plain_paste.take().is_some_and(|p| pass <= p + 3);
+                    self.paste(&s, plain, now);
                     self.after_edit();
                 }
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
@@ -401,8 +435,7 @@ impl EditorView {
                 Event::Ime(ImeEvent::Commit(t)) => {
                     self.preedit = None;
                     if !t.is_empty() && t != "\n" && t != "\r" {
-                        self.editor.insert_text(&t, now);
-                        self.after_edit();
+                        self.type_text(&t, now);
                     }
                 }
                 Event::Key {
@@ -411,6 +444,9 @@ impl EditorView {
                     modifiers,
                     ..
                 } if self.preedit.is_none() => {
+                    if self.slash_key(key, modifiers, now) {
+                        continue;
+                    }
                     // Vertical moves need the layout of the current text.
                     self.relayout(ui, width, tokens);
                     self.key(ui, key, modifiers, now);
@@ -425,13 +461,200 @@ impl EditorView {
         self.scroll_to_caret = true;
     }
 
-    fn copy(&self, ui: &Ui) {
-        if !self.editor.selection().is_caret() {
-            ui.ctx().copy_text(self.editor.selected_text());
+    /// Typed text: goes through the Markdown shortcuts, and a `/` at the start of a word opens the menu.
+    fn type_text(&mut self, t: &str, now: f64) {
+        self.editor.type_text(t, now);
+        self.after_edit();
+        if t != "/" {
+            return;
+        }
+        let head = self.editor.selection().head;
+        let Some(b) = self.editor.doc().get(head.block) else {
+            return;
+        };
+        let before: Vec<char> = b.text.chars().take(head.offset).collect();
+        let opens = b.kind.is_text()
+            && before.last() == Some(&'/')
+            && before
+                .len()
+                .checked_sub(2)
+                .is_none_or(|i| before[i].is_whitespace());
+        if opens {
+            self.slash = Some(SlashMenu {
+                at: Pos::new(head.block, head.offset - 1),
+                selected: 0,
+            });
         }
     }
 
+    /// The text typed after the `/` while the menu is open, or `None` when the caret has left it.
+    fn slash_query(&self) -> Option<String> {
+        let menu = self.slash?;
+        let sel = self.editor.selection();
+        if !sel.is_caret() || sel.head.block != menu.at.block || sel.head.offset <= menu.at.offset {
+            return None;
+        }
+        let b = self.editor.doc().get(menu.at.block)?;
+        let mut chars = b.text.chars().skip(menu.at.offset);
+        if chars.next() != Some('/') {
+            return None;
+        }
+        let query: String = chars.take(sel.head.offset - menu.at.offset - 1).collect();
+        (query.chars().count() <= 24 && !query.contains('\n')).then_some(query)
+    }
+
+    /// The menu entries for the current query; empty when the menu is closed.
+    fn slash_matches(&self) -> Vec<SlashEntry> {
+        let Some(query) = self.slash_query() else {
+            return Vec::new();
+        };
+        let all = slash::entries();
+        slash::filter(&all, &query, |n| tr(n).to_owned())
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Keys for the open `/` menu. Returns true when the key was used.
+    fn slash_key(&mut self, key: Key, m: Modifiers, now: f64) -> bool {
+        let Some(menu) = self.slash else {
+            return false;
+        };
+        let matches = self.slash_matches();
+        if matches.is_empty() {
+            self.slash = None;
+            return false;
+        }
+        let n = matches.len();
+        match key {
+            Key::ArrowDown if m.is_none() => self.set_slash_selected((menu.selected + 1) % n),
+            Key::ArrowUp if m.is_none() => self.set_slash_selected((menu.selected + n - 1) % n),
+            Key::Enter | Key::Tab if m.is_none() => {
+                let entry = &matches[menu.selected.min(n - 1)];
+                self.apply_slash(entry, now);
+            }
+            Key::Escape => self.slash = None,
+            _ => return false,
+        }
+        true
+    }
+
+    fn set_slash_selected(&mut self, i: usize) {
+        if let Some(menu) = &mut self.slash {
+            menu.selected = i;
+        }
+    }
+
+    fn apply_slash(&mut self, entry: &SlashEntry, now: f64) {
+        if let Some(menu) = self.slash.take() {
+            let head = self.editor.selection().head;
+            self.editor
+                .convert_typed(menu.at, head, entry.action.clone(), now);
+            self.after_edit();
+            self.refocus = true;
+        }
+    }
+
+    fn copy(&mut self, ui: &Ui) {
+        if self.editor.selection().is_caret() {
+            return;
+        }
+        let blocks = self.editor.selected_fragment();
+        let text = clipboard_text(&blocks);
+        ui.ctx().copy_text(text.clone());
+        self.last_copy = Some((text, blocks));
+    }
+
+    /// Pastes text: what was copied here comes back exactly; other text is read as Markdown, unless it is
+    /// plain paragraphs (or `plain` is set), which are inserted as typed.
+    fn paste(&mut self, s: &str, plain: bool, now: f64) {
+        if !plain
+            && let Some((text, blocks)) = &self.last_copy
+            && text == s
+        {
+            let blocks = blocks.clone();
+            self.editor.insert_fragment(&blocks, now);
+            return;
+        }
+        if !plain {
+            let doc = feuillet_md::read(s);
+            let simple = doc
+                .blocks()
+                .iter()
+                .all(|b| b.kind == BlockKind::Paragraph && b.spans.is_empty());
+            if doc.front_matter.is_none() && !doc.is_empty() && !simple {
+                let blocks: Vec<NewBlock> = doc
+                    .blocks()
+                    .iter()
+                    .map(|b| NewBlock {
+                        kind: b.kind.clone(),
+                        text: b.text.clone(),
+                        spans: b.spans.clone(),
+                        indent: b.indent,
+                    })
+                    .collect();
+                self.editor.insert_fragment(&blocks, now);
+                return;
+            }
+        }
+        self.editor.insert_text(s, now);
+    }
+
+    fn open_link_editor(&mut self) {
+        let sel = self.editor.selection();
+        let url = self
+            .editor
+            .link_at(sel.head)
+            .map(|(_, _, url)| url)
+            .unwrap_or_default();
+        self.link = Some(LinkEdit {
+            url,
+            sel,
+            focused: false,
+        });
+        self.slash = None;
+    }
+
+    /// Applies the link popover's URL: an empty URL removes the link. At a caret outside any link, the URL
+    /// is inserted as linked text.
+    fn apply_link(&mut self, edit: LinkEdit, now: f64) {
+        let url = edit.url.trim().to_owned();
+        self.editor.set_selection(edit.sel);
+        if url.is_empty() {
+            self.editor.set_link(None, now);
+        } else if edit.sel.is_caret() && self.editor.link_at(edit.sel.head).is_none() {
+            let start = edit.sel.head;
+            self.editor.insert_text(&url, now);
+            let end = self.editor.selection().head;
+            self.editor.set_selection(Selection {
+                anchor: start,
+                head: end,
+            });
+            self.editor.set_link(Some(url), now);
+            self.editor.set_selection(Selection::caret(end));
+        } else {
+            self.editor.set_link(Some(url), now);
+        }
+        self.after_edit();
+    }
+
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
+        if let Some(cmd) = Command::for_key(key, m) {
+            match cmd {
+                Command::Link => self.open_link_editor(),
+                Command::PastePlain => {
+                    self.plain_paste = Some(ui.ctx().cumulative_pass_nr());
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                }
+                _ => {
+                    cmd.run(&mut self.editor, now);
+                    self.after_edit();
+                }
+            }
+            ui.ctx().request_repaint();
+            return;
+        }
         let ed = &mut self.editor;
         let word = m.ctrl || m.alt;
         let mut keep_h = false;
@@ -484,14 +707,6 @@ impl EditorView {
             Key::Delete => ed.delete_forward(word, now),
             Key::Enter => ed.newline(now),
             Key::Escape => ed.set_selection(Selection::caret(ed.selection().head)),
-            Key::A if m.command => ed.select_all(),
-            Key::Z if m.command && m.shift => ed.redo(),
-            Key::Z if m.command => ed.undo(),
-            Key::Y if m.command => ed.redo(),
-            Key::Num0 if m.command && m.alt => ed.set_kind(BlockKind::Paragraph, now),
-            Key::Num1 if m.command && m.alt => ed.set_kind(BlockKind::Heading(1), now),
-            Key::Num2 if m.command && m.alt => ed.set_kind(BlockKind::Heading(2), now),
-            Key::Num3 if m.command && m.alt => ed.set_kind(BlockKind::Heading(3), now),
             _ => return,
         }
         if !keep_h {
@@ -516,7 +731,9 @@ impl EditorView {
         let origin = self.origin.to_vec2();
         let to_local = |p: Pos2| p - origin;
 
-        if pressed && response.contains_pointer() {
+        // A press on a menu, toolbar or popover above the page belongs to it.
+        let on_page = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
+        if pressed && on_page && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
                 ui.memory_mut(|m| m.interrupt_ime());
@@ -531,6 +748,9 @@ impl EditorView {
                 _ => 1,
             };
             self.last_press = Some((time, pos, count));
+            if count == 1 && !mods.shift && self.click_extras(ui, pos, mods, time) {
+                return;
+            }
             let (hit, next_row) = self.hit_affine(to_local(pos));
             self.set_affinity(hit, next_row);
             let sel = self.editor.selection();
@@ -618,6 +838,216 @@ impl EditorView {
         }
     }
 
+    /// A click on a checklist box toggles it; `Ctrl`+click on a link opens it in the browser. Returns
+    /// true when the click was used.
+    fn click_extras(&mut self, ui: &Ui, pos: Pos2, mods: Modifiers, now: f64) -> bool {
+        let origin = self.origin.to_vec2();
+        let tokens_size = self.layout.check_side();
+        for b in self.layout.blocks() {
+            let at = pos2(b.x, b.top) + origin;
+            if matches!(b.marker, Marker::Check(_))
+                && check_rect(b, at, tokens_size).expand(3.0).contains(pos)
+            {
+                let id = b.id;
+                self.editor.toggle_checked_block(id, now);
+                self.drag = None;
+                return true;
+            }
+        }
+        if mods.command {
+            let hit = self.hit(pos - origin);
+            if let Some((_, _, url)) = self.editor.link_at(hit)
+                && !url.is_empty()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                return true;
+            }
+        }
+        false
+    }
+
+    // ---- overlays: `/` menu, selection toolbar, link popover ------------------------------------------
+
+    fn show_overlays(&mut self, ui: &Ui, id: egui::Id, focused: bool, tokens: &Tokens) {
+        let ctx = ui.ctx().clone();
+        let now = ui.input(|i| i.time);
+        let sel = self.editor.selection();
+        let origin = self.origin.to_vec2();
+        let rect_of = |view: &Self, p: Pos| view.caret_rect(p).map(|r| r.translate(origin));
+
+        // The `/` menu, under the caret.
+        let matches = self.slash_matches();
+        if matches.is_empty() {
+            self.slash = None;
+        }
+        if let (Some(menu), Some(r)) = (self.slash, rect_of(self, sel.head)) {
+            let mut chosen = None;
+            Area::new(id.with("slash"))
+                .order(Order::Foreground)
+                .fixed_pos(r.left_bottom() + vec2(0.0, 4.0))
+                .constrain(true)
+                .show(&ctx, |ui| {
+                    Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.set_min_width(200.0);
+                        for (i, e) in matches.iter().enumerate() {
+                            let r = ui.selectable_label(
+                                i == menu.selected.min(matches.len() - 1),
+                                tr(e.name),
+                            );
+                            if r.clicked() {
+                                chosen = Some(e.clone());
+                            }
+                        }
+                    });
+                });
+            if let Some(e) = chosen {
+                self.apply_slash(&e, now);
+            }
+        }
+
+        // The link popover, under the selection.
+        if let Some(mut edit) = self.link.take() {
+            let anchor = rect_of(self, edit.sel.head)
+                .unwrap_or(Rect::from_min_size(self.origin, Vec2::ZERO));
+            let mut done: Option<bool> = None; // Some(apply?)
+            Area::new(id.with("link"))
+                .order(Order::Foreground)
+                .fixed_pos(anchor.left_bottom() + vec2(0.0, 6.0))
+                .constrain(true)
+                .show(&ctx, |ui| {
+                    Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let label = ui.label(tr("Link address"));
+                            let field = ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut edit.url)
+                                        .hint_text(tr("Paste or type a link"))
+                                        .desired_width(260.0),
+                                )
+                                .labelled_by(label.id);
+                            if !edit.focused {
+                                field.request_focus();
+                                edit.focused = true;
+                            }
+                            let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                            let escape = ui.input(|i| i.key_pressed(Key::Escape));
+                            if ui.button(tr("Apply")).clicked() || (field.lost_focus() && enter) {
+                                done = Some(true);
+                            } else if ui.button(tr("Remove link")).clicked() {
+                                edit.url.clear();
+                                done = Some(true);
+                            } else if escape
+                                || (field.lost_focus()
+                                    && !ui.ctx().memory(|m| m.focused().is_some()))
+                            {
+                                done = Some(false);
+                            }
+                        });
+                    });
+                });
+            match done {
+                Some(true) => {
+                    self.apply_link(edit, now);
+                    self.refocus = true;
+                }
+                Some(false) => self.refocus = true,
+                None => self.link = Some(edit),
+            }
+            return;
+        }
+
+        // The toolbar, above the selection.
+        // A click on the toolbar takes focus from the editor without giving it to anything: the toolbar
+        // stays until something else is focused.
+        let unfocused = ctx.memory(|m| m.focused().is_none());
+        if sel.is_caret() || self.drag.is_some() || !(focused || unfocused) {
+            return;
+        }
+        let (start, _) = sel.ordered(self.editor.doc());
+        let Some(r) = rect_of(self, start) else {
+            return;
+        };
+        let active = self.editor.active_marks();
+        let mut run = None;
+        Area::new(id.with("toolbar"))
+            .order(Order::Foreground)
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .fixed_pos(r.left_top() - vec2(0.0, 6.0))
+            .constrain(true)
+            .show(&ctx, |ui| {
+                Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let toolbar =
+                            ui.interact(ui.max_rect(), id.with("toolbar-node"), Sense::hover());
+                        toolbar.widget_info(|| {
+                            WidgetInfo::labeled(Role::Toolbar, true, tr("Formatting"))
+                        });
+                        let buttons = [
+                            (Command::Bold, RichText::new("B").strong()),
+                            (Command::Italic, RichText::new("I").italics()),
+                            (Command::Underline, RichText::new("U").underline()),
+                            (Command::Strike, RichText::new("S").strikethrough()),
+                            (Command::Code, RichText::new("</>").monospace()),
+                            (
+                                Command::Highlight,
+                                RichText::new(" H ")
+                                    .background_color(tokens.highlight_bg)
+                                    .color(tokens.text),
+                            ),
+                        ];
+                        for (cmd, label) in buttons {
+                            let on = cmd.mark().is_some_and(|m| active.contains(&m));
+                            if tool_button(ui, cmd, label, on).clicked() {
+                                run = Some(cmd);
+                            }
+                        }
+                        let linked = active.iter().any(|m| matches!(m, Mark::Link(_)));
+                        if tool_button(
+                            ui,
+                            Command::Link,
+                            RichText::new(tr("Link")).underline(),
+                            linked,
+                        )
+                        .clicked()
+                        {
+                            run = Some(Command::Link);
+                        }
+                        ui.separator();
+                        ui.menu_button(tr("Turn into"), |ui| {
+                            for cmd in [
+                                Command::Paragraph,
+                                Command::Heading(1),
+                                Command::Heading(2),
+                                Command::Heading(3),
+                                Command::BulletList,
+                                Command::NumberedList,
+                                Command::Checklist,
+                                Command::Quote,
+                            ] {
+                                let label = match cmd.shortcut_text(ui.ctx()) {
+                                    Some(s) => format!("{}\t{s}", cmd.name()),
+                                    None => cmd.name().to_owned(),
+                                };
+                                if ui.button(label).clicked() {
+                                    run = Some(cmd);
+                                    ui.close();
+                                }
+                            }
+                        });
+                    });
+                });
+            });
+        if let Some(cmd) = run {
+            if cmd == Command::Link {
+                self.open_link_editor();
+            } else {
+                cmd.run(&mut self.editor, now);
+                self.after_edit();
+                self.refocus = true;
+            }
+        }
+    }
+
     // ---- accessibility --------------------------------------------------------------------------------
 
     /// Exposes the visible blocks (and the blocks holding the selection's ends) to assistive technology:
@@ -664,8 +1094,14 @@ impl EditorView {
                 BlockKind::Heading(_) => Role::Heading,
                 BlockKind::ListItem { .. } => Role::ListItem,
                 BlockKind::Quote => Role::Blockquote,
+                BlockKind::Divider => Role::Splitter,
+                BlockKind::Raw => Role::Code,
             };
-            r.widget_info(|| WidgetInfo::new(role));
+            r.widget_info(|| match block.kind {
+                BlockKind::Divider => WidgetInfo::labeled(role, true, tr("Divider")),
+                BlockKind::Raw => WidgetInfo::labeled(role, true, tr("Markdown source")),
+                _ => WidgetInfo::new(role),
+            });
             ctx.accesskit_node_builder(node, |n| match block.kind {
                 // AccessKit levels are zero-based.
                 BlockKind::Heading(level) => n.set_level(usize::from(level.saturating_sub(1))),
@@ -736,6 +1172,11 @@ impl EditorView {
             }
             painted += 1;
             let at = pos2(b.x, b.top) + origin;
+            if b.marker == Marker::Raw {
+                let w = b.galley.job.wrap.max_width.max(b.galley.size().x);
+                let r = Rect::from_min_size(at, vec2(w, b.height)).expand2(vec2(8.0, 4.0));
+                painter.rect_filled(r, 4.0, tokens.raw_bg);
+            }
             if let Some((from, to, nl)) = sel.range_in_block(doc, i) {
                 for r in selection_rects(&b.galley, from, to, nl, tokens.body_size * 0.35) {
                     painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
@@ -775,18 +1216,35 @@ fn selection_rects(
     out
 }
 
-fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) {
-    let row_h = b
-        .galley
+/// Where a checklist box is drawn, for painting and clicks.
+fn check_rect(b: &Placed, at: Pos2, side: f32) -> Rect {
+    let mid_y = at.y + first_row_height(b, side) / 2.0;
+    Rect::from_center_size(pos2(at.x - b.indent * 0.58, mid_y), Vec2::splat(side))
+}
+
+fn first_row_height(b: &Placed, fallback: f32) -> f32 {
+    b.galley
         .rows
         .first()
-        .map_or(tokens.body_size, |r| r.max_y() - r.min_y());
-    let mid_y = at.y + row_h / 2.0;
+        .map_or(fallback, |r| r.max_y() - r.min_y())
+}
+
+fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) {
+    let mid_y = at.y + first_row_height(b, tokens.body_size) / 2.0;
     let x = at.x - b.indent;
     match &b.marker {
-        Marker::None => {}
-        Marker::Bullet => {
-            painter.circle_filled(pos2(x + b.indent * 0.45, mid_y), 2.6, tokens.marker);
+        Marker::None | Marker::Raw => {}
+        Marker::Bullet(level) => {
+            let c = pos2(x + b.indent * 0.45, mid_y);
+            match level % 3 {
+                0 => painter.circle_filled(c, 2.6, tokens.marker),
+                1 => painter.circle_stroke(c, 2.4, Stroke::new(1.2, tokens.marker)),
+                _ => painter.rect_filled(
+                    Rect::from_center_size(c, Vec2::splat(4.4)),
+                    0.0,
+                    tokens.marker,
+                ),
+            };
         }
         Marker::Number(n) => {
             painter.text(
@@ -799,7 +1257,7 @@ fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) 
         }
         Marker::Check(checked) => {
             let side = tokens.body_size * 0.85;
-            let r = Rect::from_center_size(pos2(x + b.indent * 0.42, mid_y), Vec2::splat(side));
+            let r = check_rect(b, at, side);
             painter.rect_stroke(
                 r,
                 3.0,
@@ -818,6 +1276,37 @@ fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) 
         Marker::QuoteBar => {
             let r = Rect::from_x_y_ranges(x..=x + 3.0, at.y..=at.y + b.height);
             painter.rect_filled(r, 1.5, tokens.quote_bar);
+        }
+        Marker::Divider => {
+            let w = b.galley.job.wrap.max_width;
+            let y = at.y + b.height / 2.0;
+            painter.hline(at.x..=at.x + w, y, Stroke::new(1.0, tokens.divider));
+        }
+    }
+}
+
+/// A toolbar button for a command: its label, pressed state, and the name with its shortcut as tooltip
+/// and accessible name.
+fn tool_button(ui: &mut Ui, cmd: Command, label: RichText, on: bool) -> egui::Response {
+    let tip = match cmd.shortcut_text(ui.ctx()) {
+        Some(s) => format!("{} ({s})", cmd.name()),
+        None => cmd.name().to_owned(),
+    };
+    let r = ui.selectable_label(on, label).on_hover_text(&tip);
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, cmd.name()));
+    r
+}
+
+/// What goes on the clipboard for copied blocks: plain text for part of one unformatted paragraph,
+/// Markdown otherwise.
+fn clipboard_text(blocks: &[NewBlock]) -> String {
+    match blocks {
+        [b] if b.spans.is_empty() && matches!(b.kind, BlockKind::Paragraph | BlockKind::Raw) => {
+            b.text.clone()
+        }
+        _ => {
+            let md = feuillet_md::write_blocks(None, blocks);
+            md.strip_suffix('\n').map(str::to_owned).unwrap_or(md)
         }
     }
 }

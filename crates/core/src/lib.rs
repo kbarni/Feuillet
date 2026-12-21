@@ -10,9 +10,12 @@ pub mod id;
 pub mod model;
 pub mod ops;
 pub mod selection;
+pub mod slash;
+pub mod spans;
 pub mod text;
 
-pub use editor::{Editor, Motion};
+pub use editor::{BlockAction, Editor, Motion};
 pub use id::BlockId;
-pub use model::{Block, BlockKind, Document};
+pub use model::{Block, BlockKind, Document, NewBlock};
 pub use selection::{Pos, Selection};
+pub use spans::{Mark, Span};

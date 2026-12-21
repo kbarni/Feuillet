@@ -146,20 +146,21 @@ The app is offline and private (design §1.4). These rules keep it that way.
 
 ## This repository
 
-- **Status:** milestone **M0** (design §6) done, pending sign-off: the rich-text block widget in egui.
-  `feuillet-core` has the flat block model, selections, invertible ops, undo and editor commands;
-  `feuillet-gui` has the custom editor widget (`crates/gui/src/editor/`: `mod.rs` for input, caret,
-  selection, painting and AccessKit; `layout.rs` for per-block galleys). No Markdown parsing, file opening
-  or saving yet (M1).
+- **Status:** milestone **M1** (design §6) in progress. Done: the M0 block widget; the flat model with
+  nesting indents and inline marks as spans (`feuillet-core`); Markdown read and canonical write with the
+  round-trip corpus (`feuillet-md`); the editing UI (marks, lists, checklists, dividers, raw blocks, `/`
+  menu, selection toolbar, link popover, Markdown shortcuts, Markdown copy and paste). Not yet: the library
+  sidebar, opening and saving files, autosave and the watcher (`feuillet-store`).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core` and `gui` (binary `feuillet`); `md`, `store` and the others of design §5.2 come with their
+  `core`, `md` and `gui` (binary `feuillet`); `store` and the others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
   eframe uses the glow (OpenGL) renderer, not wgpu, to keep the binary small; the release profile strips
   symbols. egui/eframe are pinned to 0.38; their API differs from older versions (`App::ui`, panels shown inside a
   `Ui`, IME events owned by the focused widget), so check the source in `~/.cargo/registry` before guessing.
 - **Run:** `cargo run --release -p feuillet-gui -- --sample 1000` opens a generated French sample document.
 - **Checks:** besides rule 42, `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
+  `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU
   adapter). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
   typing, Enter and scrolling.

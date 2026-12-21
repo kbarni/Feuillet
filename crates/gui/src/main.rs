@@ -1,7 +1,7 @@
 //! `feuillet [--sample N]`: opens the editor on a generated sample document of N blocks (default 1000).
 //! Opening and saving files comes with M1.
 
-use feuillet_gui::{app::App, sample};
+use feuillet_gui::{app::App, fonts, sample};
 
 fn main() -> eframe::Result {
     let mut blocks = 1000;
@@ -29,7 +29,11 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Feuillet",
         options,
-        Box::new(move |_cc| Ok(Box::new(App::new(sample::document(blocks))))),
+        Box::new(move |cc| {
+            let mut app = App::new(sample::document(blocks));
+            app.set_faces(fonts::install(&cc.egui_ctx));
+            Ok(Box::new(app))
+        }),
     )
 }
 

@@ -1,0 +1,18 @@
+[package]
+name = "feuillet-md"
+description = "Feuillet's Markdown dialect: parse into and write from the document model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+feuillet-core.workspace = true
+comrak = { version = "1.4", default-features = false }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

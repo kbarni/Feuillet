@@ -1,7 +1,10 @@
 //! Theme tokens: every colour, size and font the editor draws with comes from here (CLAUDE.md, rule 14).
 
-use egui::{Color32, FontFamily, FontId, Visuals};
-use feuillet_core::BlockKind;
+use egui::text::TextFormat;
+use egui::{Color32, FontFamily, FontId, Stroke, Visuals};
+use feuillet_core::{BlockKind, Mark};
+
+use crate::fonts::{self, Faces};
 
 #[derive(Clone, Debug)]
 pub struct Tokens {
@@ -13,37 +16,57 @@ pub struct Tokens {
     pub preedit_underline: Color32,
     pub quote_bar: Color32,
     pub marker: Color32,
+    pub link: Color32,
+    pub code_bg: Color32,
+    pub highlight_bg: Color32,
+    pub raw_text: Color32,
+    pub raw_bg: Color32,
+    pub divider: Color32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
     pub block_gap: f32,
     pub heading_gap: f32,
+    /// Indent per list nesting level, and room for the bullet.
     pub list_indent: f32,
     pub quote_indent: f32,
     pub caret_width: f32,
-    /// Caret blinking, from the system/egui text cursor settings; durations in seconds.
+    /// Caret blinking, from egui's text cursor settings; durations in seconds.
     pub caret_blink: bool,
     pub caret_on: f32,
     pub caret_off: f32,
     /// Line height as a multiple of the font size.
     pub line_height: f32,
     pub body_size: f32,
-    pub heading_sizes: [f32; 3],
+    pub heading_sizes: [f32; 6],
+    /// Monospace text (code, raw source) relative to the body size.
+    pub mono_scale: f32,
+    /// System font faces available; `None` when egui's built-in fonts are used (tests).
+    pub faces: Option<Faces>,
 }
 
 impl Tokens {
-    pub fn from_visuals(v: &Visuals) -> Self {
-        let (page_bg, text, muted) = if v.dark_mode {
+    pub fn new(v: &Visuals, faces: Option<Faces>) -> Self {
+        let rgb = Color32::from_rgb;
+        let (page_bg, text, muted, link, code_bg, highlight_bg, raw_bg) = if v.dark_mode {
             (
-                Color32::from_rgb(0x1d, 0x1e, 0x20),
-                Color32::from_rgb(0xe8, 0xe6, 0xe3),
-                Color32::from_rgb(0x9a, 0x98, 0x94),
+                rgb(0x1d, 0x1e, 0x20),
+                rgb(0xe8, 0xe6, 0xe3),
+                rgb(0x9a, 0x98, 0x94),
+                rgb(0x8a, 0xb4, 0xf8),
+                rgb(0x2c, 0x2e, 0x32),
+                rgb(0x5c, 0x4d, 0x12),
+                rgb(0x25, 0x27, 0x2a),
             )
         } else {
             (
-                Color32::from_rgb(0xfd, 0xfc, 0xfa),
-                Color32::from_rgb(0x1f, 0x1f, 0x1f),
-                Color32::from_rgb(0x6b, 0x69, 0x66),
+                rgb(0xfd, 0xfc, 0xfa),
+                rgb(0x1f, 0x1f, 0x1f),
+                rgb(0x6b, 0x69, 0x66),
+                rgb(0x1a, 0x5f, 0xb4),
+                rgb(0xef, 0xed, 0xea),
+                rgb(0xfb, 0xe8, 0x8c),
+                rgb(0xf4, 0xf2, 0xee),
             )
         };
         Self {
@@ -55,6 +78,12 @@ impl Tokens {
             preedit_underline: text,
             quote_bar: muted,
             marker: muted,
+            link,
+            code_bg,
+            highlight_bg,
+            raw_text: muted,
+            raw_bg,
+            divider: muted.gamma_multiply(0.6),
             page_width: 720.0,
             page_margin: 32.0,
             block_gap: 6.0,
@@ -67,37 +96,106 @@ impl Tokens {
             caret_off: v.text_cursor.off_duration,
             line_height: 1.45,
             body_size: 16.0,
-            heading_sizes: [28.0, 22.0, 18.0],
+            heading_sizes: [28.0, 22.0, 18.0, 16.0, 15.0, 14.0],
+            mono_scale: 0.9,
+            faces,
         }
     }
 
-    pub fn font(&self, kind: &BlockKind) -> FontId {
-        let size = match kind {
+    fn size(&self, kind: &BlockKind) -> f32 {
+        match kind {
             BlockKind::Heading(level) => {
-                let i = usize::from(level.saturating_sub(1)).min(2);
+                let i = usize::from(level.saturating_sub(1)).min(5);
                 self.heading_sizes[i]
             }
+            BlockKind::Raw => self.body_size * self.mono_scale,
             _ => self.body_size,
-        };
-        FontId::new(size, FontFamily::Proportional)
+        }
     }
 
-    pub fn indent(&self, kind: &BlockKind) -> f32 {
-        match kind {
+    /// The body font of a block kind (for list numbers and empty-line heights).
+    pub fn font(&self, kind: &BlockKind) -> FontId {
+        FontId::new(self.size(kind), FontFamily::Proportional)
+    }
+
+    /// Left offset of a block's text: nesting plus room for a bullet or a quote bar.
+    pub fn indent(&self, kind: &BlockKind, level: u8) -> f32 {
+        let own = match kind {
             BlockKind::ListItem { .. } => self.list_indent,
             BlockKind::Quote => self.quote_indent,
             _ => 0.0,
-        }
+        };
+        own + f32::from(level) * self.list_indent
     }
 
-    pub fn text_color(&self, kind: &BlockKind) -> Color32 {
+    /// The text format for text of a block kind with these marks.
+    pub fn format(&self, kind: &BlockKind, marks: &[Mark]) -> TextFormat {
+        let has = |m: &Mark| marks.contains(m);
+        let size = self.size(kind);
+        let mut f = TextFormat {
+            line_height: Some(size * self.line_height),
+            color: self.text,
+            ..TextFormat::default()
+        };
+        let bold = has(&Mark::Bold) || matches!(kind, BlockKind::Heading(_));
+        let italic = has(&Mark::Italic);
+        let mono = has(&Mark::Code) || has(&Mark::Raw) || *kind == BlockKind::Raw;
+        let family = if mono {
+            FontFamily::Monospace
+        } else {
+            match (self.faces, bold, italic) {
+                (Some(fc), true, true) if fc.bold_italic => {
+                    FontFamily::Name(fonts::BOLD_ITALIC.into())
+                }
+                (Some(fc), true, _) if fc.bold => FontFamily::Name(fonts::BOLD.into()),
+                (Some(fc), false, true) if fc.italic => FontFamily::Name(fonts::ITALIC.into()),
+                _ => FontFamily::Proportional,
+            }
+        };
+        let real_italic = matches!(&family, FontFamily::Name(n) if [fonts::ITALIC, fonts::BOLD_ITALIC].contains(&&**n));
+        f.italics = italic && !real_italic;
+        let mono_size = if mono && *kind != BlockKind::Raw {
+            size * self.mono_scale
+        } else {
+            size
+        };
+        f.font_id = FontId::new(mono_size, family);
         match kind {
             BlockKind::ListItem {
                 checked: Some(true),
                 ..
             }
-            | BlockKind::Quote => self.muted,
-            _ => self.text,
+            | BlockKind::Quote => f.color = self.muted,
+            BlockKind::Raw => f.color = self.raw_text,
+            _ => {}
         }
+        if has(&Mark::Code) {
+            f.background = self.code_bg;
+        }
+        if has(&Mark::Highlight) {
+            f.background = self.highlight_bg;
+        }
+        if has(&Mark::Raw) {
+            f.color = self.raw_text;
+            f.background = self.raw_bg;
+        }
+        if marks.iter().any(|m| matches!(m, Mark::Link(_))) {
+            f.color = self.link;
+            f.underline = Stroke::new(1.0, self.link);
+        }
+        if has(&Mark::Underline) {
+            f.underline = Stroke::new(1.0, f.color);
+        }
+        let checked = matches!(
+            kind,
+            BlockKind::ListItem {
+                checked: Some(true),
+                ..
+            }
+        );
+        if has(&Mark::Strike) || checked {
+            f.strikethrough = Stroke::new(1.0, f.color);
+        }
+        f
     }
 }

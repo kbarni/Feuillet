@@ -160,6 +160,24 @@ proper numbering), and stay readable in any text editor.
   shown as source and written back unchanged. Opening and saving a file must never lose content.
 - Attachments go in an `attachments/` folder next to the document (configurable) and are referenced by
   relative paths.
+- **What the writer normalises** (decided in M1, 2026-12-21). A file that is already canonical round-trips
+  byte for byte. Other files lose no content, but saving rewrites these forms, once:
+  - setext headings become ATX (`# Title`), `*` and `+` bullets become `-`, numbered lists are renumbered
+    from 1, and entities are decoded to characters (`&copy;` → `©`);
+  - soft line breaks become spaces (a paragraph is one line), hard breaks are written `\` + newline;
+  - emphasis is written `*…*`, bold `**…**`, strike `~~…~~`, highlight `==…==`, underline `<u>…</u>`;
+    when Markdown can't express a mark combination, the writer falls back to HTML tags (`<strong>`, `<em>`…),
+    and every inline output is checked by parsing it back;
+  - empty paragraphs, quotes and bullet items are dropped (Markdown has no form for them), and a list item
+    can nest at most one level deeper than the item above it;
+  - a divider is `---`, except as the very first block of a file without front matter, where it is `***`
+    (`---` there would open front matter).
+- **What stays raw** (shown as source, written back unchanged): tables, code blocks, images, callouts,
+  footnote definitions, link reference definitions, HTML blocks, lists that don't start at 1, list items
+  holding more than one paragraph, and quotes holding anything but paragraphs. Inline syntax the model has
+  no mark for (titled or reference links, autolinks, images, wiki links, footnote references, math, other
+  HTML) is kept as text with a `Raw` mark, written back verbatim. Later milestones turn these into real
+  blocks and marks one by one.
 
 ### 4.4 Example
 
@@ -224,8 +242,8 @@ feuillet/
 │   │   ├── commands.rs        # user commands made of ops (toggle bold, indent, turn into table…)
 │   │   ├── history.rs         # undo/redo, burst grouping (after Alcott's buffer.rs)
 │   │   ├── input_rules.rs     # Markdown shortcuts, smart quotes, French typography
-│   │   ├── keymap.rs          # shortcut → command table
-│   │   └── slash.rs           # / menu entries and fuzzy matching
+│   │   ├── keymap.rs          # shortcut → command table (M1: in gui/commands.rs, see below)
+│   │   └── slash.rs           # / menu entries and matching
 │   ├── md/                    # Markdown dialect ⇄ core::Document
 │   │   ├── parse.rs           # comrak AST → model, plus passes for attributes, citations, callouts, ==, [[ ]]
 │   │   ├── grid_tables.rs     # Pandoc grid tables (read and write)
@@ -252,6 +270,9 @@ feuillet/
 └── assets/                    # fonts (Inter, a serif, JetBrains Mono, a math font), icons
 ```
 
+The shortcut table lives in `gui/commands.rs` for now, because it uses egui's key types; it moves to
+`core::keymap` with its own key type when the TUI needs it.
+
 ### 5.3 Document model (sketch)
 
 ```rust
@@ -274,8 +295,14 @@ pub enum Inline { Text(String, Marks), Math(String), Link { target: LinkTarget, 
 pub struct Attrs { pub id: Option<String>, pub classes: Vec<String>, pub kv: Vec<(String, String)> }
 ```
 
-- Blocks form a tree (a list item can contain paragraphs, a callout contains blocks). The editor shows it as
-  a flat list with indentation, which is what Docs does.
+- **Decision (M1, 2026-12-21): the model is flat.** Blocks are a list, and nesting is an `indent: u8` on
+  list items (quotes have one level). This is what the editor shows anyway (as Docs does), it keeps ops,
+  undo and the selection simple, and the writer rebuilds the Markdown nesting from the indents. What the
+  flat list can't represent (a list item with several paragraphs, a callout's content) stays a `Raw` block
+  for now; callouts and toggles (M2) will revisit this, probably with a block range rather than a tree.
+- Inline formatting is a list of **spans** (`start..end` in chars, a `Mark`) per block, kept normalised
+  (sorted, merged, no overlapping links), rather than runs: ops shift spans when text is inserted or
+  deleted, and every op has an exact inverse.
 - Edits are **operations on the model**, never on the Markdown string. The Markdown is generated on save.
 
 ### 5.4 The editor widget (the hard part)
@@ -292,6 +319,13 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
   `TextEdit` with a layouter is the fallback for the first spike.
 - **Long documents:** a virtualised block list (only visible blocks are laid out); galleys cached per block,
   invalidated by an edit revision number.
+- **Fonts:** the system's default sans-serif (regular, bold, italic, bold italic) and monospace, found with
+  `fontique`; no font file is bundled. egui's built-in fonts are the fallback, and italics are slanted by
+  egui when the system has no italic face.
+- **Clipboard (M1):** copying puts Markdown on the clipboard (plain text for part of one unformatted
+  paragraph). Pasting text copied from Feuillet gives back the exact blocks; other text is read as Markdown,
+  unless it is only plain paragraphs, which are inserted as typed. `Ctrl+Shift+V` pastes plain text. HTML
+  and images on the clipboard (with `arboard`) come with smart paste (§3.4).
 - **Accessibility:** the editor node is a multiline text input. The visible blocks, and the blocks holding
   the selection's ends, are child nodes with their role (paragraph, heading with level, list item with
   checked state, quote) and egui's text runs; the selection spanning blocks is set on the editor node.
@@ -306,7 +340,8 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
 | GUI | `eframe`/`egui` 0.38 (stock, not the storytold fork) | glow (OpenGL) renderer, not wgpu: 13 MB instead of 29 MB; `egui_extras` for images |
 | Text shaping (if egui's falls short) | `cosmic-text` or `parley` | Only if needed for complex scripts or ligatures |
 | Markdown | `comrak` | GFM, math, footnotes, wiki links, alerts; own passes for the rest |
-| Fuzzy matching | `nucleo-matcher` | Palette, `/` menu, link autocomplete |
+| Fuzzy matching | `nucleo-matcher` | Palette and link autocomplete (M2); the `/` menu's few entries use simple prefix matching in `core::slash` |
+| System fonts | `fontique` | Finds the default sans-serif and monospace faces (also used by egui's system font provider) |
 | Syntax highlighting | `syntect` (via `egui_extras`) | Code blocks |
 | Math | to evaluate (§8): `typst` math layout, or LaTeX → MathML + own layout; `craft-math` for OMML/MathML export | |
 | Citations | `hayagriva` | Pure Rust, BibTeX + CSL (used by typst) |

@@ -1,0 +1,11 @@
+/target/
+**/*.rs.bk
+*.swp
+.DS_Store
+
+# Agent tools' local files
+/.claude/
+/.cursor/
+
+# Optional private notebook
+/plan/

@@ -146,19 +146,22 @@ The app is offline and private (design §1.4). These rules keep it that way.
 
 ## This repository
 
-- **Status:** milestone **M1** (design §6) in progress. Done: the M0 block widget; the flat model with
-  nesting indents and inline marks as spans (`feuillet-core`); Markdown read and canonical write with the
-  round-trip corpus (`feuillet-md`); the editing UI (marks, lists, checklists, dividers, raw blocks, `/`
-  menu, selection toolbar, link popover, Markdown shortcuts, Markdown copy and paste). Not yet: the library
-  sidebar, opening and saving files, autosave and the watcher (`feuillet-store`).
+- **Status:** milestone **M1** (design §6) done, pending sign-off. `feuillet-core`: the flat model with
+  nesting indents and inline marks as spans, ops, undo, editor commands, `/` menu entries. `feuillet-md`:
+  Markdown read and canonical write with the round-trip corpus. `feuillet-store`: crash-safe saves, the open
+  file's change check, the library scan, preferences. `feuillet-gui`: the editor widget and its UI
+  (`editor/`), library sidebar, autosave and the external-change prompt (`session.rs`), command table
+  (`commands.rs`). Not in M1: folder picker, delete/rename/trash, palette (M2).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core`, `md` and `gui` (binary `feuillet`); `store` and the others of design §5.2 come with their
+  `core`, `md`, `store` and `gui` (binary `feuillet`); the others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
   eframe uses the glow (OpenGL) renderer, not wgpu, to keep the binary small; the release profile strips
   symbols. egui/eframe are pinned to 0.38; their API differs from older versions (`App::ui`, panels shown inside a
   `Ui`, IME events owned by the focused widget), so check the source in `~/.cargo/registry` before guessing.
-- **Run:** `cargo run --release -p feuillet-gui -- --sample 1000` opens a generated French sample document.
+- **Run:** `cargo run --release -p feuillet-gui -- ~/Notes` opens a library folder (or a `.md` file; no
+  argument reopens the last one); `-- --sample 1000` opens a generated French sample document, never saved.
+  Point it at a scratch folder when testing: it saves edits to real files.
 - **Checks:** besides rule 42, `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU

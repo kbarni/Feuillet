@@ -1,16 +1,32 @@
-//! The app window: the editor in the middle, a status bar at the bottom.
+//! The app window: the library sidebar, the editor in the middle, a status bar at the bottom, and the
+//! open document's file (autosave, changes on disk).
 
-use egui::{CentralPanel, Frame, Panel, Ui};
+use std::path::{Path, PathBuf};
+
+use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::{Document, Editor};
+use feuillet_store::Prefs;
 
 use crate::editor::EditorView;
 use crate::fonts::Faces;
 use crate::i18n::tr;
+use crate::session::{Session, Status};
+use crate::sidebar::{self, Action, Library};
 use crate::theme::Tokens;
 
 #[derive(Debug)]
 pub struct App {
     pub view: EditorView,
+    /// The open document's file; `None` for the sample document or when no document is open.
+    session: Option<Session>,
+    /// A document is shown (the sample, or an open file).
+    has_doc: bool,
+    library: Option<Library>,
+    /// Preferences and where they are kept; `None` keeps nothing (tests, the sample).
+    prefs: Option<(PathBuf, Prefs)>,
+    /// A message for the user (an error opening a file).
+    notice: Option<String>,
+    title: String,
     /// Word count shown in the status bar.
     words: usize,
     frame_ms: f32,
@@ -19,13 +35,42 @@ pub struct App {
 }
 
 impl App {
+    /// An app showing `doc`, with no file: nothing is saved.
     pub fn new(doc: Document) -> Self {
         Self {
             view: EditorView::new(Editor::new(doc)),
+            session: None,
+            has_doc: true,
+            library: None,
+            prefs: None,
+            notice: None,
+            title: String::new(),
             words: 0,
             frame_ms: 0.0,
             faces: None,
         }
+    }
+
+    /// An app on a library folder (or none yet), opening `file` if given. Preferences are read from and
+    /// written to `prefs` when given.
+    pub fn with_library(
+        library: Option<PathBuf>,
+        file: Option<PathBuf>,
+        prefs: Option<(PathBuf, Prefs)>,
+    ) -> Self {
+        let mut app = Self::new(Document::from_blocks([(
+            feuillet_core::BlockKind::Paragraph,
+            String::new(),
+        )]));
+        app.has_doc = false;
+        app.prefs = prefs;
+        if let Some(root) = library {
+            app.set_library(root);
+        }
+        if let Some(f) = file {
+            app.open(&f);
+        }
+        app
     }
 
     /// Uses the system fonts loaded by [`crate::fonts::install`].
@@ -33,33 +78,133 @@ impl App {
         self.faces = Some(faces);
     }
 
+    /// The open document's file.
+    pub fn path(&self) -> Option<&Path> {
+        self.session.as_ref().map(Session::path)
+    }
+
+    fn set_library(&mut self, root: PathBuf) {
+        if let Some((path, p)) = &mut self.prefs
+            && p.library.as_ref() != Some(&root)
+        {
+            p.library = Some(root.clone());
+            let _ = p.save(path);
+        }
+        self.library = Some(Library::new(root));
+    }
+
+    fn now(ui: &Ui) -> f64 {
+        ui.input(|i| i.time)
+    }
+
+    /// Opens a document, after saving the current one.
+    pub fn open(&mut self, path: &Path) {
+        self.flush(0.0);
+        match Session::open(path) {
+            Ok((session, view)) => {
+                self.view = view;
+                self.session = Some(session);
+                self.has_doc = true;
+                self.notice = None;
+                if let Some((prefs_path, p)) = &mut self.prefs {
+                    p.opened(path);
+                    let _ = p.save(prefs_path);
+                }
+            }
+            Err(e) => {
+                self.notice = Some(format!("{} {}: {e}", tr("Can't open"), path.display()));
+            }
+        }
+    }
+
+    fn new_document(&mut self) {
+        let Some(lib) = &mut self.library else {
+            self.notice = Some(tr("Choose a library folder first.").to_owned());
+            return;
+        };
+        let path = feuillet_store::free_name(&lib.root, tr("Untitled"));
+        lib.refresh();
+        self.flush(0.0);
+        match Session::create(&path) {
+            Ok((session, view)) => {
+                self.view = view;
+                self.session = Some(session);
+                self.has_doc = true;
+                self.notice = None;
+                if let Some((prefs_path, p)) = &mut self.prefs {
+                    p.opened(&path);
+                    let _ = p.save(prefs_path);
+                }
+            }
+            Err(e) => self.notice = Some(format!("{} {}: {e}", tr("Can't create"), path.display())),
+        }
+    }
+
+    fn flush(&mut self, now: f64) {
+        if let Some(s) = &mut self.session {
+            s.flush(&mut self.view, now);
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         let tokens = Tokens::new(ui.visuals(), self.faces);
+        let now = Self::now(ui);
         let dt = ui.input(|i| i.unstable_dt) * 1000.0;
         self.frame_ms = self.frame_ms * 0.9 + dt * 0.1;
 
-        Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let s = self.view.stats;
-                ui.label(format!("{} {}", self.words, tr("words")));
-                ui.separator();
-                ui.label(format!("{} {}", self.view.editor.doc().len(), tr("blocks")));
-                ui.separator();
-                ui.label(format!(
-                    "{}: {} · {}: {}",
-                    tr("painted"),
-                    s.painted,
-                    tr("laid out"),
-                    s.laid_out
-                ));
-                ui.separator();
-                ui.label(format!("{}: {:.1} ms", tr("frame"), self.frame_ms));
-            });
-        });
+        // App-wide shortcuts, before the editor sees the keys.
+        if ui.input_mut(|i| i.consume_shortcut(&sidebar::new_shortcut())) {
+            self.new_document();
+        }
+        if ui.input_mut(|i| i.consume_shortcut(&sidebar::focus_shortcut()))
+            && let Some(lib) = &mut self.library
+        {
+            lib.focus();
+        }
+        // Escape outside the editor (sidebar, banners) gives the editor focus back.
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && ui.memory(|m| m.focused().is_none()) {
+            self.view.focus();
+        }
+
+        // Save and check the file; save before the window closes.
+        if let Some(s) = &mut self.session {
+            let next = s.tick(&mut self.view, now);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(next));
+        }
+        if ui.input(|i| i.viewport().close_requested()) {
+            self.flush(now);
+        }
+        self.update_title(ui);
+
+        self.status_bar(ui);
+        if let Some(lib) = &mut self.library {
+            let current = self.session.as_ref().map(|s| s.path().to_path_buf());
+            let mut action = None;
+            Panel::left("library")
+                .resizable(true)
+                .default_size(220.0)
+                .show(ui, |ui| action = lib.show(ui, current.as_deref()));
+            match action {
+                Some(Action::Open(p)) => {
+                    if current.as_deref() != Some(p.as_path()) {
+                        self.open(&p);
+                    }
+                    self.view.focus();
+                }
+                Some(Action::New) => self.new_document(),
+                None => {}
+            }
+        }
+        self.banner(ui);
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
             .show(ui, |ui| {
-                self.view.show(ui, &tokens);
+                if self.has_doc {
+                    self.view.show(ui, &tokens);
+                } else {
+                    self.empty_state(ui);
+                }
             });
         // The status bar is drawn before the editor, so show a changed count on the next frame.
         let words = self.view.word_count();
@@ -67,6 +212,146 @@ impl App {
             self.words = words;
             ui.ctx().request_repaint();
         }
+    }
+
+    fn update_title(&mut self, ui: &Ui) {
+        let title = match &self.session {
+            Some(s) => format!("{} — Feuillet", s.name()),
+            None => "Feuillet".to_owned(),
+        };
+        if title != self.title {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    fn status_bar(&self, ui: &mut Ui) {
+        Panel::bottom("status").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let state = match &self.session {
+                    Some(s) => match s.status(&self.view) {
+                        Status::Saved => tr("Saved").to_owned(),
+                        Status::Pending => tr("Editing…").to_owned(),
+                        Status::Conflict => tr("Not saved: changed on disk").to_owned(),
+                        Status::Missing => tr("Not saved: file moved or deleted").to_owned(),
+                        Status::Failed(e) => format!("{}: {e}", tr("Not saved")),
+                    },
+                    None if self.has_doc => tr("Sample document, not saved").to_owned(),
+                    None => String::new(),
+                };
+                if !state.is_empty() {
+                    ui.label(state);
+                    ui.separator();
+                }
+                if self.has_doc {
+                    let s = self.view.stats;
+                    ui.label(format!("{} {}", self.words, tr("words")));
+                    ui.separator();
+                    ui.label(format!("{} {}", self.view.editor.doc().len(), tr("blocks")));
+                    ui.separator();
+                    ui.label(format!(
+                        "{}: {} · {}: {}",
+                        tr("painted"),
+                        s.painted,
+                        tr("laid out"),
+                        s.laid_out
+                    ));
+                    ui.separator();
+                    ui.label(format!("{}: {:.1} ms", tr("frame"), self.frame_ms));
+                }
+            });
+        });
+    }
+
+    /// A calm message above the page: a change on disk that conflicts with local edits, a missing file,
+    /// or an error opening a file. Its first button takes keyboard focus when it appears.
+    fn banner(&mut self, ui: &mut Ui) {
+        let status = self.session.as_ref().map(|s| s.status(&self.view));
+        let (text, buttons): (String, &[&str]) = match (&status, &self.notice) {
+            (Some(Status::Conflict), _) => (
+                tr("This document was changed by another program while you were editing it.")
+                    .to_owned(),
+                &["Keep my version", "Use the version on disk"],
+            ),
+            (Some(Status::Missing), _) => (
+                tr("This document was moved or deleted by another program.").to_owned(),
+                &["Save it again here"],
+            ),
+            (_, Some(n)) => (n.clone(), &["OK"]),
+            _ => return,
+        };
+        let id = ui.make_persistent_id("feuillet-banner");
+        let mut clicked = None;
+        Panel::top("banner").show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(text).strong());
+                for (i, b) in buttons.iter().enumerate() {
+                    let r = ui.button(tr(b));
+                    if i == 0 && !ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false)) {
+                        r.request_focus();
+                        ui.data_mut(|d| d.insert_temp(id, true));
+                    }
+                    if r.clicked() {
+                        clicked = Some(*b);
+                    }
+                }
+            });
+        });
+        let Some(b) = clicked else { return };
+        ui.data_mut(|d| d.remove::<bool>(id));
+        match (b, &mut self.session) {
+            ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
+            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view),
+            _ => self.notice = None,
+        }
+        self.view.focus();
+    }
+
+    /// What the page shows with no document open.
+    fn empty_state(&mut self, ui: &mut Ui) {
+        ui.vertical_centered(|ui| {
+            ui.add_space(ui.available_height() * 0.3);
+            if self.library.is_some() {
+                ui.label(tr("Open a document from the library, or create one."));
+                let label = format!(
+                    "{} ({})",
+                    tr("New document"),
+                    ui.ctx().format_shortcut(&sidebar::new_shortcut())
+                );
+                if ui.button(label).clicked() {
+                    self.new_document();
+                }
+                return;
+            }
+            ui.label(tr(
+                "Feuillet keeps your documents as Markdown files in a folder of your choice.",
+            ));
+            ui.label(tr(
+                "Start it with a folder to use it as your library: feuillet ~/Notes",
+            ));
+            if let Some(root) = feuillet_store::suggested_root() {
+                ui.add_space(8.0);
+                let label = format!("{} {}", tr("Use the folder"), root.display());
+                let r = ui.button(label);
+                if !self.view_focus_given(ui) {
+                    r.request_focus();
+                }
+                if r.clicked() {
+                    match std::fs::create_dir_all(&root) {
+                        Ok(()) => self.set_library(root),
+                        Err(e) => {
+                            self.notice =
+                                Some(format!("{} {}: {e}", tr("Can't create"), root.display()))
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn view_focus_given(&self, ui: &Ui) -> bool {
+        ui.memory(|m| m.focused().is_some())
     }
 }
 

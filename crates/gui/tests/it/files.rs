@@ -1,0 +1,154 @@
+//! M1 files: autosave, opening without rewriting, changes made by other programs, the library sidebar.
+//! Each harness step advances egui's clock by 0.25 s.
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use egui::{Event, Key, Modifiers};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use feuillet_gui::app::App;
+
+type Res = Result<(), Box<dyn std::error::Error>>;
+
+fn open(lib: &Path, file: Option<&str>) -> Harness<'static, App> {
+    let app = App::with_library(Some(lib.to_path_buf()), file.map(|f| lib.join(f)), None);
+    let mut h = Harness::builder()
+        .with_size([1000.0, 600.0])
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    h.run();
+    h
+}
+
+fn type_str(h: &mut Harness<'_, App>, s: &str) {
+    for c in s.chars() {
+        h.event(Event::Text(c.to_string()));
+    }
+    h.run();
+}
+
+/// Writes `text` as another program would, with a different modification time.
+fn external_write(path: &Path, text: &str) -> Res {
+    fs::write(path, text)?;
+    let f = fs::File::options().write(true).open(path)?;
+    f.set_modified(SystemTime::now() + Duration::from_secs(5))?;
+    Ok(())
+}
+
+fn first_text(h: &Harness<'_, App>) -> String {
+    h.state().view.editor.doc().first().text.clone()
+}
+
+#[test]
+fn edits_are_saved_as_markdown_after_a_short_pause() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "# Titre\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "Mon ");
+    assert_eq!(
+        fs::read_to_string(&path)?,
+        "# Titre\n",
+        "not saved while typing"
+    );
+    h.run_steps(4);
+    assert_eq!(fs::read_to_string(&path)?, "# Mon Titre\n");
+    Ok(())
+}
+
+#[test]
+fn opening_a_file_never_rewrites_it() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    let original = "Titre\n=====\n\n* un\n* deux\n";
+    fs::write(&path, original)?;
+    let mut h = open(dir.path(), Some("note.md"));
+    h.run_steps(12);
+    assert_eq!(fs::read_to_string(&path)?, original);
+    Ok(())
+}
+
+#[test]
+fn a_change_on_disk_is_loaded_when_there_are_no_local_edits() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "avant\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    external_write(&path, "après la synchronisation\n")?;
+    h.run_steps(6);
+    assert_eq!(first_text(&h), "après la synchronisation");
+    Ok(())
+}
+
+#[test]
+fn a_change_on_disk_during_editing_is_never_overwritten_without_asking() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "début\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "mon ");
+    external_write(&path, "version d'un autre programme\n")?;
+    h.run_steps(8);
+    assert_eq!(fs::read_to_string(&path)?, "version d'un autre programme\n");
+    assert_eq!(
+        first_text(&h),
+        "mon début",
+        "the local edits are kept on screen"
+    );
+
+    h.get_by_label("Keep my version").click();
+    h.run();
+    assert_eq!(fs::read_to_string(&path)?, "mon début\n");
+    // Typing goes back to the document afterwards.
+    type_str(&mut h, "x");
+    h.run_steps(4);
+    assert!(fs::read_to_string(&path)?.contains('x'));
+    Ok(())
+}
+
+#[test]
+fn the_version_on_disk_can_replace_local_edits() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "début\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "mon ");
+    external_write(&path, "la leur\n")?;
+    h.run_steps(8);
+    h.get_by_label("Use the version on disk").click();
+    h.run_steps(4);
+    assert_eq!(first_text(&h), "la leur");
+    assert_eq!(fs::read_to_string(&path)?, "la leur\n");
+    Ok(())
+}
+
+#[test]
+fn the_sidebar_opens_documents_and_creates_new_ones() -> Res {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("premier.md"), "un\n")?;
+    fs::create_dir(dir.path().join("Projets"))?;
+    fs::write(dir.path().join("Projets").join("vigne.md"), "la vigne\n")?;
+    let mut h = open(dir.path(), None);
+    assert!(h.query_by_label("Projets").is_some());
+
+    h.get_by_label("vigne").click();
+    h.run();
+    assert_eq!(first_text(&h), "la vigne");
+
+    // Ctrl+N makes a new document in the library and opens it.
+    h.event(Event::Key {
+        key: Key::N,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    });
+    h.run();
+    let created = dir.path().join("Untitled.md");
+    assert_eq!(h.state().path(), Some(created.as_path()));
+    type_str(&mut h, "Bonjour");
+    h.run_steps(4);
+    assert_eq!(fs::read_to_string(&created)?, "Bonjour\n");
+    Ok(())
+}

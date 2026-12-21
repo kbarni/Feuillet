@@ -78,6 +78,13 @@ Priority: **P1** = first usable version, **P2** = soon after, **P3** = later or 
 | Library = a folder | Sidebar with sub-folders, recent and favourite documents; several roots possible | P1 |
 | Autosave | 500 ms after the last keystroke, crash-safe writes (temp file + fsync + rename) | P1 |
 | External changes | Watch the files; reload silently when there are no local edits, otherwise show a merge prompt | P1 |
+
+M1 state of the library (2026-12-21): the library is one folder, given on the command line
+(`feuillet ~/Notes`) or remembered from the last run; a first start offers `Documents/Feuillet`, created only
+when the user clicks. There is no folder picker yet (it needs a file-dialog dependency such as `rfd`, to be
+decided), no recent or favourite list in the sidebar, and no delete or rename (trash comes with them). The
+"merge prompt" is two choices for now (keep my version, use the one on disk); the automatic merge of §3.8 is
+later. A reload from disk starts a new undo history.
 | Snapshot history | Local snapshots every few minutes of editing; browse and restore, with a diff view | P2 |
 | Trash | Deleted documents go to the system trash | P1 |
 | Front matter | YAML properties (title, tags, date) shown as a small properties panel | P2 |
@@ -348,8 +355,8 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
 | Import/export | `craft-flow`, `craft-docx`, `craft-odf`, `craft-html`, `craft-epub`, `craft-latex` | Headless only; pin a commit |
 | PDF | `typst` (A) or `krilla` (B) | See §5.6 |
 | Proofing | `craft-proof` (+ `harper-core` for English grammar) | French needs craft-i18n data at build time or installed language packs |
-| Saving | `craft-atomic` | Or about 50 lines of our own, or Opensidian's `vaultfs` |
-| File watching | `notify` | Plus content comparison as in Opensidian's `watcher.rs` |
+| Saving | our own `store::save` | Decided in M1: temp file in the same folder, fsync, rename, fsync of the folder; standard library only (Opensidian's `vaultfs` needs `unsafe` libc calls, which the workspace forbids) |
+| File watching | none (polling) | Decided in M1: the open file's (modification time, size) is checked every second and its content decides, as in Opensidian's `watcher.rs`; works the same on network and synced folders, with no extra dependency. `notify` stays an option for a large library index (M2) |
 | Clipboard | `arboard` | Text, HTML and images |
 | Paths | `directories` | Config and cache directories |
 

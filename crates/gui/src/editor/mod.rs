@@ -248,6 +248,11 @@ impl EditorView {
                 .update(ui.ctx(), self.editor.doc(), width, tokens, preedit);
     }
 
+    /// Gives the editor keyboard focus on the next frame.
+    pub fn focus(&mut self) {
+        self.refocus = true;
+    }
+
     /// Words in the document, kept up to date by the layout pass.
     pub fn word_count(&self) -> usize {
         self.layout.words()

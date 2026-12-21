@@ -6,4 +6,6 @@ pub mod editor;
 pub mod fonts;
 pub mod i18n;
 pub mod sample;
+pub mod session;
+pub mod sidebar;
 pub mod theme;

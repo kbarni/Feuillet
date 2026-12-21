@@ -19,6 +19,13 @@ after you edit it, half a second after your last keystroke. Each save first writ
 half a file; the temporary file exists only for that moment. If another program changes a document while
 you have unsaved edits, Feuillet doesn't overwrite it: it asks which version to keep.
 
+Exporting (for example to a Word document) writes only the file you name in the save dialog. Importing a
+file reads it and creates a new `.md` document in your library folder (or next to the open document), under a
+name no other file uses; the imported file itself is not changed. Exported Word files carry the document's
+title, author, tags, description and date from its properties, as Word's own document properties. The open
+and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
+recently used folders.
+
 Keep in mind:
 
 - Pasted images keep any metadata they contain, such as camera details or GPS location in a photo.

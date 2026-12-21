@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/gui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -13,8 +13,16 @@ repository = "https://github.com/kbarni/Feuillet"
 feuillet-core = { path = "crates/core" }
 feuillet-md = { path = "crates/md" }
 feuillet-store = { path = "crates/store" }
+feuillet-interop = { path = "crates/interop" }
+# craft-libs: headless crates only, all at this one commit (design §5.5); moving it is its own change.
+craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-wordmodel = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-docx = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-markdown = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 directories = "6.0"
 nucleo-matcher = "0.3"
+# Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"
 # glow (OpenGL) instead of the default wgpu renderer: a much smaller binary. Web-only features are left out.
 eframe = { version = "0.38.1", default-features = false, features = [

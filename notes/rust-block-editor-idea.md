@@ -92,14 +92,24 @@ later. A reload from disk starts a new undo history.
 
 ### 2.5 Import and export
 
+How a document maps to the other formats (built for DOCX in M4, `crates/interop`): blocks become paragraphs of
+the matching style; a `Raw` block (table, code, math) goes through craft-markdown, so a table is a real table
+in the file; a checklist item starts with ☐ or ☒ (and comes back as a checklist); links are blue and
+underlined; title, author, tags, description and date of the front matter become the file's properties. On
+import, code paragraphs become one fenced code block, tables become Markdown tables, a title paragraph that
+repeats the file's title is dropped, and what has no place in Markdown (images until `attachments/` import
+exists, equations kept as text, text boxes, comments) is counted and reported to the user. Export never
+changes the document; import creates a new `.md` file and never overwrites one. Word gives each level of a
+list one style, so a sub-list that switches between bullets and numbers gets its own list there.
+
 | Format | Import | Export | Through |
 |---|---|---|---|
 | Markdown (other apps) | P1 | P1 | own parser |
 | HTML | P2 (paste and file) | P2 | craft-html |
-| DOCX | P2 | P2 | craft-docx via craft-flow |
+| DOCX | P2 (built in M4) | P2 (built in M4) | craft-docx via craft-flow |
 | ODT | P3 | P3 | craft-odf |
 | EPUB | P3 | P3 | craft-epub |
-| PDF | – | P2 | typst (option A) or krilla (option B), see §5.6 |
+| PDF | – | P2 | typst (option A) or krilla (option B), see §5.6; craft-libs has no page layout |
 | LaTeX | – | P3 | craft-latex, or Pandoc if installed |
 
 ## 3. Usability improvements over Docs
@@ -359,6 +369,7 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
 | Saving | our own `store::save` | Decided in M1: temp file in the same folder, fsync, rename, fsync of the folder; standard library only (Opensidian's `vaultfs` needs `unsafe` libc calls, which the workspace forbids) |
 | File watching | none (polling) | Decided in M1: the open file's (modification time, size) is checked every second and its content decides, as in Opensidian's `watcher.rs`; works the same on network and synced folders, with no extra dependency. `notify` stays an option for a large library index (M2) |
 | Clipboard | `arboard` | Text, HTML and images |
+| File dialogs | `rfd` (MIT) | Export and import (M4); XDG desktop portal on Linux, no async runtime |
 | Paths | `directories` | Config and cache directories |
 
 ### 5.6 PDF and print

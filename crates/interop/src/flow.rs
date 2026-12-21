@@ -1,0 +1,451 @@
+//! `core::Document` ⇄ `craft_flow::Flow`.
+//!
+//! Out: each block becomes a paragraph of the matching kind; a `Raw` block (table, code, anything the
+//! editor keeps as Markdown source) goes through craft-markdown, so a table is a real table in the file;
+//! a checklist item starts with ☐ or ☒; title, author, tags, description and date of the front matter
+//! become the file's properties.
+//!
+//! In: the reverse. Code paragraphs become one fenced code block, tables become Markdown tables (as `Raw`
+//! blocks), and what has no place in a Markdown document is counted in [`Losses`].
+
+use std::sync::Arc;
+
+use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para};
+use craft_wordmodel::Rgb;
+use feuillet_core::props::{self, Value};
+use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
+
+use crate::Losses;
+
+/// The background a highlight is written with (and any background read back as a highlight).
+const HIGHLIGHT: Rgb = Rgb(255, 240, 120);
+/// The colour links are written in (Word's own link colour).
+const LINK: Rgb = Rgb(0x05, 0x63, 0xC1);
+const UNCHECKED: char = '☐';
+const CHECKED: char = '☒';
+
+// ---- out -------------------------------------------------------------------------------------------
+
+pub fn to_flow(doc: &Document) -> Flow {
+    let mut blocks = Vec::new();
+    let mut lists = Lists::default();
+    for b in doc.blocks() {
+        let list_id = match &b.kind {
+            BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
+            _ => {
+                lists.end();
+                0
+            }
+        };
+        match &b.kind {
+            BlockKind::Raw => blocks.extend(craft_markdown::parse(&b.text).blocks),
+            BlockKind::Divider => blocks.push(FBlock::Para(Para {
+                kind: Kind::Rule,
+                ..Para::default()
+            })),
+            kind => {
+                let mut p = Para {
+                    kind: match kind {
+                        BlockKind::Heading(n) => Kind::Heading((*n).clamp(1, 6)),
+                        BlockKind::Quote => Kind::Quote,
+                        _ => Kind::Normal,
+                    },
+                    ..Para::default()
+                };
+                if let BlockKind::ListItem { ordered, checked } = kind {
+                    p.list = Some(ListInfo {
+                        ordered: *ordered,
+                        level: b.indent.min(8),
+                        list: list_id,
+                        ..ListInfo::default()
+                    });
+                    if let Some(done) = checked {
+                        let mark = if *done { CHECKED } else { UNCHECKED };
+                        p.push_text(&format!("{mark} "), &Fmt::default());
+                    }
+                }
+                push_inlines(&mut p, &b.text, &b.spans);
+                blocks.push(FBlock::Para(p));
+            }
+        }
+    }
+    Flow {
+        blocks,
+        meta: meta_of(doc.front_matter.as_deref()),
+    }
+}
+
+/// List ids for Word. A Word list gives each level one style (numbered or bulleted), fixed the first time
+/// the level is used, and a list that shows up again goes on with its numbering. Markdown instead starts
+/// a new list when the marker changes. So an item takes its parent's list (or, at the top, the run's),
+/// unless that list already uses the other style at its level: then it starts a list of its own.
+#[derive(Default)]
+struct Lists {
+    /// Per level, the list the current items at that level belong to.
+    stack: Vec<u32>,
+    /// Per list, the style each level uses.
+    kinds: std::collections::HashMap<u32, [Option<bool>; 9]>,
+    next: u32,
+}
+
+impl Lists {
+    fn id(&mut self, level: u8, ordered: bool) -> u32 {
+        let l = usize::from(level);
+        // Going back up ends the deeper sub-lists; a sibling continues its level's list.
+        let candidate = match (
+            self.stack.get(l),
+            l.checked_sub(1).and_then(|p| self.stack.get(p)),
+        ) {
+            (Some(&same), _) => Some(same),
+            (None, Some(&parent)) => Some(parent),
+            (None, None) => None,
+        };
+        self.stack.truncate(l);
+        let fits = |id: &u32, kinds: &std::collections::HashMap<u32, [Option<bool>; 9]>| {
+            kinds
+                .get(id)
+                .and_then(|k| k[l])
+                .is_none_or(|k| k == ordered)
+        };
+        let id = match candidate {
+            Some(id) if fits(&id, &self.kinds) => id,
+            _ => {
+                self.next += 1;
+                self.next
+            }
+        };
+        self.kinds.entry(id).or_default()[l] = Some(ordered);
+        // Levels skipped (deeper than the item above allows) can't happen: the model nests one at a time.
+        self.stack.resize(l, id);
+        self.stack.push(id);
+        id
+    }
+
+    fn end(&mut self) {
+        self.stack.clear();
+    }
+}
+
+/// The text with its marks as formatted runs. Raw inline source (an image, a footnote…) goes through
+/// craft-markdown in the formatting around it.
+fn push_inlines(p: &mut Para, text: &str, marks: &[Span]) {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let byte = |c: usize| chars.get(c).map_or(text.len(), |(b, _)| *b);
+    let mut cuts: Vec<usize> = vec![0, chars.len()];
+    for s in marks {
+        cuts.extend([s.start.min(chars.len()), s.end.min(chars.len())]);
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    for w in cuts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a == b {
+            continue;
+        }
+        let seg = &text[byte(a)..byte(b)];
+        let mut fmt = Fmt::default();
+        let mut raw = false;
+        for s in marks.iter().filter(|s| s.start <= a && b <= s.end) {
+            match &s.mark {
+                Mark::Bold => fmt.bold = true,
+                Mark::Italic => fmt.italic = true,
+                Mark::Underline => fmt.underline = true,
+                Mark::Strike => fmt.strike = true,
+                Mark::Code => fmt.code = true,
+                Mark::Highlight => fmt.background = Some(HIGHLIGHT),
+                Mark::Link(url) => {
+                    // Shown as links usually are on paper, as Word's own links are.
+                    fmt.link = Some(Arc::from(url.as_str()));
+                    fmt.underline = true;
+                    fmt.color = Some(LINK);
+                }
+                Mark::Raw => raw = true,
+            }
+        }
+        if raw {
+            let refs = craft_markdown::Refs::default();
+            p.inlines
+                .extend(craft_markdown::parse_inlines(seg, &fmt, 0, &refs));
+        } else {
+            p.push_text(seg, &fmt);
+        }
+    }
+}
+
+fn text_prop(props: &[props::Property], key: &str) -> String {
+    match props.iter().find(|p| p.key == key).map(|p| &p.value) {
+        Some(Value::Text(t)) => t.clone(),
+        Some(Value::List(items)) => items.join(", "),
+        _ => String::new(),
+    }
+}
+
+fn meta_of(front_matter: Option<&str>) -> Meta {
+    let p = props::properties(front_matter);
+    let keywords = match text_prop(&p, "keywords") {
+        k if k.is_empty() => text_prop(&p, "tags"),
+        k => k,
+    };
+    Meta {
+        title: text_prop(&p, "title"),
+        author: text_prop(&p, "author"),
+        subject: text_prop(&p, "subject"),
+        keywords,
+        description: text_prop(&p, "description"),
+        created: text_prop(&p, "date"),
+    }
+}
+
+// ---- in --------------------------------------------------------------------------------------------
+
+pub fn from_flow(flow: &Flow) -> (Document, Losses) {
+    let mut r = Reader::default();
+    for b in &flow.blocks {
+        // A title paragraph that repeats the file's title: the title is in the properties already.
+        if let FBlock::Para(p) = b
+            && p.kind == Kind::Title
+            && !flow.meta.title.trim().is_empty()
+            && r.inlines(&p.inlines).0.trim() == flow.meta.title.trim()
+        {
+            continue;
+        }
+        r.block(b);
+    }
+    r.flush_code();
+    let mut blocks = r.blocks;
+    if blocks.is_empty() {
+        blocks.push(NewBlock::new(BlockKind::Paragraph, ""));
+    }
+    let mut doc = Document::from_blocks(blocks);
+    doc.front_matter = front_matter_of(&flow.meta);
+    (doc, r.losses)
+}
+
+#[derive(Default)]
+struct Reader {
+    blocks: Vec<NewBlock>,
+    /// Lines of the code block being read.
+    code: Vec<String>,
+    losses: Losses,
+}
+
+impl Reader {
+    fn block(&mut self, b: &FBlock) {
+        match b {
+            FBlock::Para(p) if p.kind == Kind::Code => {
+                let (text, _) = self.inlines(&p.inlines);
+                self.code.push(text);
+            }
+            FBlock::Para(p) => {
+                self.flush_code();
+                self.para(p);
+            }
+            FBlock::Table(t) => {
+                self.flush_code();
+                self.table(t);
+            }
+        }
+    }
+
+    fn flush_code(&mut self) {
+        if self.code.is_empty() {
+            return;
+        }
+        let body = std::mem::take(&mut self.code).join("\n");
+        // A fence longer than any run of backticks inside.
+        let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+        let fence = "`".repeat((longest + 1).max(3));
+        self.blocks.push(NewBlock::new(
+            BlockKind::Raw,
+            format!("{fence}\n{body}\n{fence}"),
+        ));
+    }
+
+    fn para(&mut self, p: &Para) {
+        let (mut text, mut marks) = self.inlines(&p.inlines);
+        let mut kind = match p.kind {
+            Kind::Heading(n) => BlockKind::Heading(n.clamp(1, 6)),
+            Kind::Title => BlockKind::Heading(1),
+            Kind::Quote => BlockKind::Quote,
+            Kind::Rule => {
+                self.blocks.push(NewBlock::new(BlockKind::Divider, ""));
+                return;
+            }
+            Kind::Normal | Kind::Code => BlockKind::Paragraph,
+        };
+        let mut indent = 0;
+        if let Some(list) = &p.list {
+            let mut checked = None;
+            let mut it = text.chars();
+            let first = it.next();
+            if let (Some(c @ (UNCHECKED | CHECKED | '☑')), Some(' ')) = (first, it.next()) {
+                checked = Some(c != UNCHECKED);
+                text = text.chars().skip(2).collect();
+                marks = shift(marks, 2);
+            }
+            kind = BlockKind::ListItem {
+                ordered: list.ordered,
+                checked,
+            };
+            // One level deeper than the item above at most.
+            let max = match self.blocks.last() {
+                Some(prev) if matches!(prev.kind, BlockKind::ListItem { .. }) => prev.indent + 1,
+                _ => 0,
+            };
+            indent = list.level.min(max);
+        }
+        if text.trim().is_empty() && kind == BlockKind::Paragraph {
+            return;
+        }
+        let mut b = NewBlock::new(kind, text).spans(marks);
+        b.indent = indent;
+        self.blocks.push(b);
+    }
+
+    /// The text of inlines and its marks.
+    fn inlines(&mut self, inlines: &[Inline]) -> (String, Vec<Span>) {
+        let mut text = String::new();
+        let mut marks = Vec::new();
+        let mut push = |text: &mut String, s: &str, fmt: &Fmt| {
+            let start = text.chars().count();
+            text.push_str(s);
+            let end = text.chars().count();
+            if start == end {
+                return;
+            }
+            let mut add = |mark| marks.push(Span { start, end, mark });
+            if fmt.bold {
+                add(Mark::Bold);
+            }
+            if fmt.italic {
+                add(Mark::Italic);
+            }
+            if fmt.underline {
+                add(Mark::Underline);
+            }
+            if fmt.strike {
+                add(Mark::Strike);
+            }
+            if fmt.code {
+                add(Mark::Code);
+            }
+            if fmt.background.is_some() {
+                add(Mark::Highlight);
+            }
+            if let Some(url) = &fmt.link {
+                add(Mark::Link(url.to_string()));
+            }
+        };
+        for i in inlines {
+            match i {
+                Inline::Text(t, fmt) => push(&mut text, t, fmt),
+                Inline::Ruby { base, fmt, .. } => push(&mut text, base, fmt),
+                Inline::Control { text: t, fmt, .. } => push(&mut text, t, fmt),
+                Inline::Field { result, .. } => push(&mut text, result, &Fmt::default()),
+                Inline::Equation { linear, .. } => {
+                    self.losses.equations += 1;
+                    push(&mut text, linear, &Fmt::default());
+                }
+                Inline::Image(_) => self.losses.images += 1,
+                Inline::Anchor(_) | Inline::AnchorEnd(_) => {}
+                _ => self.losses.objects += 1,
+            }
+        }
+        spans::normalize(&mut marks);
+        (text, marks)
+    }
+
+    /// A table as a Markdown table, cells as plain text.
+    fn table(&mut self, t: &FTable) {
+        let rows: Vec<Vec<String>> = t
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .filter(|c| !c.covered)
+                    .map(|c| {
+                        let parts: Vec<String> = c
+                            .blocks
+                            .iter()
+                            .filter_map(|b| match b {
+                                FBlock::Para(p) => Some(self.inlines(&p.inlines).0),
+                                FBlock::Table(_) => {
+                                    self.losses.objects += 1;
+                                    None
+                                }
+                            })
+                            .collect();
+                        parts
+                            .join(" ")
+                            .replace(['\n', '\r'], " ")
+                            .replace('|', "\\|")
+                            .trim()
+                            .to_owned()
+                    })
+                    .collect()
+            })
+            .collect();
+        let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+        if cols == 0 {
+            return;
+        }
+        let line = |cells: &[String]| {
+            let mut l = String::from("|");
+            for i in 0..cols {
+                l.push(' ');
+                l.push_str(cells.get(i).map_or("", String::as_str));
+                l.push_str(" |");
+            }
+            l
+        };
+        let mut out = vec![line(&rows[0]), format!("|{}", " --- |".repeat(cols))];
+        out.extend(rows[1..].iter().map(|r| line(r)));
+        self.blocks
+            .push(NewBlock::new(BlockKind::Raw, out.join("\n")));
+    }
+}
+
+fn shift(marks: Vec<Span>, by: usize) -> Vec<Span> {
+    marks
+        .into_iter()
+        .filter(|s| s.end > by)
+        .map(|s| Span {
+            start: s.start.saturating_sub(by),
+            end: s.end - by,
+            mark: s.mark,
+        })
+        .collect()
+}
+
+fn front_matter_of(meta: &Meta) -> Option<String> {
+    let mut fm = None;
+    let list = |s: &str| {
+        Value::List(
+            s.split([',', ';'])
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        )
+    };
+    let date = meta.created.get(..10).unwrap_or(&meta.created);
+    let fields = [
+        ("title", Value::Text(meta.title.clone())),
+        ("author", Value::Text(meta.author.clone())),
+        ("subject", Value::Text(meta.subject.clone())),
+        ("tags", list(&meta.keywords)),
+        ("description", Value::Text(meta.description.clone())),
+        ("date", Value::Text(date.to_owned())),
+    ];
+    for (key, value) in fields {
+        let empty = match &value {
+            Value::Text(t) => t.trim().is_empty(),
+            Value::List(l) => l.is_empty(),
+            Value::Complex => true,
+        };
+        if !empty && let Ok(next) = props::set(fm.as_deref(), key, &value) {
+            fm = next;
+        }
+    }
+    fm
+}

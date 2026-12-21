@@ -155,7 +155,35 @@ impl App {
         }
     }
 
-    fn flush(&mut self, now: f64) {
+    pub(crate) fn has_doc(&self) -> bool {
+        self.has_doc
+    }
+
+    /// The open document's file, if it has one.
+    pub fn document_path(&self) -> Option<PathBuf> {
+        self.session.as_ref().map(|s| s.path().to_path_buf())
+    }
+
+    pub(crate) fn library_root(&self) -> Option<PathBuf> {
+        self.library.as_ref().map(|l| l.root.clone())
+    }
+
+    pub(crate) fn refresh_library(&mut self) {
+        if let Some(lib) = &mut self.library {
+            lib.refresh();
+        }
+    }
+
+    /// The banner's message (a result or an error), until dismissed.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
+    pub(crate) fn set_notice(&mut self, text: String) {
+        self.notice = Some(text);
+    }
+
+    pub(crate) fn flush(&mut self, now: f64) {
         if let Some(s) = &mut self.session {
             s.flush(&mut self.view, now);
         }
@@ -291,6 +319,8 @@ impl App {
                     lib.focus();
                 }
             }
+            Command::Export => self.export_dialog(),
+            Command::Import => self.import_dialog(),
             Command::ToggleProperties => {
                 self.properties_open = !self.properties_open;
                 if self.properties_open {

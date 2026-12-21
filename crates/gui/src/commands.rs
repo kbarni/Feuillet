@@ -49,11 +49,15 @@ pub enum Command {
     FocusLibrary,
     ToggleOutline,
     ToggleProperties,
+    Export,
+    Import,
 }
 
-pub const ALL: [Command; 39] = [
+pub const ALL: [Command; 41] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
+    Command::Export,
+    Command::Import,
     Command::Find,
     Command::Replace,
     Command::FindNext,
@@ -141,6 +145,8 @@ impl Command {
             Command::FocusLibrary => tr("Go to the library"),
             Command::ToggleOutline => tr("Show or hide the outline"),
             Command::ToggleProperties => tr("Show or hide the properties"),
+            Command::Export => tr("Export as Word document (.docx)…"),
+            Command::Import => tr("Import a Word document (.docx)…"),
         }
     }
 
@@ -189,6 +195,8 @@ impl Command {
             Command::FocusLibrary => k(ctrl_shift, Key::E),
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
+            Command::Export => k(ctrl, Key::E),
+            Command::Import => return None,
         })
     }
 
@@ -236,6 +244,8 @@ impl Command {
                 | Command::FocusLibrary
                 | Command::ToggleOutline
                 | Command::ToggleProperties
+                | Command::Export
+                | Command::Import
         )
     }
 

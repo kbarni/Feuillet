@@ -1,0 +1,23 @@
+[package]
+name = "feuillet-interop"
+description = "Import and export: Feuillet documents to and from DOCX and other formats, through craft-libs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+feuillet-core.workspace = true
+craft-flow.workspace = true
+craft-wordmodel.workspace = true
+craft-docx.workspace = true
+craft-markdown.workspace = true
+
+[dev-dependencies]
+craft-flow.workspace = true
+feuillet-md.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

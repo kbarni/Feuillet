@@ -1,0 +1,140 @@
+//! Export and import (`Ctrl+E`, "Import a Word document…"): the file dialogs, and the work behind them,
+//! which tests call directly. Export writes only the file the user chose; import writes the new Markdown
+//! document in the library (or next to the open document) under a name that isn't taken, then opens it.
+
+use std::path::{Path, PathBuf};
+
+use feuillet_interop::{Format, Losses};
+
+use crate::app::App;
+use crate::i18n::tr;
+
+impl App {
+    /// Asks where to export the document, then writes it there.
+    pub(crate) fn export_dialog(&mut self) {
+        if !self.has_doc() {
+            return;
+        }
+        self.flush(0.0);
+        let format = Format::Docx;
+        let current = self.document_path();
+        let stem = current.as_deref().and_then(Path::file_stem).map_or_else(
+            || tr("Document").to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        );
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(tr("Export as Word document"))
+            .add_filter(tr("Word document"), &[format.extension()])
+            .set_file_name(format!("{stem}.{}", format.extension()));
+        if let Some(dir) = current.as_deref().and_then(Path::parent) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(mut path) = dialog.save_file() else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension(format.extension());
+        }
+        self.export_to(&path, format);
+    }
+
+    /// Writes the document to `path` in `format`, and says how it went.
+    pub fn export_to(&mut self, path: &Path, format: Format) {
+        let result = feuillet_interop::export(self.view.editor.doc(), format)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                feuillet_store::write_atomic(path, &bytes).map_err(|e| e.to_string())
+            });
+        self.set_notice(match result {
+            Ok(()) => format!("{} {}", tr("Exported to"), path.display()),
+            Err(e) => format!("{} {}: {e}", tr("Can't export to"), path.display()),
+        });
+    }
+
+    /// Asks for a file to import, then imports it.
+    pub(crate) fn import_dialog(&mut self) {
+        let format = Format::Docx;
+        let Some(path) = rfd::FileDialog::new()
+            .set_title(tr("Import a Word document"))
+            .add_filter(tr("Word document"), &[format.extension()])
+            .pick_file()
+        else {
+            return;
+        };
+        self.import_from(&path);
+    }
+
+    /// Imports `path` as a new Markdown document and opens it. Returns the new document's path.
+    pub fn import_from(&mut self, path: &Path) -> Option<PathBuf> {
+        let fail = |e: String| format!("{} {}: {e}", tr("Can't import"), path.display());
+        let format = path
+            .extension()
+            .and_then(|e| Format::from_extension(&e.to_string_lossy()));
+        let Some(format) = format else {
+            self.set_notice(fail(tr("this kind of file can't be imported").to_owned()));
+            return None;
+        };
+        let imported = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| feuillet_interop::import(&bytes, format).map_err(|e| e.to_string()));
+        let imported = match imported {
+            Ok(i) => i,
+            Err(e) => {
+                self.set_notice(fail(e));
+                return None;
+            }
+        };
+        let dir = self
+            .library_root()
+            .or_else(|| {
+                self.document_path()
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+            })
+            .or_else(|| path.parent().map(Path::to_path_buf))?;
+        let stem = path.file_stem().map_or_else(
+            || tr("Imported").to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        );
+        let dest = feuillet_store::free_name(&dir, &stem);
+        let text = feuillet_md::write(&imported.doc);
+        if let Err(e) = feuillet_store::write_atomic(&dest, text.as_bytes()) {
+            self.set_notice(format!("{} {}: {e}", tr("Can't create"), dest.display()));
+            return None;
+        }
+        self.refresh_library();
+        self.open(&dest);
+        let name = dest
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut msg = format!("{} {name}.", tr("Imported as"));
+        if let Some(lost) = losses_text(&imported.losses) {
+            msg.push(' ');
+            msg.push_str(&lost);
+        }
+        self.set_notice(msg);
+        Some(dest)
+    }
+}
+
+/// What an import couldn't bring over, in words; `None` when nothing was lost.
+fn losses_text(l: &Losses) -> Option<String> {
+    if l.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if l.images > 0 {
+        parts.push(format!("{} ({})", tr("images"), l.images));
+    }
+    if l.equations > 0 {
+        parts.push(format!(
+            "{} ({})",
+            tr("equations, kept as text"),
+            l.equations
+        ));
+    }
+    if l.objects > 0 {
+        parts.push(format!("{} ({})", tr("other objects"), l.objects));
+    }
+    Some(format!("{} {}.", tr("Not imported yet:"), parts.join(", ")))
+}

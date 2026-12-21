@@ -155,10 +155,12 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document; find and
   replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
   sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document
-  properties (`core::props`, `gui/src/properties.rs`).
+  properties (`core::props`, `gui/src/properties.rs`). M4 started: DOCX export and import (`crates/interop`, craft-libs at one
+  pinned commit; `gui/src/interop.rs` for the dialogs, `Ctrl+E`). PDF waits for the typst/krilla decision
+  (design §5.6).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core`, `md`, `store` and `gui` (binary `feuillet`); the others of design §5.2 come with their
+  `core`, `md`, `store`, `interop` and `gui` (binary `feuillet`); the others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
   eframe uses the glow (OpenGL) renderer, not wgpu, to keep the binary small; the release profile strips
   symbols. egui/eframe are pinned to 0.38; their API differs from older versions (`App::ui`, panels shown inside a
@@ -166,7 +168,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
 - **Run:** `cargo run --release -p feuillet-gui -- ~/Notes` opens a library folder (or a `.md` file; no
   argument reopens the last one); `-- --sample 1000` opens a generated French sample document, never saved.
   Point it at a scratch folder when testing: it saves edits to real files.
-- **Checks:** besides rule 42, `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
+- **Checks:** besides rule 42, `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` exports a
+  file as Feuillet would (and `-- IN.docx` prints what it imports as); `cargo test -p feuillet-gui` drives
+  the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU
   adapter). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for

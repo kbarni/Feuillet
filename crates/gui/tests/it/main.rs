@@ -5,6 +5,7 @@ mod editing;
 mod files;
 mod find;
 mod formatting;
+mod interop;
 mod outline;
 mod palette;
 mod properties;

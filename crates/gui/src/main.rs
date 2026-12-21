@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use feuillet_gui::{app::App, fonts, sample};
 use feuillet_store::Prefs;
 
+/// The app icon, 256 px (`assets/icon-*.png` are the same picture at other sizes).
+const ICON: &[u8] = include_bytes!("../assets/icon-256.png");
+
 enum Start {
     Sample(usize),
     Path(PathBuf),
@@ -35,10 +38,17 @@ fn main() -> eframe::Result {
         },
         Start::Last => library_app(None),
     };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Feuillet")
+        // Matches `assets/feuillet.desktop`, which is how Wayland desktops find the icon.
+        .with_app_id("feuillet")
+        .with_inner_size([1100.0, 760.0]);
+    // The window icon (X11, Windows, macOS's dock); a broken image only loses the icon.
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(ICON) {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Feuillet")
-            .with_inner_size([1100.0, 760.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(

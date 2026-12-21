@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Feuillet
+GenericName=Word Processor
+GenericName[fr]=Traitement de texte
+Comment=Write documents saved as plain Markdown files
+Comment[fr]=Écrire des documents enregistrés en fichiers Markdown
+Exec=feuillet %F
+Icon=feuillet
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=text/markdown;
+StartupWMClass=feuillet

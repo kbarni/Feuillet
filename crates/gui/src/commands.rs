@@ -50,13 +50,15 @@ pub enum Command {
     ToggleOutline,
     ToggleProperties,
     Export,
+    ExportPdf,
     Import,
 }
 
-pub const ALL: [Command; 41] = [
+pub const ALL: [Command; 42] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::Export,
+    Command::ExportPdf,
     Command::Import,
     Command::Find,
     Command::Replace,
@@ -146,6 +148,7 @@ impl Command {
             Command::ToggleOutline => tr("Show or hide the outline"),
             Command::ToggleProperties => tr("Show or hide the properties"),
             Command::Export => tr("Export as Word document (.docx)…"),
+            Command::ExportPdf => tr("Export as PDF…"),
             Command::Import => tr("Import a Word document (.docx)…"),
         }
     }
@@ -196,7 +199,7 @@ impl Command {
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
             Command::Export => k(ctrl, Key::E),
-            Command::Import => return None,
+            Command::Import | Command::ExportPdf => return None,
         })
     }
 
@@ -245,6 +248,7 @@ impl Command {
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::Export
+                | Command::ExportPdf
                 | Command::Import
         )
     }

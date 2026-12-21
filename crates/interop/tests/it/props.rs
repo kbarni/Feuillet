@@ -30,7 +30,7 @@ fn mark() -> impl Strategy<Value = Mark> {
 fn block() -> impl Strategy<Value = NewBlock> {
     (
         kind(),
-        "[a-zA-Zéèàç'*_<&]([a-zA-Zéèàç'*_<& \n]{0,20}[a-zA-Zéèàç'*_<&])?",
+        "[a-zA-Zéèàç'*_<&#$@\\[\\]\"\\\\]([a-zA-Zéèàç'*_<&#$@\\[\\]\"\\\\ \n]{0,20}[a-zA-Zéèàç'*_<&#$@\\[\\]\"\\\\])?",
         0u8..3,
         prop::collection::vec((0usize..22, 0usize..22, mark()), 0..4),
     )
@@ -80,6 +80,14 @@ proptest! {
             d.blocks().iter().map(|b| (b.kind.clone(), b.text.clone(), b.spans.clone(), b.indent)).collect()
         };
         prop_assert_eq!(summary(&back.doc), summary(&expected(&doc)));
+    }
+
+    /// Any document typesets: the generated typst never has a syntax error, whatever the text holds.
+    #[test]
+    fn random_documents_export_to_pdf(blocks in prop::collection::vec(block(), 1..12)) {
+        let doc = Document::from_blocks(valid(blocks));
+        let pdf = export(&doc, Format::Pdf).map_err(|e| TestCaseError::fail(e.to_string()))?;
+        prop_assert!(pdf.starts_with(b"%PDF-"));
     }
 }
 

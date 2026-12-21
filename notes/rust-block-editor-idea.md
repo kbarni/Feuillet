@@ -109,7 +109,7 @@ list one style, so a sub-list that switches between bullets and numbers gets its
 | DOCX | P2 (built in M4) | P2 (built in M4) | craft-docx via craft-flow |
 | ODT | P3 | P3 | craft-odf |
 | EPUB | P3 | P3 | craft-epub |
-| PDF | – | P2 | typst (option A) or krilla (option B), see §5.6; craft-libs has no page layout |
+| PDF | – | P2 (built in M4) | typst (option A, decided 2026-12-21), see §5.6 |
 | LaTeX | – | P3 | craft-latex, or Pandoc if installed |
 
 ## 3. Usability improvements over Docs
@@ -380,6 +380,17 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
 - **Option B, krilla:** lay out pages ourselves (Ariadne's approach). Lighter, but every typographic feature
   becomes our job.
 - If Pandoc is installed, offer "Export via Pandoc…" as an extra for LaTeX and journal templates.
+
+**Decision (2026-12-21): option A, typst** (`typst` 0.15, Apache-2.0, in `crates/interop/src/pdf.rs`). The
+document goes through the same flow as DOCX and is written as typst markup in which every piece of text is a
+string literal (`#"…"`), so document text can never act as typst code. The typst world is closed: the main
+file and the document's images are its only files, there are no packages (nothing is downloaded), no clock
+(the output is the same bytes for the same document), and the fonts are the system's, scanned on the first
+export. No font is embedded in the binary: typst's bundled fonts are OFL, which rule 27 of `CLAUDE.md` doesn't
+list, so the page asks for common serif families and typst falls back for missing glyphs. A4, 2.5 cm
+margins, 11 pt, justified, page numbers; the front matter's `lang` sets hyphenation. Measured: about 0.6 s for
+the first export (the font scan), a few ms after; 0.2 s for a 300-section document. Math typesetting comes
+with the math milestone.
 
 ### 5.7 Where each part comes from
 

@@ -319,7 +319,8 @@ impl App {
                     lib.focus();
                 }
             }
-            Command::Export => self.export_dialog(),
+            Command::Export => self.export_dialog(feuillet_interop::Format::Docx),
+            Command::ExportPdf => self.export_dialog(feuillet_interop::Format::Pdf),
             Command::Import => self.import_dialog(),
             Command::ToggleProperties => {
                 self.properties_open = !self.properties_open;

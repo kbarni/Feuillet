@@ -11,20 +11,23 @@ use crate::i18n::tr;
 
 impl App {
     /// Asks where to export the document, then writes it there.
-    pub(crate) fn export_dialog(&mut self) {
+    pub(crate) fn export_dialog(&mut self, format: Format) {
         if !self.has_doc() {
             return;
         }
         self.flush(0.0);
-        let format = Format::Docx;
+        let (title, kind) = match format {
+            Format::Docx => (tr("Export as Word document"), tr("Word document")),
+            Format::Pdf => (tr("Export as PDF"), tr("PDF document")),
+        };
         let current = self.document_path();
         let stem = current.as_deref().and_then(Path::file_stem).map_or_else(
             || tr("Document").to_owned(),
             |s| s.to_string_lossy().into_owned(),
         );
         let mut dialog = rfd::FileDialog::new()
-            .set_title(tr("Export as Word document"))
-            .add_filter(tr("Word document"), &[format.extension()])
+            .set_title(title)
+            .add_filter(kind, &[format.extension()])
             .set_file_name(format!("{stem}.{}", format.extension()));
         if let Some(dir) = current.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
@@ -70,7 +73,7 @@ impl App {
         let format = path
             .extension()
             .and_then(|e| Format::from_extension(&e.to_string_lossy()));
-        let Some(format) = format else {
+        let Some(format) = format.filter(|f| f.imports()) else {
             self.set_notice(fail(tr("this kind of file can't be imported").to_owned()));
             return None;
         };

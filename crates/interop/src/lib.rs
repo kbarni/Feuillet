@@ -6,6 +6,7 @@
 //! over, so the UI can say so instead of dropping it silently.
 
 mod flow;
+mod pdf;
 
 use feuillet_core::Document;
 
@@ -16,16 +17,24 @@ pub use flow::{from_flow, to_flow};
 pub enum Format {
     /// Word (Office Open XML).
     Docx,
+    /// PDF, typeset with typst. Export only.
+    Pdf,
 }
 
 impl Format {
-    pub const ALL: [Format; 1] = [Format::Docx];
+    pub const ALL: [Format; 2] = [Format::Docx, Format::Pdf];
 
     /// The file extension, without the dot.
     pub fn extension(self) -> &'static str {
         match self {
             Format::Docx => "docx",
+            Format::Pdf => "pdf",
         }
+    }
+
+    /// Whether files in this format can be imported.
+    pub fn imports(self) -> bool {
+        self != Format::Pdf
     }
 
     /// The format of a file name's extension.
@@ -85,6 +94,17 @@ pub fn export(doc: &Document, format: Format) -> Result<Vec<u8>, Error> {
             let word = craft_flow::to_doc(&flow);
             craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
         }
+        Format::Pdf => {
+            let props = feuillet_core::props::properties(doc.front_matter.as_deref());
+            let lang = props
+                .iter()
+                .find(|p| p.key == "lang")
+                .and_then(|p| match &p.value {
+                    feuillet_core::props::Value::Text(t) => Some(t.as_str()),
+                    _ => None,
+                });
+            pdf::pdf(&flow, lang)
+        }
     }
 }
 
@@ -96,6 +116,7 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             let word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
             craft_flow::from_doc(&word)
         }
+        Format::Pdf => return Err(Error::Read("PDF files can't be imported".to_owned())),
     };
     let (doc, losses) = from_flow(&flow);
     Ok(Imported { doc, losses })

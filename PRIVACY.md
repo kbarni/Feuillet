@@ -26,6 +26,10 @@ title, author, tags, description and date from its properties, as Word's own doc
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 
+PDF export runs entirely inside Feuillet. It reads the fonts installed on your computer to typeset the page
+and never downloads anything (no fonts, no packages). The PDF carries the document's title, author and tags
+as its properties, and no creation date.
+
 Keep in mind:
 
 - Pasted images keep any metadata they contain, such as camera details or GPS location in a photo.

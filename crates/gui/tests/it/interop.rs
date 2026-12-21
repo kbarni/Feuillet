@@ -70,3 +70,21 @@ fn a_file_that_is_not_a_word_document_is_refused_calmly() -> Res {
     assert_eq!(files, 2, "nothing was written");
     Ok(())
 }
+
+#[test]
+fn a_pdf_export_writes_a_pdf_and_a_pdf_is_not_imported() -> Res {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("note.md"), "# Titre\n\nTexte accentué.\n")?;
+    let out = tempfile::tempdir()?;
+    let pdf = out.path().join("note.pdf");
+    let mut h = open(dir.path(), Some("note.md"));
+    h.state_mut().export_to(&pdf, Format::Pdf);
+    assert!(fs::read(&pdf)?.starts_with(b"%PDF-"));
+    assert!(h.state_mut().import_from(&pdf).is_none());
+    assert!(
+        h.state()
+            .notice()
+            .is_some_and(|n| n.contains("Can't import"))
+    );
+    Ok(())
+}

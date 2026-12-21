@@ -1,6 +1,8 @@
 //! The document model. For M0 a document is a flat list of blocks of plain text; inline marks, nesting and
 //! the other block kinds of the design document (§5.3) come with M1.
 
+use std::collections::HashMap;
+
 use crate::id::BlockId;
 use crate::text::char_len;
 
@@ -50,6 +52,8 @@ impl Block {
 #[derive(Clone, Debug, Default)]
 pub struct Document {
     blocks: Vec<Block>,
+    /// Block id → index in `blocks`, kept in step with every insert and remove.
+    index: HashMap<BlockId, usize>,
     next_id: u64,
     next_rev: u64,
 }
@@ -81,6 +85,7 @@ impl Document {
                 rev: 0,
             });
         }
+        doc.reindex(0);
         doc
     }
 
@@ -98,11 +103,11 @@ impl Document {
     }
 
     pub fn index_of(&self, id: BlockId) -> Option<usize> {
-        self.blocks.iter().position(|b| b.id == id)
+        self.index.get(&id).copied()
     }
 
     pub fn get(&self, id: BlockId) -> Option<&Block> {
-        self.blocks.iter().find(|b| b.id == id)
+        self.index_of(id).and_then(|i| self.blocks.get(i))
     }
 
     pub fn first(&self) -> &Block {
@@ -170,9 +175,20 @@ impl Document {
                 rev,
             },
         );
+        self.reindex(idx);
     }
 
     pub(crate) fn remove_block(&mut self, idx: usize) -> Block {
-        self.blocks.remove(idx)
+        let removed = self.blocks.remove(idx);
+        self.index.remove(&removed.id);
+        self.reindex(idx);
+        removed
+    }
+
+    /// Updates the index for blocks from `from` on, after an insert or remove shifted them.
+    fn reindex(&mut self, from: usize) {
+        for (i, b) in self.blocks.iter().enumerate().skip(from) {
+            self.index.insert(b.id, i);
+        }
     }
 }

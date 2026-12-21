@@ -6,7 +6,7 @@ mod layout;
 
 use std::sync::Arc;
 
-use egui::text::{CCursor, Galley};
+use egui::text::{CCursor, CharIndex, Galley};
 use egui::{
     Event, EventFilter, ImeEvent, Key, Modifiers, Pos2, Rect, Role, ScrollArea, Sense, Stroke, Ui,
     Vec2, WidgetInfo, pos2, vec2,
@@ -58,11 +58,19 @@ pub struct EditorView {
     last_press: Option<(f64, Pos2, u8)>,
     focus_requested: bool,
     viewport_height: f32,
+    /// At a soft wrap, the same offset is both the end of one row and the start of the next. The caret is
+    /// drawn at the start of the next row, except at this position (after End, or a click past a row's end).
+    end_of_row: Option<Pos>,
+    /// Last seen (selection, document revision, composing), and when it last changed: the caret stays
+    /// solid while the user is active and blinks after.
+    activity: (Selection, u64, bool),
+    last_activity: f64,
     pub stats: Stats,
 }
 
 impl EditorView {
     pub fn new(editor: Editor) -> Self {
+        let editor_sel = editor.selection();
         Self {
             editor,
             layout: Layout::default(),
@@ -74,6 +82,9 @@ impl EditorView {
             last_press: None,
             focus_requested: false,
             viewport_height: 600.0,
+            end_of_row: None,
+            activity: (editor_sel, 0, false),
+            last_activity: 0.0,
             stats: Stats::default(),
         }
     }
@@ -96,7 +107,11 @@ impl EditorView {
                 let (rect, _) = ui.allocate_exact_size(total, Sense::hover());
                 let response = ui.interact(rect, id, Sense::click_and_drag());
                 self.origin = rect.min + vec2(left, tokens.page_margin);
-                if response.hovered() || self.drag.is_some() {
+                // Accessibility nodes register before the text runs that refer to them.
+                response.widget_info(|| {
+                    WidgetInfo::labeled(Role::MultilineTextInput, true, tr("Document"))
+                });
+                if response.contains_pointer() || self.drag.is_some() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
                 }
 
@@ -127,7 +142,7 @@ impl EditorView {
                     .caret_rect(self.editor.selection().head)
                     .map(|r| r.translate(self.origin.to_vec2()));
                 if let Some(caret) = caret {
-                    if response.has_focus() {
+                    if response.has_focus() && self.caret_visible(ui, tokens) {
                         ui.painter().rect_filled(
                             Rect::from_min_size(
                                 caret.min,
@@ -136,6 +151,9 @@ impl EditorView {
                             0.0,
                             tokens.caret,
                         );
+                    }
+                    if response.has_focus() {
+                        // Report the caret every frame, blinking or not: without it the IME turns off.
                         let to_global = ui
                             .ctx()
                             .layer_transform_to_global(ui.layer_id())
@@ -154,11 +172,37 @@ impl EditorView {
                     }
                 }
                 self.scroll_to_caret = false;
-
-                response.widget_info(|| {
-                    WidgetInfo::labeled(Role::MultilineTextInput, true, tr("Document"))
-                });
+                self.expose_accessibility(ui, id, viewport, tokens);
             });
+    }
+
+    /// Whether the caret is in the "on" phase of its blink, scheduling the repaint for the next change.
+    fn caret_visible(&mut self, ui: &Ui, tokens: &Tokens) -> bool {
+        let now = ui.input(|i| i.time);
+        let state = (
+            self.editor.selection(),
+            self.editor.doc().revision(),
+            self.preedit.is_some(),
+        );
+        if state != self.activity {
+            self.activity = state;
+            self.last_activity = now;
+        }
+        let window_focused = ui.input(|i| i.viewport().focused).unwrap_or(true);
+        if !tokens.caret_blink || !window_focused {
+            return true;
+        }
+        let (on, off) = (f64::from(tokens.caret_on), f64::from(tokens.caret_off));
+        // Solid for a moment after any activity, then blink.
+        let phase = (now - self.last_activity) % (on + off);
+        let (visible, wait) = if phase < on {
+            (true, on - phase)
+        } else {
+            (false, on + off - phase)
+        };
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.01)));
+        visible
     }
 
     fn relayout(&mut self, ui: &Ui, width: f32, tokens: &Tokens) {
@@ -169,6 +213,11 @@ impl EditorView {
         self.stats.laid_out =
             self.layout
                 .update(ui.ctx(), self.editor.doc(), width, tokens, preedit);
+    }
+
+    /// Words in the document, kept up to date by the layout pass.
+    pub fn word_count(&self) -> usize {
+        self.layout.words()
     }
 
     /// Where a document position is on screen (the caret's top), as of the last frame. Used by tests and,
@@ -194,12 +243,33 @@ impl EditorView {
         {
             offset += text::char_len(pre);
         }
-        let r = p.galley.pos_from_cursor(CCursor::new(offset));
+        let mut cc = self.cc(pos);
+        cc.index = CharIndex(offset);
+        let r = p.galley.pos_from_cursor(cc);
         Some(r.translate(vec2(p.x, p.top)))
+    }
+
+    /// The galley cursor for a position, with its row affinity (see [`EditorView::end_of_row`]).
+    fn cc(&self, pos: Pos) -> CCursor {
+        CCursor {
+            index: CharIndex(pos.offset),
+            prefer_next_row: self.end_of_row != Some(pos),
+        }
+    }
+
+    /// Remembers that the caret at `pos` belongs to the end of the earlier row, when `prefer_next_row` is
+    /// false.
+    fn set_affinity(&mut self, pos: Pos, prefer_next_row: bool) {
+        self.end_of_row = (!prefer_next_row).then_some(pos);
     }
 
     /// The document position under a point in document coordinates.
     fn hit(&self, local: Pos2) -> Pos {
+        self.hit_affine(local).0
+    }
+
+    /// Like [`EditorView::hit`], also returning the row affinity of the hit.
+    fn hit_affine(&self, local: Pos2) -> (Pos, bool) {
         let blocks = self.layout.blocks();
         let i = blocks
             .partition_point(|b| b.top + b.height < local.y)
@@ -209,18 +279,18 @@ impl EditorView {
                 let c = b
                     .galley
                     .cursor_from_pos(vec2(local.x - b.x, local.y - b.top));
-                Pos::new(b.id, c.index.0)
+                (Pos::new(b.id, c.index.0), c.prefer_next_row)
             }
-            None => self.editor.selection().head,
+            None => (self.editor.selection().head, true),
         }
     }
 
     /// Up or down one visual line, crossing into the next block at the same x.
-    fn vertical(&self, pos: Pos, down: bool) -> (Pos, Option<f32>) {
+    fn vertical(&self, pos: Pos, down: bool) -> (Pos, Option<f32>, bool) {
         let Some((i, p)) = self.placed(pos) else {
-            return (pos, None);
+            return (pos, None, true);
         };
-        let cc = CCursor::new(pos.offset);
+        let cc = self.cc(pos);
         let row = p.galley.layout_from_cursor(cc).row;
         let x = self
             .h_pos
@@ -237,7 +307,7 @@ impl EditorView {
             } else {
                 p.galley.cursor_up_one_row(&cc, Some(x - p.x))
             };
-            return (Pos::new(p.id, nc.index.0), Some(x));
+            return (Pos::new(p.id, nc.index.0), Some(x), nc.prefer_next_row);
         }
         let next = if down {
             blocks.get(i + 1)
@@ -253,7 +323,7 @@ impl EditorView {
                 };
                 let y = r.map_or(0.0, |r| (r.min_y() + r.max_y()) / 2.0);
                 let nc = n.galley.cursor_from_pos(vec2(x - n.x, y));
-                (Pos::new(n.id, nc.index.0), Some(x))
+                (Pos::new(n.id, nc.index.0), Some(x), nc.prefer_next_row)
             }
             // Past the first or last line: go to the start or end of the document.
             None => {
@@ -262,7 +332,7 @@ impl EditorView {
                 } else {
                     Motion::DocStart
                 };
-                (self.editor.motion_target(pos, motion), Some(x))
+                (self.editor.motion_target(pos, motion), Some(x), true)
             }
         }
     }
@@ -272,7 +342,7 @@ impl EditorView {
         let Some((_, p)) = self.placed(pos) else {
             return pos;
         };
-        let row = p.galley.layout_from_cursor(CCursor::new(pos.offset)).row;
+        let row = p.galley.layout_from_cursor(self.cc(pos)).row;
         let start: usize = p.galley.rows[..row]
             .iter()
             .map(|r| r.char_count_including_newline().0)
@@ -365,6 +435,7 @@ impl EditorView {
         let ed = &mut self.editor;
         let word = m.ctrl || m.alt;
         let mut keep_h = false;
+        let mut affinity = true;
         match key {
             Key::ArrowLeft => {
                 ed.move_caret(if word { Motion::WordLeft } else { Motion::Left }, m.shift)
@@ -379,12 +450,13 @@ impl EditorView {
             ),
             Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown => {
                 let sel = self.editor.selection();
-                let (head, h) = match key {
+                let (head, h, next_row) = match key {
                     Key::ArrowUp => self.vertical(sel.head, false),
                     Key::ArrowDown => self.vertical(sel.head, true),
-                    Key::PageUp => (self.page(sel.head, false), self.h_pos),
-                    _ => (self.page(sel.head, true), self.h_pos),
+                    Key::PageUp => (self.page(sel.head, false), self.h_pos, true),
+                    _ => (self.page(sel.head, true), self.h_pos, true),
                 };
+                affinity = next_row;
                 let anchor = if m.shift { sel.anchor } else { head };
                 self.editor.set_selection(Selection { anchor, head });
                 self.h_pos = h;
@@ -402,6 +474,7 @@ impl EditorView {
                         },
                     )
                 } else {
+                    affinity = key != Key::End;
                     self.line_edge(sel.head, key == Key::End)
                 };
                 let anchor = if m.shift { sel.anchor } else { head };
@@ -424,6 +497,7 @@ impl EditorView {
         if !keep_h {
             self.h_pos = None;
         }
+        self.set_affinity(self.editor.selection().head, affinity);
         self.scroll_to_caret = true;
         ui.ctx().request_repaint();
     }
@@ -442,7 +516,7 @@ impl EditorView {
         let origin = self.origin.to_vec2();
         let to_local = |p: Pos2| p - origin;
 
-        if pressed && response.hovered() {
+        if pressed && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
                 ui.memory_mut(|m| m.interrupt_ime());
@@ -457,7 +531,8 @@ impl EditorView {
                 _ => 1,
             };
             self.last_press = Some((time, pos, count));
-            let hit = self.hit(to_local(pos));
+            let (hit, next_row) = self.hit_affine(to_local(pos));
+            self.set_affinity(hit, next_row);
             let sel = self.editor.selection();
             let (new, mode) = match count {
                 2 => {
@@ -494,7 +569,8 @@ impl EditorView {
             self.drag = Some(mode);
             self.h_pos = None;
         } else if down && let Some(mode) = self.drag {
-            let hit = self.hit(to_local(pos));
+            let (hit, next_row) = self.hit_affine(to_local(pos));
+            self.set_affinity(hit, next_row);
             let doc = self.editor.doc();
             let sel = match mode {
                 DragMode::Char => Selection {
@@ -540,6 +616,104 @@ impl EditorView {
         } else if !down {
             self.drag = None;
         }
+    }
+
+    // ---- accessibility --------------------------------------------------------------------------------
+
+    /// Exposes the visible blocks (and the blocks holding the selection's ends) to assistive technology:
+    /// one node per block with its role, the text as rows of text runs, and the selection on the editor
+    /// node. Does nothing when AccessKit is off.
+    fn expose_accessibility(&self, ui: &mut Ui, id: egui::Id, viewport: Rect, tokens: &Tokens) {
+        let ctx = ui.ctx().clone();
+        if ctx.accesskit_node_builder(id, |_| ()).is_none() {
+            return;
+        }
+        let doc = self.editor.doc();
+        let blocks = self.layout.blocks();
+        let sel = self.editor.selection();
+        let top = viewport.top() - tokens.page_margin;
+        let bottom = viewport.bottom() - tokens.page_margin;
+        let first = blocks.partition_point(|b| b.top + b.height < top);
+        let mut shown: Vec<usize> = (first..blocks.len())
+            .take_while(|&i| blocks[i].top <= bottom)
+            .collect();
+        shown.extend(doc.index_of(sel.anchor.block));
+        shown.extend(doc.index_of(sel.head.block));
+        shown.sort_unstable();
+        shown.dedup();
+
+        let a11y = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(ui.max_rect())
+                .accessibility_parent(id),
+        );
+        let origin = self.origin.to_vec2();
+        for i in shown {
+            let (Some(p), Some(block)) = (blocks.get(i), doc.blocks().get(i)) else {
+                continue;
+            };
+            let at = pos2(p.x, p.top) + origin;
+            let node = block_node_id(id, p.id);
+            let r = a11y.interact(
+                Rect::from_min_size(at, p.galley.size()),
+                node,
+                Sense::hover(),
+            );
+            let role = match block.kind {
+                BlockKind::Paragraph => Role::Paragraph,
+                BlockKind::Heading(_) => Role::Heading,
+                BlockKind::ListItem { .. } => Role::ListItem,
+                BlockKind::Quote => Role::Blockquote,
+            };
+            r.widget_info(|| WidgetInfo::new(role));
+            ctx.accesskit_node_builder(node, |n| match block.kind {
+                // AccessKit levels are zero-based.
+                BlockKind::Heading(level) => n.set_level(usize::from(level.saturating_sub(1))),
+                BlockKind::ListItem {
+                    checked: Some(c), ..
+                } => n.set_toggled(if c {
+                    egui::accesskit::Toggled::True
+                } else {
+                    egui::accesskit::Toggled::False
+                }),
+                _ => {}
+            });
+            egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
+                &ctx,
+                node,
+                None,
+                egui::emath::TSTransform::from_translation(at.to_vec2()),
+                &p.galley,
+            );
+        }
+        let anchor = self.text_position(id, sel.anchor);
+        let focus = self.text_position(id, sel.head);
+        if let (Some(anchor), Some(focus)) = (anchor, focus) {
+            ctx.accesskit_node_builder(id, |n| {
+                n.set_text_selection(egui::accesskit::TextSelection { anchor, focus });
+            });
+        }
+    }
+
+    /// A document position as an AccessKit text position: the text run node (row, and 255-char chunk of
+    /// it, as egui splits long rows) and the char index in it.
+    fn text_position(&self, editor: egui::Id, pos: Pos) -> Option<egui::accesskit::TextPosition> {
+        const RUN: usize = 255; // egui's MAX_CHARS_PER_TEXT_RUN
+        let (_, p) = self.placed(pos)?;
+        let lc = p.galley.layout_from_cursor(self.cc(pos));
+        let col = lc.column.0;
+        let chunk = if col > 0 && col.is_multiple_of(RUN) {
+            col / RUN - 1
+        } else {
+            col / RUN
+        };
+        Some(egui::accesskit::TextPosition {
+            node: block_node_id(editor, p.id)
+                .with(lc.row)
+                .with(chunk)
+                .accesskit_id(),
+            character_index: col - chunk * RUN,
+        })
     }
 
     // ---- painting -------------------------------------------------------------------------------------
@@ -592,8 +766,8 @@ fn selection_rects(
         let (a, b) = (from.max(start), to.min(end));
         let extra = if newline && ri == last { nl_width } else { 0.0 };
         if a < b || (a == b && extra > 0.0 && b == end) {
-            let x0 = row.pos.x + row.x_offset(egui::text::CharIndex(a - start));
-            let x1 = row.pos.x + row.x_offset(egui::text::CharIndex(b - start)) + extra;
+            let x0 = row.pos.x + row.x_offset(CharIndex(a - start));
+            let x1 = row.pos.x + row.x_offset(CharIndex(b - start)) + extra;
             out.push(Rect::from_x_y_ranges(x0..=x1, row.min_y()..=row.max_y()));
         }
         start += row.char_count_including_newline().0;
@@ -646,4 +820,9 @@ fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) 
             painter.rect_filled(r, 1.5, tokens.quote_bar);
         }
     }
+}
+
+/// The accessibility node id of a block inside the editor.
+fn block_node_id(editor: egui::Id, block: feuillet_core::BlockId) -> egui::Id {
+    editor.with(("block", block.0))
 }

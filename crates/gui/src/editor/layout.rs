@@ -32,22 +32,23 @@ pub struct Placed {
     pub marker: Marker,
     /// The galley shows the input method's preedit text at the caret.
     pub has_preedit: bool,
-}
-
-#[derive(Debug)]
-struct Cached {
-    key: (u64, u32, Color32),
-    galley: Arc<Galley>,
+    /// Block revision and text width the galley was laid out for.
+    rev: u64,
+    width_bits: u32,
+    words: usize,
 }
 
 /// What a layout was computed from: document revision, width bits, preedit, text colour.
 type Inputs = (u64, u32, Option<(Pos, String)>, Color32);
 
+/// Block layout. Galleys are kept per block and reused while the block's revision and width are unchanged.
+/// When no block was inserted or removed, the pass updates entries in place; otherwise it rebuilds the
+/// list, still reusing the galleys of unchanged blocks.
 #[derive(Debug, Default)]
 pub struct Layout {
-    cache: HashMap<BlockId, Cached>,
     blocks: Vec<Placed>,
     height: f32,
+    words: usize,
     inputs: Option<Inputs>,
 }
 
@@ -58,6 +59,11 @@ impl Layout {
 
     pub fn height(&self) -> f32 {
         self.height
+    }
+
+    /// Words in the document (whitespace-separated), as of the last update.
+    pub fn words(&self) -> usize {
+        self.words
     }
 
     /// Lays out what changed. Returns how many blocks were laid out (0 when nothing changed).
@@ -78,16 +84,86 @@ impl Layout {
         if self.inputs.as_ref() == Some(&inputs) {
             return 0;
         }
+        // A colour change (theme switch) invalidates every galley.
+        let restyle = self.inputs.as_ref().is_some_and(|old| old.3 != inputs.3);
         self.inputs = Some(inputs);
 
+        let same_shape = !restyle
+            && self.blocks.len() == doc.len()
+            && self
+                .blocks
+                .iter()
+                .zip(doc.blocks())
+                .all(|(p, b)| p.id == b.id);
+        let mut old: HashMap<BlockId, Placed> = if same_shape || restyle {
+            HashMap::new()
+        } else {
+            self.blocks.drain(..).map(|p| (p.id, p)).collect()
+        };
+        if restyle {
+            self.blocks.clear();
+        }
+
         let mut laid_out = 0;
-        let mut blocks = Vec::with_capacity(doc.len());
         let mut y = 0.0;
+        let mut words = 0;
         let mut number = 0;
         let mut prev_kind: Option<&BlockKind> = None;
-        for b in doc.blocks() {
+        for (i, b) in doc.blocks().iter().enumerate() {
             let indent = tokens.indent(&b.kind);
             let text_w = (width - indent).max(40.0);
+            let pre = preedit.filter(|(p, _)| p.block == b.id);
+            let fresh = |p: &Placed| {
+                p.rev == b.rev
+                    && p.width_bits == text_w.to_bits()
+                    && !p.has_preedit
+                    && pre.is_none()
+            };
+            let reused = if same_shape {
+                self.blocks.get(i).filter(|p| fresh(p)).is_some()
+            } else {
+                match old.remove(&b.id) {
+                    Some(p) if fresh(&p) => {
+                        self.blocks.push(p);
+                        true
+                    }
+                    _ => false,
+                }
+            };
+            if !reused {
+                laid_out += 1;
+                let format = text_format(&b.kind, tokens);
+                let line_h = format.line_height.unwrap_or(tokens.body_size);
+                let galley = match pre {
+                    Some((p, s)) => {
+                        layout_with_preedit(ctx, &b.text, p.offset, s, format, text_w, tokens)
+                    }
+                    None => {
+                        let mut job = LayoutJob::single_section(b.text.clone(), format);
+                        job.wrap.max_width = text_w;
+                        ctx.fonts_mut(|f| f.layout_job(job))
+                    }
+                };
+                let placed = Placed {
+                    id: b.id,
+                    top: 0.0,
+                    height: galley.size().y.max(line_h),
+                    x: indent,
+                    indent,
+                    galley,
+                    marker: Marker::None,
+                    has_preedit: pre.is_some(),
+                    rev: b.rev,
+                    width_bits: text_w.to_bits(),
+                    words: b.text.split_whitespace().count(),
+                };
+                if same_shape {
+                    self.blocks[i] = placed;
+                } else {
+                    self.blocks.push(placed);
+                }
+            }
+
             let marker = match &b.kind {
                 BlockKind::ListItem {
                     checked: Some(c), ..
@@ -107,35 +183,6 @@ impl Layout {
                 BlockKind::Quote => Marker::QuoteBar,
                 _ => Marker::None,
             };
-            let format = text_format(&b.kind, tokens);
-            let line_h = format.line_height.unwrap_or(tokens.body_size);
-            let pre = preedit.filter(|(p, _)| p.block == b.id);
-            let galley = match pre {
-                Some((p, s)) => {
-                    laid_out += 1;
-                    layout_with_preedit(ctx, &b.text, p.offset, s, format, text_w, tokens)
-                }
-                None => {
-                    let key = (b.rev, text_w.to_bits(), tokens.text);
-                    match self.cache.get(&b.id) {
-                        Some(c) if c.key == key => Arc::clone(&c.galley),
-                        _ => {
-                            laid_out += 1;
-                            let mut job = LayoutJob::single_section(b.text.clone(), format);
-                            job.wrap.max_width = text_w;
-                            let galley = ctx.fonts_mut(|f| f.layout_job(job));
-                            self.cache.insert(
-                                b.id,
-                                Cached {
-                                    key,
-                                    galley: Arc::clone(&galley),
-                                },
-                            );
-                            galley
-                        }
-                    }
-                }
-            };
             let gap = match (prev_kind, &b.kind) {
                 (None, _) => 0.0,
                 (Some(_), BlockKind::Heading(_)) => tokens.heading_gap,
@@ -145,27 +192,15 @@ impl Layout {
                 _ => tokens.block_gap,
             };
             y += gap;
-            let height = galley.size().y.max(line_h);
-            blocks.push(Placed {
-                id: b.id,
-                top: y,
-                height,
-                x: indent,
-                indent,
-                galley,
-                marker,
-                has_preedit: pre.is_some(),
-            });
-            y += height;
+            let p = &mut self.blocks[i];
+            p.top = y;
+            p.marker = marker;
+            y += p.height;
+            words += p.words;
             prev_kind = Some(&b.kind);
         }
-        self.blocks = blocks;
         self.height = y;
-        if self.cache.len() > doc.len() * 2 + 64 {
-            let live: std::collections::HashSet<BlockId> =
-                doc.blocks().iter().map(|b| b.id).collect();
-            self.cache.retain(|id, _| live.contains(id));
-        }
+        self.words = words;
         laid_out
     }
 }

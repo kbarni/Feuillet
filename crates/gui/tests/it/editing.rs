@@ -143,3 +143,79 @@ fn screenshot_of_the_sample() {
         Err(e) => eprintln!("cannot render: {e}"),
     }
 }
+
+#[test]
+fn end_on_a_wrapped_line_keeps_the_caret_on_that_line() {
+    let long = "Une phrase assez longue pour être coupée en plusieurs lignes à cette largeur de fenêtre, \
+                et encore un peu plus pour être sûr qu'elle passe à la ligne.";
+    let mut h = Harness::builder().with_size([420.0, 400.0]).build_ui_state(
+        |ui, app: &mut App| app.ui(ui),
+        App::new(Document::from_blocks([(
+            BlockKind::Paragraph,
+            long.to_owned(),
+        )])),
+    );
+    h.run();
+    let start = screen(&h, 0, 0);
+    h.key_press(Key::End);
+    h.run();
+    let head = h.state().view.editor.selection().head;
+    let end = h.state().view.screen_pos(head).unwrap_or_default();
+    assert!(
+        head.offset > 0 && head.offset < long.chars().count(),
+        "End should stop at the wrap"
+    );
+    assert!(
+        (end.y - start.y).abs() < 1.0,
+        "caret should stay on the first line"
+    );
+    assert!(end.x > start.x);
+}
+
+#[test]
+fn blocks_text_and_selection_are_exposed_to_screen_readers() {
+    use egui::Role;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+    let doc = Document::from_blocks([
+        (BlockKind::Heading(2), "Résultats".to_owned()),
+        (BlockKind::Paragraph, "La vigne a souffert.".to_owned()),
+        (
+            BlockKind::ListItem {
+                ordered: false,
+                checked: Some(true),
+            },
+            "Relever les sondes".to_owned(),
+        ),
+    ]);
+    let mut h = Harness::builder()
+        .with_size([800.0, 600.0])
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), App::new(doc));
+    h.run();
+
+    let heading = h.get_by_role(Role::Heading);
+    assert_eq!(
+        heading.accesskit_node().level(),
+        Some(1),
+        "H2 is level 1 (zero-based)"
+    );
+    let item = h.get_by_role(Role::ListItem);
+    assert_eq!(
+        item.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    h.get_by_value("La vigne a souffert.");
+
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run();
+    let editor = h.get_by_label("Document");
+    let selected = editor
+        .accesskit_node()
+        .text_selection()
+        .map(|r| r.text())
+        .unwrap_or_default();
+    assert!(
+        selected.contains("Résultats") && selected.contains("sondes"),
+        "got {selected:?}"
+    );
+}

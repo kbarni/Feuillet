@@ -15,7 +15,8 @@ figures, citations) and light productivity (checklists, links between notes). Si
    select text, `Ctrl+K`) and invisible until you ask for it.
 2. **Your files are plain Markdown.** One document = one `.md` file in an ordinary folder. They open in
    Obsidian, Opensidian, any text editor, Pandoc and Git, and sync through Nextcloud. No database, no account.
-3. **Desktop-first, native, fast.** egui, a single binary of a few MB that starts in well under a second and
+3. **Desktop-first, native, fast.** egui, a single binary (about 13 MB with the OpenGL renderer and screen
+   reader support, measured in M0) that starts in well under a second and
    keeps up when typing in a 100-page document. A terminal mode (ratatui) comes later, sharing the same core.
 4. **Offline and private.** No telemetry and no network, except optional update checks.
 5. **No collaboration engine.** No CRDT, no server. This is the biggest simplification compared with Docs.
@@ -291,6 +292,10 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
   `TextEdit` with a layouter is the fallback for the first spike.
 - **Long documents:** a virtualised block list (only visible blocks are laid out); galleys cached per block,
   invalidated by an edit revision number.
+- **Accessibility:** the editor node is a multiline text input. The visible blocks, and the blocks holding
+  the selection's ends, are child nodes with their role (paragraph, heading with level, list item with
+  checked state, quote) and egui's text runs; the selection spanning blocks is set on the editor node.
+  Blocks far off screen are not in the tree, like a virtualised list.
 - Lesson from Opensidian: they dropped their own contenteditable engine for CodeMirror. We have no
   CodeMirror, so **M0 tests this layer first**, before anything else gets built on it.
 
@@ -298,7 +303,7 @@ Each block is drawn by a rich-text field. A document-level layer owns the caret 
 
 | Need | Crate | Remark |
 |---|---|---|
-| GUI | `eframe`/`egui` (stock, not the storytold fork) | Pin a version; `egui_extras` for images |
+| GUI | `eframe`/`egui` 0.38 (stock, not the storytold fork) | glow (OpenGL) renderer, not wgpu: 13 MB instead of 29 MB; `egui_extras` for images |
 | Text shaping (if egui's falls short) | `cosmic-text` or `parley` | Only if needed for complex scripts or ligatures |
 | Markdown | `comrak` | GFM, math, footnotes, wiki links, alerts; own passes for the rest |
 | Fuzzy matching | `nucleo-matcher` | Palette, `/` menu, link autocomplete |

@@ -10,7 +10,8 @@ use crate::theme::Tokens;
 #[derive(Debug)]
 pub struct App {
     pub view: EditorView,
-    words: (u64, usize),
+    /// Word count shown in the status bar.
+    words: usize,
     frame_ms: f32,
 }
 
@@ -18,29 +19,20 @@ impl App {
     pub fn new(doc: Document) -> Self {
         Self {
             view: EditorView::new(Editor::new(doc)),
-            words: (u64::MAX, 0),
+            words: 0,
             frame_ms: 0.0,
         }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
         let tokens = Tokens::from_visuals(ui.visuals());
-        let doc = self.view.editor.doc();
-        if self.words.0 != doc.revision() {
-            let n = doc
-                .blocks()
-                .iter()
-                .map(|b| b.text.split_whitespace().count())
-                .sum();
-            self.words = (doc.revision(), n);
-        }
         let dt = ui.input(|i| i.unstable_dt) * 1000.0;
         self.frame_ms = self.frame_ms * 0.9 + dt * 0.1;
 
         Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let s = self.view.stats;
-                ui.label(format!("{} {}", self.words.1, tr("words")));
+                ui.label(format!("{} {}", self.words, tr("words")));
                 ui.separator();
                 ui.label(format!("{} {}", self.view.editor.doc().len(), tr("blocks")));
                 ui.separator();
@@ -60,6 +52,12 @@ impl App {
             .show(ui, |ui| {
                 self.view.show(ui, &tokens);
             });
+        // The status bar is drawn before the editor, so show a changed count on the next frame.
+        let words = self.view.word_count();
+        if words != self.words {
+            self.words = words;
+            ui.ctx().request_repaint();
+        }
     }
 }
 

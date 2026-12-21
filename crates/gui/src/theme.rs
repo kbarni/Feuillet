@@ -21,6 +21,10 @@ pub struct Tokens {
     pub list_indent: f32,
     pub quote_indent: f32,
     pub caret_width: f32,
+    /// Caret blinking, from the system/egui text cursor settings; durations in seconds.
+    pub caret_blink: bool,
+    pub caret_on: f32,
+    pub caret_off: f32,
     /// Line height as a multiple of the font size.
     pub line_height: f32,
     pub body_size: f32,
@@ -58,6 +62,9 @@ impl Tokens {
             list_indent: 26.0,
             quote_indent: 18.0,
             caret_width: 2.0,
+            caret_blink: v.text_cursor.blink,
+            caret_on: v.text_cursor.on_duration,
+            caret_off: v.text_cursor.off_duration,
             line_height: 1.45,
             body_size: 16.0,
             heading_sizes: [28.0, 22.0, 18.0],

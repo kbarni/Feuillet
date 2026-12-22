@@ -13,6 +13,8 @@ fn open(lib: &Path, file: Option<&str>) -> Harness<'static, App> {
     let app = App::with_library(Some(lib.to_path_buf()), file.map(|f| lib.join(f)), None);
     let mut h = Harness::builder()
         .with_size([1000.0, 600.0])
+        // The library is read in the background, which may ask for more frames.
+        .with_max_steps(40)
         .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
     h.run();
     h

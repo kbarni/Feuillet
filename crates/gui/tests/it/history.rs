@@ -48,6 +48,8 @@ impl Folder {
         app.set_history(self.dir.path().join("history"));
         let mut h = Harness::builder()
             .with_size([1100.0, 700.0])
+            // The library is read in the background, which may ask for more frames.
+            .with_max_steps(40)
             .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
         h.run();
         h
@@ -111,7 +113,8 @@ fn type_str(h: &mut Harness<'_, App>, s: &str) {
     for c in s.chars() {
         h.event(Event::Text(c.to_string()));
     }
-    h.run();
+    // One frame: more would move the clock past the pause before a save.
+    h.step();
 }
 
 /// Writes `text` as another program would, with a different modification time.

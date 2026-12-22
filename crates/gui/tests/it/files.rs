@@ -16,6 +16,8 @@ fn open(lib: &Path, file: Option<&str>) -> Harness<'static, App> {
     let app = App::with_library(Some(lib.to_path_buf()), file.map(|f| lib.join(f)), None);
     let mut h = Harness::builder()
         .with_size([1000.0, 600.0])
+        // The library is read in the background, which may ask for more frames.
+        .with_max_steps(40)
         .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
     h.run();
     h
@@ -25,7 +27,9 @@ fn type_str(h: &mut Harness<'_, App>, s: &str) {
     for c in s.chars() {
         h.event(Event::Text(c.to_string()));
     }
-    h.run();
+    // One frame: the library is read in the background and may ask for more, which would move the clock
+    // past the pause before a save.
+    h.step();
 }
 
 /// Writes `text` as another program would, with a different modification time.

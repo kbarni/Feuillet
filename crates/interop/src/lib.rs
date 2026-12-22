@@ -11,6 +11,7 @@ mod epub;
 mod flow;
 mod images;
 mod latex;
+mod math;
 mod pdf;
 
 use feuillet_core::Document;
@@ -136,6 +137,10 @@ pub enum Problem {
     UnknownStyle(String),
     /// Cited keys the bibliography doesn't have; their citations are left as written.
     UnknownCitations(Vec<String>),
+    /// Formulas that use something Feuillet can't read, left as their source.
+    Formulas(usize),
+    /// No OpenType math font is installed, so the formulas are left as their source.
+    NoMathFont,
 }
 
 /// Writes the document in `format`. `load` gives the bytes of a file the document refers to (an image,
@@ -145,7 +150,18 @@ pub fn export(
     format: Format,
     load: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Exported, Error> {
-    let built = flow::build(doc, load);
+    let mut built = flow::build(doc, load);
+    // LaTeX gets every formula as written.
+    if format != Format::Latex {
+        built.problems.extend(math::refused(&built.formulas));
+    }
+    if format == Format::Pdf
+        && !built.formulas.is_empty()
+        && feuillet_math::math_families().is_empty()
+    {
+        built.formulas = math::as_source(built.formulas);
+        built.problems.push(Problem::NoMathFont);
+    }
     let bytes = write(doc, &built, format)?;
     Ok(Exported {
         bytes,
@@ -154,14 +170,20 @@ pub fn export(
 }
 
 fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>, Error> {
-    let flow = &built.flow;
+    let office;
+    let flow = if matches!(format, Format::Pdf | Format::Latex) {
+        &built.flow
+    } else {
+        office = math::office(&built.flow, &built.formulas);
+        &office
+    };
     match format {
         Format::Docx => {
             brand::docx();
             let word = craft_flow::to_doc(flow);
             craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => pdf::pdf(flow, lang(doc).as_deref()),
+        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref()),
         Format::Odt => {
             let bytes = craft_odf::text::export(&craft_flow::to_doc(flow)).map_err(Error::Write)?;
             brand::odt(bytes)
@@ -177,9 +199,12 @@ fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>,
             epub::epub(flow, lang(doc).as_deref(), &now)
         }
         Format::Latex => {
-            let (flow, marks) = latex::mark(&flow::endnotes(flow), &built.sources);
+            let mut flow = flow::endnotes(flow);
+            math::mark(&mut flow);
+            let (flow, marks) = latex::mark(&flow, &built.sources);
             let tex = brand::latex(craft_latex::export(&craft_flow::to_doc(&flow)));
-            Ok(latex::finish(tex, &marks, lang(doc).as_deref()).into_bytes())
+            let tex = latex::finish(tex, &marks, lang(doc).as_deref());
+            Ok(math::finish(tex, &built.formulas).into_bytes())
         }
     }
 }

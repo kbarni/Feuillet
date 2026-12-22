@@ -19,6 +19,7 @@ use feuillet_core::props::{self, Value};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 
 use crate::cite::{self, Runs};
+use crate::math::{self, Formula};
 use crate::{Losses, Problem, images};
 
 /// The background a highlight is written with (and any background read back as a highlight).
@@ -34,7 +35,7 @@ const CHECKED: char = '☒';
 /// style, and what couldn't be done as the document asks.
 pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow, Vec<Problem>) {
     let built = build(doc, load);
-    (built.flow, built.problems)
+    (math::office(&built.flow, &built.formulas), built.problems)
 }
 
 /// A document's flow, what couldn't be done, and where each picture in it came from.
@@ -43,11 +44,14 @@ pub(crate) struct Built {
     pub problems: Vec<Problem>,
     /// Each embedded picture's bytes (shared with its `Img`) and the path the document gives it.
     pub sources: Vec<(Arc<Vec<u8>>, String)>,
+    /// The formulas: an equation in the flow holds the index of its own (see [`crate::math`]).
+    pub formulas: Vec<Formula>,
 }
 
 pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
     // Tables, code, math, callouts, pictures and footnotes are read from their Markdown.
-    let doc = &feuillet_md::lower(doc);
+    let (doc, formulas) = math::extract(doc);
+    let doc = &feuillet_md::lower(&doc);
     let mut sources = Vec::new();
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
@@ -164,14 +168,16 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
     if missing > 0 {
         problems.insert(0, Problem::MissingImages(missing));
     }
-    let flow = Flow {
+    let mut flow = Flow {
         blocks,
         meta: meta_of(doc.front_matter.as_deref()),
     };
+    math::place(&mut flow, &formulas);
     Built {
         flow,
         problems,
         sources,
+        formulas,
     }
 }
 

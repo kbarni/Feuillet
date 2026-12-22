@@ -49,12 +49,21 @@ pub fn epub(flow: &Flow, lang: Option<&str>, modified: &str) -> Result<Vec<u8>, 
             "",
             body,
         );
-        resources.push(Resource::new(
-            id.clone(),
-            format!("{id}.xhtml"),
-            "application/xhtml+xml",
-            page.into_bytes(),
-        ));
+        // The package must say which pages hold MathML.
+        let properties = if body.contains("<math ") {
+            "mathml"
+        } else {
+            ""
+        };
+        resources.push(
+            Resource::new(
+                id.clone(),
+                format!("{id}.xhtml"),
+                "application/xhtml+xml",
+                page.into_bytes(),
+            )
+            .with_properties(properties),
+        );
         spine.push(id);
     }
     for (i, (path, ext, data)) in w.images.iter().enumerate() {
@@ -332,8 +341,9 @@ impl Writer {
                 Inline::Ruby { base, fmt, .. } => out.push_str(&styled(base, fmt)),
                 Inline::Control { text, fmt, .. } => out.push_str(&styled(text, fmt)),
                 Inline::Field { result, .. } => out.push_str(&styled(result, &Fmt::default())),
-                Inline::Equation { linear, .. } => {
-                    out.push_str(&styled(linear, &Fmt::default()));
+                Inline::Equation { linear, display } => {
+                    let mathml = craft_math::mathml::linear_to_mathml(linear, *display);
+                    out.push_str(&mathml);
                 }
                 Inline::Image(img) => {
                     let path = format!("images/img{}.{}", self.images.len() + 1, img.ext);

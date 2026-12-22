@@ -105,3 +105,24 @@ fn a_web_page_has_feuillets_style_sheet_not_crafts() -> Result<(), Box<dyn std::
     assert!(page.contains("max-width:42em"));
     Ok(())
 }
+
+#[test]
+fn table_columns_keep_their_alignment() -> Result<(), Box<dyn std::error::Error>> {
+    let md = "| a | b | c |\n|---|:-:|--:|\n| 1 | 2 | 3 |\n";
+    let doc = feuillet_md::read(md);
+    let none = |_: &str| None;
+    for format in [Format::Docx, Format::Odt] {
+        let back = import(&export(&doc, format, &none)?.bytes, format)?.doc;
+        assert_eq!(back.first().kind, doc.first().kind, "{format:?}");
+    }
+    // On a PDF page, a short text moves right when its wide column is centred or on the right.
+    let pdf = |align: &str| {
+        let wide = "une colonne assez large";
+        let md = format!("| {wide} |\n|{align}|\n| x |\n");
+        export(&feuillet_md::read(&md), Format::Pdf, &none).map(|e| e.bytes)
+    };
+    let (left, center, right) = (pdf("---")?, pdf(":-:")?, pdf("--:")?);
+    assert!(left != center && center != right && left != right);
+    assert_eq!(left, pdf("---")?, "the same document gives the same file");
+    Ok(())
+}

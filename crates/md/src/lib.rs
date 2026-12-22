@@ -4,7 +4,6 @@
 //! never loses content.
 
 mod containers;
-mod lower;
 mod parse;
 mod tables;
 mod write;
@@ -12,7 +11,6 @@ mod write;
 use comrak::Options;
 use feuillet_core::{Document, Span, spans};
 
-pub use lower::lower;
 pub use parse::{Parsed, parse};
 pub use write::{collapse_breaks, write, write_blocks};
 

@@ -327,6 +327,11 @@ impl Writer {
                 if cell.rowspan > 1 {
                     let _ = write!(attrs, " rowspan=\"{}\"", cell.rowspan);
                 }
+                match crate::flow::alignment(cell) {
+                    Some(Align::Center) => attrs.push_str(" style=\"text-align: center\""),
+                    Some(Align::Right) => attrs.push_str(" style=\"text-align: right\""),
+                    _ => {}
+                }
                 let parts: Vec<String> = cell
                     .blocks
                     .iter()

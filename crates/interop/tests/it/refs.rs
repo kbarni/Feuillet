@@ -135,12 +135,12 @@ fn a_note_in_a_list_does_not_restart_its_numbers() -> Res {
 }
 
 #[test]
-fn notes_that_lead_nowhere_or_to_each_other_lose_no_text() -> Res {
+fn notes_that_refer_to_each_other_lose_no_text_and_unused_ones_are_left_out() -> Res {
     let md =
         "Un[^a].\n\n[^a]: Avec une autre[^b].\n\n[^b]: Et retour[^a].\n\n[^seule]: Orpheline.\n";
     let (seen, _) = text(md, Format::Html)?;
     assert!(seen.contains("Avec une autre (Et retour.)"), "{seen}");
-    assert!(seen.contains("Orpheline."), "{seen}");
+    assert!(!seen.contains("Orpheline."), "{seen}");
     Ok(())
 }
 

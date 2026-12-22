@@ -3,7 +3,7 @@
 //! footnotes as notes at their reference, callouts as quotes, and no attributes left in the text.
 //!
 //! [`prepare`] turns the document into the simpler blocks [`crate::flow`] reads (tables, code and formulas
-//! as Markdown source, as `feuillet_md::lower` does) and remembers what each one is for; [`Prepared::place`]
+//! as Markdown source) and remembers what each one is for; [`Prepared::place`]
 //! then finishes the paragraphs made from a block, and [`Prepared::finish`] puts the notes in the text.
 
 use std::collections::HashMap;
@@ -256,19 +256,18 @@ impl Writer<'_> {
             };
             self.written += 1;
             if let Some(range) = self.defs.get(label).cloned() {
-                self.note(range, "", &ctx);
+                self.note(range, &ctx);
             }
         }
     }
 
-    /// The content of a footnote definition: its own text after `prefix`, then the blocks in it.
-    fn note(&mut self, range: Range<usize>, prefix: &str, ctx: &Ctx) {
+    /// The content of a footnote definition: its own text, then the blocks in it.
+    fn note(&mut self, range: Range<usize>, ctx: &Ctx) {
         let def = &self.blocks[range.start];
-        if !def.text.is_empty() || !prefix.is_empty() {
+        if !def.text.is_empty() {
             let mut first = def.clone();
             first.kind = BlockKind::Paragraph;
             self.resolve(&mut first, ctx);
-            replace(&mut first, 0, 0, prefix);
             self.push(first, Role::Text, ctx);
         }
         self.run(range.start + 1..range.end, ctx);
@@ -277,13 +276,8 @@ impl Writer<'_> {
     fn block(&mut self, range: Range<usize>, ctx: &Ctx) {
         let b = &self.blocks[range.start];
         match &b.kind {
-            BlockKind::FootnoteDef { label } => {
-                // Written at its reference; a note nothing refers to stays where it is, as written.
-                let used = self.numbers.footnote(label).is_some() || self.used.contains(label);
-                if !used {
-                    self.note(range, &format!("[^{label}]: "), ctx);
-                }
-            }
+            // Written at its reference; a note nothing refers to is left out, as Pandoc does.
+            BlockKind::FootnoteDef { .. } => {}
             BlockKind::Callout { kind, .. } => {
                 let mut title = b.clone();
                 title.kind = BlockKind::Quote;

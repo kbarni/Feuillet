@@ -708,6 +708,19 @@ impl Reader {
         if cols == 0 {
             return;
         }
+        // A column is centred or on the right when all its cells are.
+        let aligns = (0..cols)
+            .map(|i| {
+                let mut column = t.rows.iter().filter_map(|r| r.get(i)).map(alignment);
+                let first = column.next().flatten();
+                match first {
+                    _ if !column.all(|a| a == first) => table::Align::None,
+                    Some(Align::Center) => table::Align::Center,
+                    Some(Align::Right) => table::Align::Right,
+                    _ => table::Align::None,
+                }
+            })
+            .collect();
         let (mut text, mut marks) = (String::new(), Vec::new());
         for (r, mut row) in rows.into_iter().enumerate() {
             row.resize(cols, Default::default());
@@ -728,7 +741,7 @@ impl Reader {
         }
         spans::normalize(&mut marks);
         let kind = BlockKind::Table(table::Table {
-            aligns: vec![table::Align::None; cols],
+            aligns,
             ..table::Table::default()
         });
         self.blocks.push(NewBlock::new(kind, text).spans(marks));
@@ -766,6 +779,14 @@ impl Reader {
         }
         (text, marks)
     }
+}
+
+/// How the text of a table cell is aligned.
+pub fn alignment(c: &craft_flow::Cell) -> Option<Align> {
+    c.blocks.iter().find_map(|b| match b {
+        FBlock::Para(p) => p.align,
+        FBlock::Table(_) => None,
+    })
 }
 
 /// Whether a font is a monospace one, by its name.

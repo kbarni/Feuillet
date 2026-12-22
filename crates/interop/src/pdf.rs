@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use craft_flow::{Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, Para};
+use craft_wordmodel::Align;
 use feuillet_math::fonts;
 use typst::diag::{FileError, FileResult, Severity};
 use typst::foundations::{Bytes, Datetime, Duration};
@@ -271,8 +272,8 @@ impl Writer<'_> {
             }
             Kind::Normal | Kind::Code => {
                 let align = match p.align {
-                    Some(craft_wordmodel::Align::Center) => Some("center"),
-                    Some(craft_wordmodel::Align::Right) => Some("right"),
+                    Some(Align::Center) => Some("center"),
+                    Some(Align::Right) => Some("right"),
                     _ => None,
                 };
                 if let Some(align) = align {
@@ -385,6 +386,11 @@ impl Writer<'_> {
         }
         if c.rowspan > 1 {
             args.push(format!("rowspan: {}", c.rowspan));
+        }
+        match crate::flow::alignment(c) {
+            Some(Align::Center) => args.push("align: center".to_owned()),
+            Some(Align::Right) => args.push("align: right".to_owned()),
+            _ => {}
         }
         let body = if c.header {
             format!("#strong[{body}]")

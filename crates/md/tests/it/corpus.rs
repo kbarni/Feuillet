@@ -271,14 +271,6 @@ fn a_table_row_with_too_many_cells_stays_raw() {
     assert_eq!(write(&read(src)), src);
 }
 
-#[test]
-fn lowering_gives_the_same_file() {
-    for src in BLOCKS.iter().chain([&CANONICAL]) {
-        let doc = read(src);
-        assert_eq!(write(&feuillet_md::lower(&doc)), write(&doc));
-    }
-}
-
 /// Lines that open, close and interrupt blocks, to put together at random.
 const LINES: &[&str] = &[
     "",

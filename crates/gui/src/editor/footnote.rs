@@ -20,6 +20,8 @@ pub(super) struct NoteEdit {
     label: String,
     at: Pos,
     focus_pending: bool,
+    /// The pass it is first shown in: the click or key that opened it isn't for it.
+    opened: Option<u64>,
 }
 
 /// The gap before block `i` when it starts the notes at the end of the document: room for a line.
@@ -64,8 +66,11 @@ impl EditorView {
                 label,
                 at: Pos::new(at.block, start),
                 focus_pending: true,
+                opened: None,
             });
             self.slash = None;
+            // The popover takes the focus, not the editor.
+            self.refocus = false;
         }
     }
 
@@ -276,7 +281,8 @@ impl EditorView {
             job.wrap.max_width = width;
             ui.fonts_mut(|f| f.layout_job(job))
         };
-        let opened = edit.focus_pending;
+        let pass = ui.ctx().cumulative_pass_nr();
+        let opened = pass <= *edit.opened.get_or_insert(pass) + 1;
         let area = Area::new(id.with("footnote"))
             .order(Order::Foreground)
             .fixed_pos(anchor.left_bottom() + self.origin.to_vec2() + vec2(0.0, 6.0))
@@ -301,7 +307,7 @@ impl EditorView {
                         field.request_focus();
                     }
                     let enter = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none());
-                    close |= enter && (field.has_focus() || field.lost_focus());
+                    close |= enter && !opened && (field.has_focus() || field.lost_focus());
                     ui.horizontal(|ui| {
                         if more {
                             ui.label(egui::RichText::new(tr("The note goes on.")).weak());
@@ -313,8 +319,8 @@ impl EditorView {
                     });
                 });
             });
-        close |= ui.input(|i| i.key_pressed(Key::Escape))
-            || (area.response.clicked_elsewhere() && !opened);
+        let escape = ui.input(|i| i.key_pressed(Key::Escape));
+        close |= !opened && (escape || area.response.clicked_elsewhere());
         if text != old {
             let now = ui.input(|i| i.time);
             self.editor.set_footnote_text(&edit.label, &text, now);

@@ -5,12 +5,14 @@ use std::path::{Path, PathBuf};
 
 use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::{Document, Editor};
-use feuillet_store::Prefs;
+use feuillet_store::{History, Prefs};
 
 use crate::commands::{self, Command};
-use crate::editor::{EditorView, HtmlClipboard};
+use crate::editor::{Desk, EditorView, HtmlClipboard};
 use crate::fonts::Faces;
+use crate::history::{self, HistoryView};
 use crate::i18n::tr;
+use crate::links::Links;
 use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
 use crate::properties::{Change, Properties};
@@ -34,6 +36,12 @@ pub struct App {
     outline_open: bool,
     properties: Properties,
     properties_open: bool,
+    /// Where the documents' earlier versions are kept; `None` keeps none (tests, the sample).
+    history: Option<History>,
+    /// The version history, shown in place of the page.
+    history_view: Option<HistoryView>,
+    /// The library's index, and what uses it (links, backlinks, search).
+    pub(crate) links: Links,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     title: String,
@@ -44,6 +52,8 @@ pub struct App {
     faces: Option<Faces>,
     /// Where pastes look for HTML (handed to each document's editor).
     pub html_clipboard: HtmlClipboard,
+    /// Where pictures come from: the file dialog and the clipboard's files (handed over the same way).
+    pub desk: Desk,
 }
 
 impl App {
@@ -60,12 +70,16 @@ impl App {
             outline_open: false,
             properties: Properties::default(),
             properties_open: false,
+            history: None,
+            history_view: None,
+            links: Links::default(),
             notice: None,
             title: String::new(),
             words: 0,
             frame_ms: 0.0,
             faces: None,
             html_clipboard: HtmlClipboard::None,
+            desk: Desk::None,
         }
     }
 
@@ -96,6 +110,20 @@ impl App {
         self.faces = Some(faces);
     }
 
+    /// Keeps earlier versions of the documents in `dir`, from now on.
+    pub fn set_history(&mut self, dir: PathBuf) {
+        self.history = Some(History::new(dir));
+        self.start_history();
+    }
+
+    /// Starts the history of the document just opened.
+    fn start_history(&mut self) {
+        self.history_view = None;
+        if let (Some(h), Some(s)) = (&self.history, &mut self.session) {
+            s.set_history(h.clone(), &self.view);
+        }
+    }
+
     /// The open document's file.
     pub fn path(&self) -> Option<&Path> {
         self.session.as_ref().map(Session::path)
@@ -115,12 +143,30 @@ impl App {
         ui.input(|i| i.time)
     }
 
-    /// Opens a document, after saving the current one.
-    pub fn open(&mut self, path: &Path) {
-        self.flush(0.0);
+    /// Opens a document, after saving the current one; "Go back" returns to it. False when it can't be
+    /// opened: the current document stays.
+    pub fn open(&mut self, path: &Path) -> bool {
+        let here = self.visit();
+        let opened = self.load(path);
+        if opened {
+            self.links.left(here);
+        }
+        opened
+    }
+
+    /// The saved revision of the open document's file, to notice saves.
+    pub(crate) fn saved_state(&self) -> Option<(PathBuf, u64)> {
+        let s = self.session.as_ref()?;
+        Some((s.path().to_path_buf(), s.saved_rev()))
+    }
+
+    /// Opens a document in place of the current one, which is saved.
+    pub(crate) fn load(&mut self, path: &Path) -> bool {
+        self.close_document(0.0);
         match Session::open(path) {
             Ok((session, view)) => {
                 self.view = view;
+                self.view.scroll_to(0.0);
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;
@@ -128,9 +174,12 @@ impl App {
                     p.opened(path);
                     let _ = p.save(prefs_path);
                 }
+                self.start_history();
+                true
             }
             Err(e) => {
                 self.notice = Some(format!("{} {}: {e}", tr("Can't open"), path.display()));
+                false
             }
         }
     }
@@ -142,7 +191,8 @@ impl App {
         };
         let path = feuillet_store::free_name(&lib.root, tr("Untitled"));
         lib.refresh();
-        self.flush(0.0);
+        self.leave_place();
+        self.close_document(0.0);
         match Session::create(&path) {
             Ok((session, view)) => {
                 self.view = view;
@@ -153,6 +203,7 @@ impl App {
                     p.opened(&path);
                     let _ = p.save(prefs_path);
                 }
+                self.start_history();
             }
             Err(e) => self.notice = Some(format!("{} {}: {e}", tr("Can't create"), path.display())),
         }
@@ -192,6 +243,13 @@ impl App {
         }
     }
 
+    /// Saves the open document and keeps its version, before leaving it.
+    fn close_document(&mut self, now: f64) {
+        if let Some(s) = &mut self.session {
+            s.close(&mut self.view, now);
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         let tokens = Tokens::new(ui.visuals(), self.faces);
         let now = Self::now(ui);
@@ -200,9 +258,7 @@ impl App {
 
         // App-wide shortcuts, before the editor sees the keys.
         for cmd in commands::ALL.into_iter().filter(|c| c.is_app()) {
-            if let Some(sc) = cmd.shortcut()
-                && ui.input_mut(|i| i.consume_shortcut(&sc))
-            {
+            if cmd.shortcut().is_some_and(|sc| consume_exact(ui, &sc)) {
                 self.run_app_command(cmd);
             }
         }
@@ -221,9 +277,10 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_secs_f64(next));
         }
         if ui.input(|i| i.viewport().close_requested()) {
-            self.flush(now);
+            self.close_document(now);
         }
         self.update_title(ui);
+        self.update_links(ui, now);
 
         self.status_bar(ui);
         if let Some(lib) = &mut self.library {
@@ -244,7 +301,9 @@ impl App {
                 None => {}
             }
         }
-        if (self.outline_open || self.properties_open) && self.has_doc {
+        if self.history_view.is_some() {
+            self.show_history(ui, now);
+        } else if (self.outline_open || self.properties_open) && self.has_doc {
             let caret = self.view.editor.selection().head.block;
             let mut chosen = None;
             let mut change = None;
@@ -280,13 +339,22 @@ impl App {
                 None => {}
             }
         }
+        self.link_panel(ui, &tokens);
         self.banner(ui);
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
             .show(ui, |ui| {
-                if self.has_doc {
+                if let Some(h) = &mut self.history_view {
+                    h.show_changes(ui, &tokens, self.view.editor.doc());
+                } else if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
+                    self.view.desk.clone_from(&self.desk);
+                    self.view.pictures.set_place(
+                        self.session.as_ref().and_then(|s| s.path().parent()),
+                        self.library.as_ref().map(|l| l.root.as_path()),
+                    );
                     self.view.show(ui, &tokens);
+                    self.handle_link_request();
                     if let Some(notice) = self.view.notice.take() {
                         self.set_notice(notice);
                     }
@@ -301,6 +369,73 @@ impl App {
             self.words = words;
             ui.ctx().request_repaint();
         }
+    }
+
+    /// The version history's side panel, and what the user does there.
+    fn show_history(&mut self, ui: &mut Ui, now: f64) {
+        let Some(h) = &mut self.history_view else {
+            return;
+        };
+        let keys = !self.palette.is_open();
+        let mut action = None;
+        Panel::right("history")
+            .resizable(true)
+            .default_size(270.0)
+            .show(ui, |ui| {
+                action = h.show_list(ui, self.view.editor.doc(), keys);
+            });
+        match action {
+            Some(history::Action::Close) => {
+                self.history_view = None;
+                self.view.focus();
+            }
+            Some(history::Action::Restore(version)) => {
+                let Some(s) = &mut self.session else { return };
+                let text = match s.history().map(|h| h.read(s.path(), &version)) {
+                    Some(Ok(text)) => text,
+                    Some(Err(e)) => {
+                        h.set_error(format!("{}: {e}", tr("This version can't be read")));
+                        return;
+                    }
+                    None => return,
+                };
+                if s.restore(&mut self.view, &text, now) {
+                    self.history_view = None;
+                    self.view.focus();
+                } else {
+                    h.set_error(format!(
+                        "{}: {}",
+                        tr("Not restored, because the present text can't be kept in the history"),
+                        s.history_error().unwrap_or_default()
+                    ));
+                }
+            }
+            Some(history::Action::Delete) => {
+                let Some(s) = &self.session else { return };
+                match s.history().map(|h| h.delete(s.path())) {
+                    Some(Err(e)) => h.set_error(format!("{}: {e}", tr("Can't delete the history"))),
+                    _ => h.deleted(),
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Opens the version history of the document.
+    fn open_history(&mut self) -> Option<&mut HistoryView> {
+        if !self.has_doc {
+            return None;
+        }
+        let source = self.session.as_ref().and_then(|s| {
+            let history = s.history()?.clone();
+            Some((history, s.path().to_path_buf()))
+        });
+        let mut view = HistoryView::new(source);
+        // A version that couldn't be kept is said here, where it matters.
+        if let Some(e) = self.session.as_ref().and_then(Session::history_error) {
+            view.set_error(format!("{}: {e}", tr("The last version couldn't be kept")));
+        }
+        Some(self.history_view.insert(view))
     }
 
     fn apply_property_change(&mut self, change: Change, now: f64) {
@@ -333,12 +468,28 @@ impl App {
             Command::ExportHtml => self.export_dialog(feuillet_interop::Format::Html),
             Command::ExportLatex => self.export_dialog(feuillet_interop::Format::Latex),
             Command::Import => self.import_dialog(),
+            Command::SearchLibrary
+            | Command::ToggleBacklinks
+            | Command::GoBack
+            | Command::GoForward => self.run_link_command(cmd),
             Command::ToggleProperties => {
                 self.properties_open = !self.properties_open;
                 if self.properties_open {
                     self.properties.focus();
                 } else {
                     self.view.focus();
+                }
+            }
+            Command::History => {
+                if self.history_view.take().is_some() {
+                    self.view.focus();
+                } else {
+                    self.open_history();
+                }
+            }
+            Command::DeleteHistory => {
+                if let Some(h) = self.open_history() {
+                    h.ask_to_delete();
                 }
             }
             Command::ToggleOutline => {
@@ -389,6 +540,8 @@ impl App {
             }
             Some(Item::Command(cmd)) if cmd.is_app() => self.run_app_command(cmd),
             Some(Item::Command(cmd)) => {
+                // Editing commands act on the page, so show it.
+                self.history_view = None;
                 self.view.focus();
                 if self.has_doc {
                     self.view.run_command(ui.ctx(), cmd, now);
@@ -453,6 +606,7 @@ impl App {
     /// or an error opening a file. Its first button takes keyboard focus when it appears.
     fn banner(&mut self, ui: &mut Ui) {
         let status = self.session.as_ref().map(|s| s.status(&self.view));
+        let offer = self.links.offer();
         let (text, buttons): (String, &[&str]) = match (&status, &self.notice) {
             (Some(Status::Conflict), _) => (
                 tr("This document was changed by another program while you were editing it.")
@@ -464,6 +618,7 @@ impl App {
                 &["Save it again here"],
             ),
             (_, Some(n)) => (n.clone(), &["OK"]),
+            (_, None) if let Some(text) = offer => (text, &["Create it", "Cancel"]),
             _ => return,
         };
         let id = ui.make_persistent_id("feuillet-banner");
@@ -484,10 +639,13 @@ impl App {
             });
         });
         let Some(b) = clicked else { return };
+        let now = Self::now(ui);
         ui.data_mut(|d| d.remove::<bool>(id));
         match (b, &mut self.session) {
             ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
-            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view),
+            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view, now),
+            ("Create it", _) => self.answer_offer(true),
+            ("Cancel", _) => self.answer_offer(false),
             _ => self.notice = None,
         }
         self.view.focus();
@@ -558,4 +716,17 @@ fn prop_error(e: &feuillet_core::props::PropError) -> &'static str {
             tr("A line of three dashes or dots would end the properties early.")
         }
     }
+}
+
+/// Takes a shortcut out of the input if it was pressed with exactly its modifiers: egui's own test lets
+/// more of them through, and `Alt+Shift+←` (a column, a word) is not `Alt+←` (go back).
+fn consume_exact(ui: &Ui, sc: &egui::KeyboardShortcut) -> bool {
+    ui.input_mut(|i| {
+        let before = i.events.len();
+        i.events.retain(|e| {
+            !matches!(e, egui::Event::Key { key, modifiers, pressed: true, .. }
+                if *key == sc.logical_key && modifiers.matches_exact(sc.modifiers))
+        });
+        i.events.len() < before
+    })
 }

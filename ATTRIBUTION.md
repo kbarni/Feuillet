@@ -8,4 +8,4 @@ own packages.
 
 | File | What | Source | Licence |
 |---|---|---|---|
-| `crates/gui/assets/icon-*.png` | App icon (a kitten under a leaf, engraving style), resized from the 1254 px original | Generated with an AI image tool for the project owner, December 2026 | GPL-3.0-or-later, as the rest of Feuillet |
+| `crates/gui/assets/icon-*.png`, `feuillet.ico` | App icon (a kitten under a leaf, engraving style), resized from the 1254 px original | Generated with an AI image tool for the project owner, December 2026 | GPL-3.0-or-later, as the rest of Feuillet |

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use crate::attrs::Attrs;
 use crate::inline::{self, Token};
+use crate::labels::Words;
 use crate::model::{Block, BlockKind, Document};
 
 /// What a cross-reference points to.
@@ -21,11 +22,15 @@ pub enum Target {
 pub struct Numbers {
     labels: HashMap<String, Target>,
     footnotes: HashMap<String, usize>,
+    words: Words,
 }
 
 impl Numbers {
     pub fn of(doc: &Document) -> Numbers {
-        let mut n = Numbers::default();
+        let mut n = Numbers {
+            words: Words::of(doc),
+            ..Numbers::default()
+        };
         let (mut figures, mut tables, mut equations) = (0, 0, 0);
         for b in doc.blocks() {
             if let Some(label) = label_of(b) {
@@ -63,6 +68,11 @@ impl Numbers {
             }
         }
         n
+    }
+
+    /// What figures, tables and equations are called in the document's language.
+    pub fn words(&self) -> &Words {
+        &self.words
     }
 
     /// What `@label` refers to; `None` when nothing in the document has the label.

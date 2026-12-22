@@ -4,7 +4,8 @@
 use feuillet_core::containers::callout;
 use feuillet_core::table::{self, Table};
 use feuillet_core::{
-    Attrs, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection, model,
+    Align, Attrs, BlockId, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection,
+    TableAction, model,
 };
 use proptest::prelude::*;
 
@@ -39,35 +40,86 @@ enum Cmd {
     /// The commands of callouts, code blocks and footnotes.
     Block(u8),
     Drop((usize, usize, u8)),
+    ReplaceDocument(Document),
+    Image(u8),
+    Table(TableAction),
+    PasteTabs(String),
+    Caption(String, String),
+    LinkAnchor,
+    Complete((usize, usize)),
+}
+
+const TABLE_ACTIONS: [TableAction; 15] = [
+    TableAction::NextCell,
+    TableAction::PreviousCell,
+    TableAction::RowAbove,
+    TableAction::RowBelow,
+    TableAction::ColumnLeft,
+    TableAction::ColumnRight,
+    TableAction::DeleteRow,
+    TableAction::DeleteColumn,
+    TableAction::MoveRowUp,
+    TableAction::MoveRowDown,
+    TableAction::MoveColumnLeft,
+    TableAction::MoveColumnRight,
+    TableAction::SortAscending,
+    TableAction::SortDescending,
+    TableAction::Align(Align::Right),
+];
+
+/// The number of cells in each row of a table.
+fn shape(text: &str) -> Vec<usize> {
+    table::grid(text).iter().map(Vec::len).collect()
+}
+
+/// The tables of a document and their shapes.
+fn shapes(doc: &Document) -> Vec<(BlockId, Vec<usize>)> {
+    let tables = doc.blocks().iter();
+    tables
+        .filter(|b| matches!(b.kind, BlockKind::Table(_)))
+        .map(|b| (b.id, shape(&b.text)))
+        .collect()
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
     prop_oneof![
-        1 => ((0usize..8, 0usize..12), (0usize..8, 0usize..12)).prop_map(|(a, h)| Cmd::Select { a, h }),
-        1 => "[a-zé e\u{301}\n.*_#>`=~-]{1,6}".prop_map(Cmd::Type),
-        1 => Just(Cmd::Newline),
-        1 => any::<bool>().prop_map(Cmd::Back),
-        1 => any::<bool>().prop_map(Cmd::Del),
-        1 => (0u8..8, any::<bool>()).prop_map(|(m, e)| Cmd::Move(m, e)),
-        1 => (0u8..4).prop_map(Cmd::Kind),
-        1 => Just(Cmd::Undo),
-        1 => Just(Cmd::Redo),
-        1 => (0u8..6).prop_map(Cmd::Mark),
-        1 => any::<bool>().prop_map(Cmd::Link),
-        1 => any::<bool>().prop_map(Cmd::Indent),
-        1 => Just(Cmd::LineBreak),
-        1 => Just(Cmd::Divider),
-        1 => Just(Cmd::Check),
-        1 => (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
-        1 => (proptest::char::range('a', 'e'), any::<bool>()).prop_map(Cmd::Replace),
-        1 => any::<bool>().prop_map(Cmd::MoveBlocks),
-        1 => any::<bool>().prop_map(Cmd::MoveSection),
-        1 => Just(Cmd::DeleteBlocks),
-        1 => Just(Cmd::Duplicate),
-        1 => proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
-        1 => (0u8..6).prop_map(Cmd::Insert),
-        3 => (0u8..12).prop_map(Cmd::Block),
-        1 => (0usize..8, 0usize..9, 0u8..4).prop_map(Cmd::Drop),
+        ((0usize..8, 0usize..12), (0usize..8, 0usize..12)).prop_map(|(a, h)| Cmd::Select { a, h }),
+        "[a-zé e\u{301}\n.*_#>`=~-]{1,6}".prop_map(Cmd::Type),
+        Just(Cmd::Newline),
+        any::<bool>().prop_map(Cmd::Back),
+        any::<bool>().prop_map(Cmd::Del),
+        (0u8..8, any::<bool>()).prop_map(|(m, e)| Cmd::Move(m, e)),
+        (0u8..4).prop_map(Cmd::Kind),
+        Just(Cmd::Undo),
+        Just(Cmd::Redo),
+        (0u8..6).prop_map(Cmd::Mark),
+        any::<bool>().prop_map(Cmd::Link),
+        any::<bool>().prop_map(Cmd::Indent),
+        Just(Cmd::LineBreak),
+        Just(Cmd::Divider),
+        Just(Cmd::Check),
+        (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
+        (proptest::char::range('a', 'e'), any::<bool>()).prop_map(Cmd::Replace),
+        any::<bool>().prop_map(Cmd::MoveBlocks),
+        any::<bool>().prop_map(Cmd::MoveSection),
+        Just(Cmd::DeleteBlocks),
+        Just(Cmd::Duplicate),
+        proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
+        (0u8..6).prop_map(Cmd::Insert),
+        start_doc().prop_map(Cmd::ReplaceDocument),
+        (0u8..5).prop_map(Cmd::Image),
+        // Three of them, to have enough on the few tables there are.
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        "[a-c1-3\t\n]{1,8}".prop_map(Cmd::PasteTabs),
+        ("[a-c ]{0,4}", "[a-c:]{0,3}").prop_map(|(c, l)| Cmd::Caption(c, l)),
+        Just(Cmd::LinkAnchor),
+        (0usize..8, 0usize..12).prop_map(Cmd::Complete),
+        // More of these too: there are twelve of them.
+        (0u8..12).prop_map(Cmd::Block),
+        (0u8..12).prop_map(Cmd::Block),
+        (0usize..8, 0usize..9, 0u8..4).prop_map(Cmd::Drop),
     ]
 }
 
@@ -111,7 +163,7 @@ fn special(n: u8) -> NewBlock {
     }
 }
 
-fn start_doc() -> impl Strategy<Value = Document> {
+pub fn start_doc() -> impl Strategy<Value = Document> {
     let block = prop_oneof![
         3 => "[a-zé ]{0,8}".prop_map(|l| NewBlock::new(BlockKind::Paragraph, l)),
         1 => (0u8..6).prop_map(special),
@@ -122,14 +174,15 @@ fn start_doc() -> impl Strategy<Value = Document> {
 
 /// What every edit must keep: depths that follow from the blocks above, whole table grids, and no marks
 /// in source.
-fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
+pub fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
     let mut max = 0;
     for b in doc.blocks() {
         prop_assert!(b.depth <= max, "a block deeper than its place allows");
         max = model::max_depth_after(b);
-        if matches!(b.kind, BlockKind::Table(_)) {
-            let shape: Vec<usize> = table::grid(&b.text).iter().map(Vec::len).collect();
-            prop_assert_eq!(shape, vec![2, 2], "the grid changed: {:?}", &b.text);
+        if let BlockKind::Table(t) = &b.kind {
+            let cols = t.aligns.len();
+            let whole = cols > 0 && shape(&b.text).iter().all(|n| *n == cols);
+            prop_assert!(whole, "not {} columns: {:?}", cols, &b.text);
             let marked_sep = b.spans.iter().any(|s| {
                 let mut marked = b.text.chars().skip(s.start).take(s.end - s.start);
                 marked.any(table::is_sep)
@@ -242,12 +295,55 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::DeleteBlocks => ed.delete_blocks(t),
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
+        Cmd::Table(a) => {
+            ed.table_action(*a, t);
+        }
+        Cmd::PasteTabs(s) => ed.insert_text(s, t),
+        Cmd::Caption(caption, label) => {
+            let _ = ed.set_table_caption(ed.selection().head.block, caption, label, t);
+        }
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
         Cmd::Block(n) => block_command(ed, *n, t),
         Cmd::Drop((b, to, depth)) => {
             let from = pick(ed, (*b, 0)).block;
             let before = ed.doc().blocks().get(*to).map(|b| b.id);
             ed.drop_blocks(from, from, before, Some(*depth), t);
+        }
+        Cmd::ReplaceDocument(d) => {
+            let blocks = d.blocks().iter().map(NewBlock::from).collect();
+            ed.replace_document(blocks, d.front_matter.clone(), t);
+        }
+        Cmd::Image(n) => {
+            // On the caret's block, whatever it is: only a picture changes.
+            let id = ed.selection().head.block;
+            match n {
+                0 => ed.set_image_attr(id, "width", Some("50%"), t),
+                1 => ed.set_image_attr(id, "width", None, t),
+                2 => ed.set_image_caption(id, "é\nz", t),
+                3 => ed.set_image_url(id, "b.png", t),
+                _ => {
+                    let _ = ed.set_image_label(id, "x", t);
+                }
+            }
+        }
+        Cmd::LinkAnchor => {
+            ed.link_anchor(ed.selection().head.block, t);
+        }
+        Cmd::Complete(at) => {
+            let to = pick(ed, *at);
+            let from = Pos::new(to.block, to.offset.saturating_sub(3));
+            // Links are completed where text is typed, inside one cell of a table.
+            let one_text = ed.doc().get(to.block).is_some_and(|b| {
+                let typed = b
+                    .text
+                    .chars()
+                    .skip(from.offset)
+                    .take(to.offset - from.offset);
+                b.kind.is_text() && !typed.into_iter().any(table::is_sep)
+            });
+            if one_text {
+                ed.complete_typed(from, to, "[[N]]", true, t);
+            }
         }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
@@ -268,10 +364,24 @@ proptest! {
         let mut ed = Editor::new(start.clone());
         for (i, c) in cmds.iter().enumerate() {
             // Alternate short and long pauses so some steps join bursts and some don't.
+            let before = shapes(ed.doc());
             run(&mut ed, c, i as f64 * if i % 3 == 0 { 2.0 } else { 0.2 });
             prop_assert!(ed.selection().is_valid(ed.doc()), "invalid selection after {:?}", c);
             prop_assert!(!ed.doc().is_empty());
             check_structure(ed.doc())?;
+            // Only the table commands, pastes and a replaced document change a grid.
+            let may_change = matches!(
+                c,
+                Cmd::Table(_) | Cmd::PasteTabs(_) | Cmd::CopyPaste(_) | Cmd::ReplaceDocument(_) | Cmd::Undo | Cmd::Redo
+            );
+            for (id, shape) in shapes(ed.doc()) {
+                let old = before.iter().find(|(b, _)| *b == id);
+                prop_assert!(
+                    may_change || old.is_none_or(|(_, s)| *s == shape),
+                    "{:?} changed the grid",
+                    c
+                );
+            }
         }
         // Trailing undos are part of the sequence: go to the furthest state first.
         while ed.can_redo() {

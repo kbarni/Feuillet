@@ -305,6 +305,7 @@ impl EditorView {
             current.unwrap_or_default(),
         );
         self.widgets.picker = Some((Choice::CalloutKind(block), picker));
+        self.refocus = false;
     }
 
     pub(super) fn show_kind_picker(

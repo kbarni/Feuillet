@@ -117,6 +117,21 @@ pub fn notes_start(doc: &Document) -> usize {
     start
 }
 
+/// The heading whose section holds a block: the last one before it in its callout, or in the ones around it.
+/// The notes at the end of the document are in no section.
+pub fn section_of(doc: &Document, block: BlockId) -> Option<BlockId> {
+    let at = doc.index_of(block)?;
+    let blocks = &doc.blocks()[..=at];
+    let notes = notes_start(doc);
+    let mut depth = blocks[at].depth;
+    let (i, h) = blocks.iter().enumerate().rev().find(|(_, b)| {
+        let beside = b.depth <= depth;
+        depth = depth.min(b.depth);
+        beside && matches!(b.kind, BlockKind::Heading(_))
+    })?;
+    (at < notes || i >= notes).then_some(h.id)
+}
+
 fn is_note(b: &Block) -> bool {
     matches!(b.kind, BlockKind::FootnoteDef { .. })
 }
@@ -202,7 +217,7 @@ impl Editor {
             return Err(OpError::Mismatch);
         }
         let depth = self.doc().blocks()[run.start].depth;
-        let title = self.new_id();
+        let title = self.new_block_id();
         self.run(Op::InsertBlock {
             at: run.start,
             id: title,
@@ -456,17 +471,9 @@ impl Editor {
         Some(i..if i < notes { end.min(notes) } else { end })
     }
 
-    /// The heading whose section holds the caret: the last one before it in its callout, or in the ones
-    /// around it.
+    /// The heading whose section holds the caret.
     fn caret_section(&self) -> Option<BlockId> {
-        let at = self.doc().index_of(self.selection().head.block)?;
-        let blocks = &self.doc().blocks()[..=at];
-        let mut depth = blocks[at].depth;
-        blocks.iter().rev().find_map(|b| {
-            let beside = b.depth <= depth;
-            depth = depth.min(b.depth);
-            (beside && matches!(b.kind, BlockKind::Heading(_))).then_some(b.id)
-        })
+        section_of(self.doc(), self.selection().head.block)
     }
 
     /// Moves a section (a heading and its content) above the previous section of the same level, or below

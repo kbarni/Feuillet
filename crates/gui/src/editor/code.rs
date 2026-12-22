@@ -122,6 +122,7 @@ impl EditorView {
             .collect();
         let picker = Picker::new(ctx, tr("Language of the code"), entries, 0);
         self.widgets.picker = Some((Choice::Language(id), picker));
+        self.refocus = false;
     }
 
     pub(super) fn show_language_picker(

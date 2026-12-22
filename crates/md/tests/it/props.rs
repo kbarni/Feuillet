@@ -195,7 +195,7 @@ proptest! {
         ),
         cols in 1usize..4,
         br in any::<bool>(),
-        caption in "[a-zé]{0,6}",
+        caption in r"([a-zé$\\{}#]{0,5}[a-zé$])?",
         attrs in attrs(),
     ) {
         let mut text = String::new();

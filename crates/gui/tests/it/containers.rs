@@ -78,8 +78,9 @@ fn click(h: &mut Harness<'_, App>, at: Pos2, modifiers: Modifiers) {
             },
             modifiers,
         );
-        h.run();
     }
+    // Together: a button held through a `run` is held too long for a click.
+    h.run();
 }
 
 const TOGGLE: &str = "avant\n\n> [!tip]+ Titre\n> dedans\n>\n> encore\n\naprès\n";
@@ -198,13 +199,13 @@ fn down_from_the_end_of_the_last_code_block_makes_a_line() {
 fn accents_are_typed_and_composed_in_code() {
     let mut h = harness("```python\nx = 1 # fin\n```\n");
     caret(&mut h, 0, 8);
-    let x = screen(&h, 0, 11).x;
+    let x = screen(&h, 0, 8).x;
     h.event(Event::Ime(egui::ImeEvent::Preedit {
         text: "^".into(),
         active_range_chars: None,
     }));
     h.run();
-    assert!(screen(&h, 0, 11).x > x, "the composed text is shown");
+    assert!(screen(&h, 0, 8).x > x, "the composed text is shown");
     assert_eq!(texts(&h)[0], "x = 1 # fin");
     h.event(Event::Ime(egui::ImeEvent::Commit("ê".into())));
     h.run();

@@ -12,8 +12,12 @@ usage statistics or crash reports.
 
 Each document is a single `.md` file in a folder you chose. Everything that belongs to the document, including
 its properties (front matter such as title, tags, language and bibliography), is written in that file.
-Images you paste or drop into a document are copied into an `attachments/` folder next to it. Feuillet
-writes nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
+Images you insert, paste or drop into a document are copied into an `attachments/` folder next to it, under
+their own name (with a number when another file has it), and a pasted bitmap as `image.png`; an image already in
+the document's folder is used where it is. Each copy is written under a hidden temporary name first, like a
+save. Removing an image from a document, or undoing its insertion, leaves its file in `attachments/`. A link to
+a block adds a short name (` ^abc123`) at the end of that block, in the document. Feuillet writes nothing else
+into your folders. Opening a document doesn't change it: Feuillet saves a document only
 after you edit it, half a second after your last keystroke. Each save first writes a hidden temporary file
 (`.name.md.feuillet-….tmp`) in the same folder and then renames it over the document, so a crash never leaves
 half a file; the temporary file exists only for that moment. If another program changes a document while
@@ -37,6 +41,12 @@ PDF export runs entirely inside Feuillet. It reads the fonts installed on your c
 and never downloads anything (no fonts, no packages). The PDF carries the document's title, author and tags
 as its properties, and no creation date.
 
+To show a document's images, Feuillet reads image files in the document's folder and in your library folder,
+and looks at the ones on screen again every few seconds to show their changes. An image anywhere else on your
+computer (an absolute path, or one that leads out of these folders) is not looked for or read until you click
+*Show it this time*, and that lasts until you close the document. Decoded images are kept in memory only.
+*Open* and *Show in folder* in an image's properties hand its file or folder to your system's default program.
+
 Keep in mind:
 
 - Pasted images keep any metadata they contain, such as camera details or GPS location in a photo.
@@ -53,8 +63,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Preferences | Settings, library folders, recent and favourite documents (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary | config |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
-| Library index | Titles, links, backlinks, tasks and a search index of your documents' text | cache |
-| Snapshot history | Earlier versions of your documents, taken every few minutes while you edit | data |
+| Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |
 
 The folders are normally:
@@ -67,22 +76,49 @@ The folders are normally:
 
 On Linux, the `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` variables change these locations. A
 Flatpak or other sandbox keeps them inside the sandbox's own folder (for Flatpak,
-`~/.var/app/<app id>/`).
+`~/.var/app/io.github.kbarni.Feuillet/`).
 
-**Snapshots and the library index contain the text of your documents.** They are stored only on your
-computer, with permissions that only your user account can read, but anyone who can read your user folder can
-read them too.
+**The version history contains the text of your documents.** It is stored only on your computer. On Linux,
+BSD and macOS its folders and files can be read by your user account only (and the
+computer's administrators); on Windows they have the permissions of your user profile. The history is not encrypted.
+
+**Links, backlinks and search** use an index of your library: the titles, headings, links and text of its
+documents. Feuillet reads the documents when it starts, and again when they change, and keeps the index in
+memory only: it is never written to disk and is gone when you quit. What you search for is not kept either.
+
+### Version history
+
+Feuillet keeps a version of a document, with its whole text including its properties but not its images:
+
+- when you open it, if its text isn't already the last version kept;
+- after about five minutes of editing, and when you leave it after editing (close the window or open another
+  document);
+- before you restore an earlier version;
+- before a change made by another program replaces what you were editing, or your version replaces theirs.
+
+An identical version is never kept twice in a row. Versions are thinned out when a new one is kept: all of them
+for a day, then the last one of each hour for a week, of each day for three months, and of each week after
+that. One document's versions take 50 MB at most; the oldest are deleted first. There is no other time limit: the
+history of a document stays until you delete it, also after the document itself is moved or deleted. A document
+that is moved or renamed starts a new history.
+
+Inside `history`, each document has a folder with a coded name (computed from its path). The file `path.txt`
+in it says which document it belongs to.
 
 ## Deleting Feuillet's data
 
 Quit Feuillet first.
 
-- **View state and library index:** delete the cache folder. Feuillet rebuilds the index from your documents
-  at the next start. You lose only scroll positions and folded blocks.
-- **Snapshot history:** delete the `history` folder inside the data folder. This removes every earlier
-  version of every document. Deleting a document does not delete its snapshots; deleting the history does.
+- **View state:** delete the cache folder. You lose only scroll positions and folded blocks.
+- **Version history of one document:** with the document open, run *Delete this document's history…* (from
+  the command palette, or the button in *Version history*). This works while Feuillet runs. A new version is kept
+  the next time you edit or open the document.
+- **Version history of every document:** delete the `history` folder inside the data folder. Deleting a
+  document does not delete its versions: for a document that is gone, delete the folder whose `path.txt` names
+  it.
 - **Logs:** delete the `logs` folder inside the data folder.
-- **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch.
+- **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch. On macOS this
+  folder is also the data folder: delete only `prefs.txt` and the dictionary in it to keep the version history.
 
 Deleting Feuillet's data never touches your documents, their attachments, or copies you have shared or
 synced. Information written into a document, such as its properties, stays in the document.
@@ -96,8 +132,8 @@ Feuillet makes **no network requests on its own** except the optional update che
   web request reveals, such as your IP address and that you use Feuillet. It sends nothing about your
   documents, paths, settings or logs.
 - **Remote images:** an image in a document that points to a web address (`![](https://…)`) is not loaded
-  automatically, because loading it would tell that server when you open the document. Feuillet shows a
-  placeholder, and loads the image only when you click it.
+  at all, because loading it would tell that server when you open the document. Feuillet shows a placeholder
+  with the server's name; its *Open in browser* button opens the address in your default browser.
 - **Links:** opening a web link opens it in your default browser.
 - **Downloads you ask for:** if a future version offers downloadable extras (language packs for spelling,
   citation styles), Feuillet fetches them only when you choose to, and says what it is fetching and from

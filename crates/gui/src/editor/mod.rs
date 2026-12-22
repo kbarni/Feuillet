@@ -4,13 +4,18 @@
 
 mod callout;
 mod code;
+mod complete;
 mod find;
 mod footnote;
 mod handles;
 pub mod highlight;
+mod image;
 mod layout;
+mod links;
 mod parts;
 mod picker;
+mod pictures;
+mod table;
 mod widgets;
 
 use std::sync::Arc;
@@ -27,9 +32,14 @@ use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Sel
 use crate::commands::Command;
 use crate::i18n::tr;
 use crate::theme::Tokens;
+pub use image::Desk;
+use image::ImageState;
 use layout::{Env, Folds, Layout, Marker, Placed};
 use parts::Part;
+use pictures::Pictures;
 pub use widgets::new_callout;
+
+pub use links::Request;
 
 /// Two presses closer than this (seconds) and this distance (points) count as a double or triple click.
 const MULTI_CLICK_TIME: f64 = 0.4;
@@ -141,6 +151,20 @@ pub struct EditorView {
     handle_rect: Option<Rect>,
     folds: Folds,
     widgets: widgets::Widgets,
+    /// Where pictures to insert come from.
+    pub desk: Desk,
+    pub(crate) pictures: Pictures,
+    image: ImageState,
+    table_ui: table::TableUi,
+    /// The library, for links.
+    links: links::Links,
+    /// What the editor wants the app to do about a link.
+    pub request: Option<Request>,
+    /// The list that completes a link being typed.
+    complete: Option<complete::Complete>,
+    /// How far the page is scrolled, and where to scroll it next.
+    scroll: f32,
+    scroll_wanted: Option<f32>,
     pub stats: Stats,
 }
 
@@ -175,6 +199,15 @@ impl EditorView {
             handle_rect: None,
             folds: Folds::default(),
             widgets: widgets::Widgets::default(),
+            desk: Desk::None,
+            pictures: Pictures::default(),
+            image: ImageState::default(),
+            table_ui: table::TableUi::default(),
+            links: links::Links::default(),
+            request: None,
+            complete: None,
+            scroll: 0.0,
+            scroll_wanted: None,
             stats: Stats::default(),
         }
     }
@@ -190,10 +223,22 @@ impl EditorView {
             .auto_shrink(false)
             .show_viewport(ui, |ui, viewport| {
                 self.viewport_height = viewport.height();
+                self.scroll = viewport.top();
+                if let Some(y) = self.scroll_wanted.take() {
+                    let by = vec2(0.0, viewport.top() - y);
+                    ui.scroll_with_delta_animation(by, egui::style::ScrollAnimation::none());
+                    // The offset counts from the next pass: don't show this one.
+                    ui.ctx().request_discard("scrolling to a remembered place");
+                    self.scroll = y;
+                }
                 let full_w = ui.available_width();
                 let width = (full_w - 2.0 * tokens.page_margin).clamp(120.0, tokens.page_width);
                 let left = ((full_w - width) / 2.0).max(tokens.page_margin.min(full_w / 2.0));
 
+                let page = viewport.translate(vec2(0.0, -tokens.page_margin));
+                let in_view = self.pictures_in_view(page);
+                self.pictures
+                    .update(ui.ctx(), self.editor.doc(), &in_view, now);
                 self.relayout(ui, width, tokens);
                 let total = vec2(
                     full_w,
@@ -211,6 +256,18 @@ impl EditorView {
                 }
 
                 if !self.focus_requested || std::mem::take(&mut self.refocus) {
+                    if !response.has_focus() {
+                        // The key that brought the focus here (Enter on a document in the sidebar, on a
+                        // search result…) was for what had it before.
+                        // An open popover still has to see its Escape.
+                        let popover = self.link.is_some()
+                            || self.table_ui.is_open()
+                            || self.image.is_open()
+                            || self.widgets.is_open();
+                        if !popover {
+                            ui.input_mut(|i| i.events.retain(|e| !is_activation(e)));
+                        }
+                    }
                     response.request_focus();
                     self.focus_requested = true;
                 }
@@ -229,13 +286,17 @@ impl EditorView {
                     });
                     self.handle_keyboard(ui, width, tokens);
                 }
+                self.handle_drops(ui, width, tokens);
                 self.handle_pointer(ui, &response, width, tokens);
                 self.relayout(ui, width, tokens);
 
                 self.paint(ui, viewport, tokens);
+                self.link_hover(ui, &response);
                 // After the page's own response, so the handle gets the pointer over it.
+                self.picture_widgets(ui, id, width, page, tokens);
                 self.block_handles(ui, id, width, tokens);
                 self.block_widgets(ui, id, tokens);
+                self.table_buttons(ui, id, tokens);
 
                 let caret = self
                     .caret_rect(self.editor.selection().head)
@@ -276,6 +337,8 @@ impl EditorView {
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
                 self.block_menu(ui);
+                self.image_popover(ui, id);
+                self.table_menu(ui, tokens);
             });
     }
 
@@ -314,8 +377,10 @@ impl EditorView {
         let env = Env {
             tokens,
             folds: &self.folds,
+            pictures: &self.pictures,
             preedit: self.preedit.as_deref().map(|p| (head, p)),
             active: self.active_token(),
+            links: &self.links,
         };
         self.stats.laid_out = self.layout.update(ui.ctx(), self.editor.doc(), width, &env);
     }
@@ -348,6 +413,12 @@ impl EditorView {
     pub fn run_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
         match cmd {
             Command::Link => self.open_link_editor(),
+            Command::InsertImage => self.insert_image_dialog(now),
+            Command::ImageProperties => self.open_image_properties(),
+            Command::Table(_) | Command::TableMenu if !self.in_table() => self.not_in_table(),
+            Command::TableMenu => self.open_table_menu(ctx, table::Focus::Actions),
+            Command::FollowLink => self.follow_link(ctx),
+            Command::CopyBlockLink => self.copy_block_link(ctx, now),
             Command::PastePlain => {
                 self.plain_paste = Some(ctx.cumulative_pass_nr());
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
@@ -374,6 +445,26 @@ impl EditorView {
             self.scroll_to_top = true;
             self.refocus = true;
         }
+    }
+
+    /// Shows another version of the document (a reload, a version from the history) as one undo step.
+    /// Menus and popovers that point into the old text close; folds stay.
+    pub fn replace_document(
+        &mut self,
+        blocks: Vec<NewBlock>,
+        front_matter: Option<String>,
+        now: f64,
+    ) {
+        self.editor.replace_document(blocks, front_matter, now);
+        // The link popover has the keyboard focus while it is open.
+        self.refocus |= self.link.take().is_some() || self.widgets.close();
+        self.slash = None;
+        self.complete = None;
+        self.block_menu = None;
+        self.handle_drag = None;
+        self.drag = None;
+        self.h_pos = None;
+        self.end_of_row = None;
     }
 
     /// Gives the editor keyboard focus on the next frame.
@@ -586,6 +677,9 @@ impl EditorView {
                     self.paste(&s, plain, now);
                     self.after_edit();
                 }
+                Event::PasteImage(image) => {
+                    self.paste_bitmap(&image, now);
+                }
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     if text.is_empty() {
                         self.preedit = None;
@@ -609,7 +703,10 @@ impl EditorView {
                     modifiers,
                     ..
                 } if self.preedit.is_none() => {
-                    if self.slash_key(key, modifiers, now) {
+                    if self.slash_key(key, modifiers, now)
+                        || self.completion_key(key, modifiers, now)
+                        || self.image_key(key, modifiers, now)
+                    {
                         continue;
                     }
                     // Vertical moves need the layout of the current text.
@@ -628,8 +725,13 @@ impl EditorView {
 
     /// Typed text: goes through the Markdown shortcuts, and a `/` at the start of a word opens the menu.
     fn type_text(&mut self, t: &str, now: f64) {
+        self.unselect_image();
+        if t == "#" {
+            self.complete_before_hash(now);
+        }
         self.editor.type_text(t, now);
         self.after_edit();
+        self.update_completion();
         if t != "/" {
             return;
         }
@@ -638,7 +740,9 @@ impl EditorView {
             return;
         };
         let before: Vec<char> = b.text.chars().take(head.offset).collect();
+        // A block of another kind can't go in a cell.
         let opens = b.kind.is_text()
+            && !matches!(b.kind, BlockKind::Table(_))
             && before.last() == Some(&'/')
             && before
                 .len()
@@ -713,6 +817,9 @@ impl EditorView {
     fn apply_slash(&mut self, entry: &SlashEntry, now: f64) {
         if let Some(menu) = self.slash.take() {
             let head = self.editor.selection().head;
+            if self.slash_image(menu.at, head, &entry.action, now) {
+                return;
+            }
             self.editor
                 .convert_typed(menu.at, head, entry.action.clone(), now);
             self.after_edit();
@@ -743,6 +850,12 @@ impl EditorView {
         {
             let blocks = blocks.clone();
             self.editor.insert_fragment(&blocks, now);
+            return;
+        }
+        if self.paste_tabs(s, plain, now) {
+            return;
+        }
+        if !plain && self.paste_files(now) {
             return;
         }
         if !plain
@@ -849,7 +962,9 @@ impl EditorView {
     }
 
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
-        if let Some(cmd) = Command::for_key(key, m) {
+        // A table's shortcuts keep their usual meaning elsewhere.
+        let applies = |c: &Command| !matches!(c, Command::Table(_)) || self.in_table();
+        if let Some(cmd) = Command::for_key(key, m).filter(applies) {
             self.run_command(ui.ctx(), cmd, now);
             return;
         }
@@ -936,7 +1051,9 @@ impl EditorView {
 
         // A press on a menu, toolbar or popover above the page belongs to it.
         let on_page = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
-        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos)) || self.widgets.at(pos);
+        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos))
+            || self.table_ui.contains(pos)
+            || self.widgets.at(pos);
         if pressed && on_page && !on_handle && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
@@ -952,6 +1069,9 @@ impl EditorView {
                 _ => 1,
             };
             self.last_press = Some((time, pos, count));
+            if !mods.shift && self.press_on_picture(ui, pos) {
+                return;
+            }
             if count == 1 && !mods.shift && self.click_extras(ui, pos, mods, time) {
                 return;
             }
@@ -966,6 +1086,8 @@ impl EditorView {
                         .get(hit.block)
                         .map_or("", |b| b.text.as_str());
                     let (a, b) = text::word_at(t, hit.offset);
+                    let (first, last) = self.editor.cell_bounds(hit);
+                    let (a, b) = (a.max(first), b.min(last));
                     let (s, e) = (Pos::new(hit.block, a), Pos::new(hit.block, b));
                     (
                         Selection { anchor: s, head: e },
@@ -973,8 +1095,9 @@ impl EditorView {
                     )
                 }
                 3 => {
-                    let len = self.editor.doc().get(hit.block).map_or(0, |b| b.char_len());
-                    let (s, e) = (Pos::new(hit.block, 0), Pos::new(hit.block, len));
+                    // The whole block, or the cell in a table.
+                    let (a, b) = self.editor.cell_bounds(hit);
+                    let (s, e) = (Pos::new(hit.block, a), Pos::new(hit.block, b));
                     (
                         Selection { anchor: s, head: e },
                         DragMode::Block { start: s, end: e },
@@ -1006,7 +1129,7 @@ impl EditorView {
                     let t = doc.get(hit.block).map_or("", |b| b.text.as_str());
                     let (a, b) = match mode {
                         DragMode::Word { .. } => text::word_at(t, hit.offset),
-                        _ => (0, text::char_len(t)),
+                        _ => self.editor.cell_bounds(hit),
                     };
                     if forward {
                         Selection {
@@ -1060,6 +1183,9 @@ impl EditorView {
             }
         }
         if mods.command {
+            if self.follow_under(ui, pos) {
+                return true;
+            }
             let hit = self.hit(pos - origin);
             if let Some((_, _, url)) = self.editor.link_at(hit)
                 && !url.is_empty()
@@ -1108,6 +1234,11 @@ impl EditorView {
             if let Some(e) = chosen {
                 self.apply_slash(&e, now);
             }
+        }
+
+        // Not while the search box or another panel has the keyboard.
+        if focused || ctx.memory(|m| m.focused().is_none()) {
+            self.completion_popup(ui, id, tokens, now);
         }
 
         // The link popover, under the selection.
@@ -1324,6 +1455,7 @@ impl EditorView {
                     WidgetInfo::labeled(role, true, footnote::label(number, label))
                 }
                 BlockKind::Math { .. } => WidgetInfo::labeled(role, true, tr("Formula")),
+                BlockKind::Image { .. } => WidgetInfo::labeled(role, true, self.image_name(block)),
                 _ => WidgetInfo::new(role),
             });
             ctx.accesskit_node_builder(node, |n| match block.kind {
@@ -1339,18 +1471,12 @@ impl EditorView {
                 ref k if widgets::is_toggle(k) => n.set_expanded(!self.folds.is_folded(block)),
                 _ => {}
             });
+            if let Some(t) = &p.table {
+                self.expose_table(&mut a11y, id, p, t, (top, bottom));
+                continue;
+            }
             for (k, part) in p.parts.iter().enumerate() {
-                let node = part_node_id(node, k);
-                if p.parts.len() > 1 {
-                    // A table's cells, inside the table's node.
-                    let cells = a11y.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(a11y.max_rect())
-                            .accessibility_parent(block_node_id(id, p.id)),
-                    );
-                    let r = cells.interact(part.area.translate(at.to_vec2()), node, Sense::hover());
-                    r.widget_info(|| WidgetInfo::new(Role::Cell));
-                }
+                let node = part_node_id(node, p, k);
                 egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
                     &ctx,
                     node,
@@ -1358,6 +1484,14 @@ impl EditorView {
                     egui::emath::TSTransform::from_translation(at.to_vec2() + part.at),
                     &part.galley,
                 );
+            }
+        }
+        for (i, b) in blocks.iter().enumerate().skip(first) {
+            if b.top > bottom {
+                break;
+            }
+            if !b.hidden {
+                self.expose_links(&a11y, id, i);
             }
         }
         let anchor = self.text_position(id, sel.anchor);
@@ -1384,6 +1518,7 @@ impl EditorView {
         Some(egui::accesskit::TextPosition {
             node: part_node_id(
                 block_node_id(editor, b.id),
+                b,
                 parts::part_of(&b.parts, pos.offset),
             )
             .with(lc.row)
@@ -1422,6 +1557,9 @@ impl EditorView {
                 let r = Rect::from_min_size(at, vec2(w, b.height)).expand2(vec2(8.0, 4.0));
                 painter.rect_filled(r, 4.0, tokens.raw_bg);
             }
+            if let Some(t) = &b.table {
+                table::paint_back(painter, t, at, tokens);
+            }
             if let Some(bar) = &self.find {
                 for (from, to, current) in bar.in_block(b.id) {
                     let color = if current {
@@ -1437,27 +1575,47 @@ impl EditorView {
                 }
             }
             if let Some((from, to, nl)) = sel.range_in_block(doc, i) {
-                let nl = (nl && b.parts.len() == 1).then_some(tokens.body_size * 0.35);
+                let in_table = b.table.is_some();
+                let more = nl || i > 0 && sel.range_in_block(doc, i - 1).is_some();
+                let nl = (nl && !in_table).then_some(tokens.body_size * 0.35);
                 for p in &b.parts {
-                    for r in parts::selection_rects(p, from, to, nl) {
+                    let rects = if in_table {
+                        table::cell_selection(p, from, to, more)
+                    } else {
+                        parts::selection_rects(p, from, to, nl)
+                    };
+                    for r in rects {
                         painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
                     }
                 }
             }
+            // Whole in a selection that goes on past it.
+            let tinted = sel.range_in_block(doc, i).is_some_and(|(_, _, nl)| nl);
+            self.paint_picture(painter, b, at, tinted, tokens);
             paint_marker(painter, b, at, tokens);
+            if let Some(t) = &b.table {
+                table::paint_front(painter, t, at, tokens);
+            }
             for p in &b.parts {
-                if b.parts.len() > 1 {
-                    painter.rect_stroke(
-                        p.area.translate(at.to_vec2()),
-                        0.0,
-                        Stroke::new(1.0, tokens.divider),
-                        egui::StrokeKind::Middle,
-                    );
+                // Most cells of a long table are out of view.
+                if b.table.is_some() && !ui.clip_rect().intersects(p.area.translate(at.to_vec2())) {
+                    continue;
                 }
                 painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
             }
         }
         self.stats.painted = painted;
+    }
+}
+
+/// Whether an event is a key that presses the focused button, or closes a panel.
+fn is_activation(e: &Event) -> bool {
+    match e {
+        Event::Key {
+            key, pressed: true, ..
+        } => matches!(key, Key::Enter | Key::Space | Key::Escape),
+        Event::Text(t) => t == " ",
+        _ => false,
     }
 }
 
@@ -1549,9 +1707,14 @@ fn clipboard_text(blocks: &[NewBlock]) -> String {
     }
 }
 
-/// The accessibility node id of a part of a block: the block's own for text in one piece.
-fn part_node_id(block: egui::Id, part: usize) -> egui::Id {
-    if part == 0 { block } else { block.with(part) }
+/// The accessibility node id of a part of block `b`, whose node is `block`: the block's own for its first
+/// part, except in a table, where cells are nodes inside it.
+fn part_node_id(block: egui::Id, b: &Placed, part: usize) -> egui::Id {
+    if part == 0 && b.table.is_none() {
+        block
+    } else {
+        block.with(part)
+    }
 }
 
 /// The accessibility node id of a block inside the editor.

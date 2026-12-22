@@ -5,6 +5,7 @@
 //! a checklist item starts with ☐ or ☒; title, author, tags, description and date of the front matter
 //! become the file's properties. An image becomes the picture itself, at the width its attributes give;
 //! a paragraph that is only an image is a centred figure with its alt text as the caption (as in Pandoc).
+//! Cross-references, numbered captions, footnotes and callouts are worked out first (see [`crate::refs`]).
 //! Citations come out in the document's style, and the bibliography where `::: {#refs}` stands or at the
 //! end (see [`crate::cite`]).
 //!
@@ -19,7 +20,7 @@ use feuillet_core::props::{self, Value};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 
 use crate::cite::{self, Runs};
-use crate::{Losses, Problem, images};
+use crate::{Losses, Problem, images, refs};
 
 /// The background a highlight is written with (and any background read back as a highlight).
 const HIGHLIGHT: Rgb = Rgb(255, 240, 120);
@@ -46,8 +47,9 @@ pub(crate) struct Built {
 }
 
 pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
-    // Tables, code, math, callouts, pictures and footnotes are read from their Markdown.
-    let doc = &feuillet_md::lower(doc);
+    // References, captions, footnotes and callouts are resolved first, on the whole document.
+    let mut refs = refs::prepare(doc, load);
+    let doc = &refs.doc.clone();
     let mut sources = Vec::new();
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
@@ -55,6 +57,7 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
     let mut cited = cite::cite(doc, load, &mut problems);
     let mut missing = 0;
     for (i, b) in doc.blocks().iter().enumerate() {
+        let from = blocks.len();
         if cited.refs_at == Some(i) {
             lists.end();
             blocks.extend(cited.bibliography.iter().map(|r| FBlock::Para(para_of(r))));
@@ -62,6 +65,8 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
         }
         let list_id = match &b.kind {
             BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
+            // A footnote's text doesn't end the list its reference is in.
+            _ if refs.in_note(i) => 0,
             _ => {
                 lists.end();
                 0
@@ -97,7 +102,9 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
                 let pics = pictures(&b.text, &b.spans, load);
                 missing += pics.iter().filter(|p| p.img.is_none()).count();
                 let caption = match (&b.kind, pics.as_slice()) {
-                    (BlockKind::Paragraph, [pic]) if pic.alone && !pic.alt.trim().is_empty() => {
+                    (BlockKind::Paragraph, [pic])
+                        if pic.alone && !pic.alt.trim().is_empty() && !refs.is_figure(i) =>
+                    {
                         Some(pic.alt.clone())
                     }
                     _ => None,
@@ -118,13 +125,15 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
                     })
                     .collect();
                 for c in cited.cites.remove(&i).unwrap_or_default() {
+                    // In a footnote, a citation a note style would put in a note is written in place.
+                    let (runs, note) = match c.note {
+                        Some(note) if refs.in_note(i) => (note, None),
+                        note => (c.runs, note),
+                    };
                     subs.push(Sub {
                         start: c.start,
                         end: c.end,
-                        content: Content::Cite {
-                            runs: c.runs,
-                            note: c.note,
-                        },
+                        content: Content::Cite { runs, note },
                     });
                 }
                 push_inlines(&mut p, &b.text, &b.spans, &subs);
@@ -149,7 +158,9 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
                 }
             }
         }
+        refs.place(i, &mut blocks, from);
     }
+    refs.finish(&mut blocks, &mut problems);
     if cited.refs_at.is_none() && !cited.bibliography.is_empty() {
         if let Some(title) = &cited.title {
             let mut h = Para {
@@ -216,12 +227,13 @@ pub fn endnotes(flow: &Flow) -> Flow {
     for (n, blocks) in notes.into_iter().enumerate() {
         let mut p = Para::default();
         p.push_text(&format!("{}. ", n + 1), &Fmt::default());
-        for b in blocks {
-            if let FBlock::Para(q) = b {
-                p.inlines.extend(q.inlines);
-            }
+        // The first paragraph goes on after the number; what follows it stays as it is.
+        let mut rest = blocks.into_iter().peekable();
+        if let Some(FBlock::Para(q)) = rest.next_if(|b| matches!(b, FBlock::Para(_))) {
+            p.inlines.extend(q.inlines);
         }
         out.blocks.push(FBlock::Para(p));
+        out.blocks.extend(rest);
     }
     out
 }

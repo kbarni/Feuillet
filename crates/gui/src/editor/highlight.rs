@@ -73,6 +73,9 @@ pub fn languages() -> Vec<(String, String)> {
     out
 }
 
+/// What people write for some languages, rather than the name or first extension of the syntax.
+const USUAL: [&str; 5] = ["bash", "cpp", "cs", "tex", "asm"];
+
 /// A syntax as an info string names it: its name when that is one word that finds it, else an extension.
 fn token(s: &SyntaxReference) -> String {
     let finds = |t: &str| {
@@ -81,7 +84,9 @@ fn token(s: &SyntaxReference) -> String {
             && find(t).is_some_and(|f| f.name == s.name)
     };
     let name = s.name.to_lowercase();
-    std::iter::once(name)
+    let usual = USUAL.iter().map(|t| (*t).to_owned());
+    usual
+        .chain([name])
         .chain(s.file_extensions.iter().cloned())
         .find(|t| finds(t))
         .unwrap_or_default()

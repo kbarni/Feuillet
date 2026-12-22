@@ -1,0 +1,48 @@
+# Flatpak build of the checkout this file is in. See packaging/README.md.
+id: io.github.kbarni.Feuillet
+default-branch: stable
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: feuillet
+# The sandbox wants every exported file named after the app id.
+rename-desktop-file: feuillet.desktop
+rename-icon: feuillet
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # The library is a folder the user names, and saves write a temporary file next to the document, so the
+  # portal's one-file access is not enough. No --share=network: the app makes no network request.
+  - --filesystem=home
+modules:
+  - name: feuillet
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      # Cargo downloads the locked dependencies during the build (Flathub would want them listed as sources).
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/feuillet/cargo
+    build-commands:
+      - cargo build --release --locked -p feuillet-gui
+      - install -Dm755 target/release/feuillet -t /app/bin
+      - install -Dm644 crates/gui/assets/feuillet.desktop -t /app/share/applications
+      - install -Dm644 crates/gui/assets/icon-64.png /app/share/icons/hicolor/64x64/apps/feuillet.png
+      - install -Dm644 crates/gui/assets/icon-128.png /app/share/icons/hicolor/128x128/apps/feuillet.png
+      - install -Dm644 crates/gui/assets/icon-256.png /app/share/icons/hicolor/256x256/apps/feuillet.png
+      - install -Dm644 crates/gui/assets/icon-512.png /app/share/icons/hicolor/512x512/apps/feuillet.png
+      - install -Dm644 packaging/flatpak/io.github.kbarni.Feuillet.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 LICENSE -t /app/share/licenses/io.github.kbarni.Feuillet
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .claude
+          - target
+          - dist

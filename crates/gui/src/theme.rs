@@ -34,6 +34,14 @@ pub struct Tokens {
     pub callouts: [Color32; 10],
     /// Code: comments, keywords, strings, constants, types, functions; 4.5:1 on `raw_bg`.
     pub syntax: [Color32; 6],
+    /// Text added and removed between two versions, on their backgrounds.
+    pub diff_added: Color32,
+    pub diff_added_bg: Color32,
+    pub diff_removed: Color32,
+    pub diff_removed_bg: Color32,
+    /// What pictures are multiplied by, and the ring and grips of a selected one.
+    pub picture_tint: Color32,
+    pub picture_ring: Color32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
@@ -58,6 +66,10 @@ pub struct Tokens {
     pub notes_gap: f32,
     /// Room between a table cell's edges and its text.
     pub cell_pad: f32,
+    /// Background of a table's header row.
+    pub table_head: Color32,
+    /// The narrowest a table column gets when the page has room, so an empty cell can be clicked.
+    pub table_min_col: f32,
     pub caret_width: f32,
     /// Caret blinking, from egui's text cursor settings; durations in seconds.
     pub caret_blink: bool,
@@ -80,6 +92,21 @@ impl Tokens {
             (rgb(0x5a, 0x40, 0x18), rgb(0x9a, 0x5a, 0x10))
         } else {
             (rgb(0xff, 0xdc, 0xa8), rgb(0xff, 0xae, 0x52))
+        };
+        let (diff_added, diff_added_bg, diff_removed, diff_removed_bg) = if v.dark_mode {
+            (
+                rgb(0x9a, 0xd8, 0xa6),
+                rgb(0x1f, 0x3a, 0x27),
+                rgb(0xf4, 0xaa, 0xa0),
+                rgb(0x46, 0x24, 0x21),
+            )
+        } else {
+            (
+                rgb(0x17, 0x62, 0x2c),
+                rgb(0xdd, 0xf2, 0xe0),
+                rgb(0x9e, 0x20, 0x18),
+                rgb(0xfb, 0xe3, 0xe0),
+            )
         };
         let (page_bg, text, muted, link, code_bg, highlight_bg, raw_bg) = if v.dark_mode {
             (
@@ -142,6 +169,12 @@ impl Tokens {
             divider: muted.gamma_multiply(0.6),
             find_match,
             find_current,
+            diff_added,
+            diff_added_bg,
+            diff_removed,
+            diff_removed_bg,
+            picture_tint: Color32::WHITE,
+            picture_ring: link,
             page_width: 720.0,
             page_margin: 32.0,
             block_gap: 6.0,
@@ -157,6 +190,8 @@ impl Tokens {
             code_header: 20.0,
             notes_gap: 28.0,
             cell_pad: 6.0,
+            table_head: code_bg,
+            table_min_col: 64.0,
             caret_width: 2.0,
             caret_blink: v.text_cursor.blink,
             caret_on: v.text_cursor.on_duration,
@@ -331,9 +366,17 @@ impl Tokens {
             Token::Ref { .. } => f.color = self.link,
             Token::Image { .. } => f.color = self.muted,
             Token::Math { .. } => f.italics = true,
-            Token::Attrs(_) => {}
+            Token::Attrs(_) | Token::BlockId(_) => {}
         }
         f
+    }
+
+    /// Changes the format of a link whose target doesn't exist: italic and not underlined as well as
+    /// muted, so colour isn't the only sign.
+    pub fn missing_link(&self, f: &mut TextFormat) {
+        f.color = self.muted;
+        f.italics = true;
+        f.underline = Stroke::NONE;
     }
 }
 

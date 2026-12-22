@@ -16,8 +16,12 @@ feuillet-core.workspace = true
 feuillet-md.workspace = true
 feuillet-store.workspace = true
 feuillet-interop.workspace = true
+chrono = { workspace = true, features = ["clock"] }
 rfd.workspace = true
 arboard.workspace = true
+image.workspace = true
+open.workspace = true
+resvg.workspace = true
 fontique.workspace = true
 nucleo-matcher.workspace = true
 syntect.workspace = true
@@ -28,6 +32,43 @@ egui.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
+
+# The Debian package (`cargo deb -p feuillet-gui`, see packaging/README.md).
+[package.metadata.deb]
+name = "feuillet"
+maintainer = "kbarni <kbarni@users.noreply.github.com>"
+section = "editors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Feuillet is a word processor for plain Markdown files. You write in blocks,
+with a menu under the / key and a toolbar on the selection, and never see the
+syntax. It works offline: no account, no server and no telemetry."""
+# $auto sees only linked libraries; the window, OpenGL and font libraries are loaded at run time.
+depends = [
+    "$auto",
+    "libegl1",
+    "libfontconfig1",
+    "libgl1",
+    "libwayland-client0",
+    "libwayland-cursor0",
+    "libwayland-egl1",
+    "libx11-6",
+    "libx11-xcb1",
+    "libxcursor1",
+    "libxi6",
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+]
+# The open and save dialogs.
+recommends = ["xdg-desktop-portal"]
+assets = [
+    ["target/release/feuillet", "usr/bin/", "755"],
+    ["assets/feuillet.desktop", "usr/share/applications/", "644"],
+    ["assets/icon-64.png", "usr/share/icons/hicolor/64x64/apps/feuillet.png", "644"],
+    ["assets/icon-128.png", "usr/share/icons/hicolor/128x128/apps/feuillet.png", "644"],
+    ["assets/icon-256.png", "usr/share/icons/hicolor/256x256/apps/feuillet.png", "644"],
+    ["assets/icon-512.png", "usr/share/icons/hicolor/512x512/apps/feuillet.png", "644"],
+]
 
 [lints]
 workspace = true

@@ -30,6 +30,19 @@ impl Widgets {
     pub fn at(&self, p: Pos2) -> bool {
         self.controls.iter().any(|r| r.contains(p))
     }
+
+    /// Whether a popover that takes the keyboard is open.
+    pub fn is_open(&self) -> bool {
+        self.picker.is_some() || self.note.is_some()
+    }
+
+    /// Closes the open popover. Returns whether there was one.
+    pub fn close(&mut self) -> bool {
+        let open = self.is_open();
+        self.picker = None;
+        self.note = None;
+        open
+    }
 }
 
 impl EditorView {

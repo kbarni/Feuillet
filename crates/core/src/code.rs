@@ -273,7 +273,7 @@ impl Editor {
             .doc()
             .index_of(block)
             .ok_or(OpError::NoSuchBlock(block))?;
-        let id = self.new_id();
+        let id = self.new_block_id();
         self.run(Op::InsertBlock {
             at: at + 1,
             id,

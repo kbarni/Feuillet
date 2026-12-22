@@ -403,7 +403,14 @@ fn math_blocks<'a>(
     let within = |ranges: &[(usize, usize)], l| ranges.iter().any(|&(a, b)| a <= l && l <= b);
     let blank = |l: usize| l == 0 || l > count || src.lines(l, l).trim().is_empty();
     // A block can also start or end right against a list, a code block…
-    let starts = |l: usize| nodes.iter().any(|n| n.data().sourcepos.start.line == l);
+    // or a footnote definition: the parser has no node for one that is unused or repeated.
+    let definition = |l: usize| {
+        let line = src.lines(l, l).trim_start();
+        let label = line.strip_prefix("[^").and_then(|r| r.split_once("]:"));
+        label.is_some_and(|(label, _)| !label.is_empty() && !label.contains([']', '[', ' ']))
+    };
+    let starts =
+        |l: usize| definition(l) || nodes.iter().any(|n| n.data().sourcepos.start.line == l);
     let mut out = Vec::new();
     let mut l = 1;
     while l <= count {

@@ -16,6 +16,7 @@ use crate::Error;
 const CSS: &str = "body { font-family: serif; line-height: 1.4; }
 h1, h2, h3, h4, h5, h6 { font-family: sans-serif; line-height: 1.2; }
 p.center { text-align: center; text-indent: 0; }
+p.right { text-align: right; text-indent: 0; }
 img { max-width: 100%; }
 blockquote { margin: 0.5em 1.5em; padding-left: 0.8em; border-left: 2px solid #b4b4b4; }
 pre { white-space: pre-wrap; font-size: 0.9em; }
@@ -150,7 +151,8 @@ struct Writer {
     /// The chapter being written.
     out: String,
     /// Its footnotes, written at its end.
-    notes: Vec<(usize, String)>,
+    /// The chapter's notes: number, and the XHTML of each paragraph.
+    notes: Vec<(usize, Vec<String>)>,
     note_count: usize,
     heading_count: usize,
     toc: Vec<NavItem>,
@@ -197,9 +199,13 @@ impl Writer {
         if !self.notes.is_empty() {
             self.out.push_str("<hr/>\n");
             for (n, body) in std::mem::take(&mut self.notes) {
+                // The back link before the first paragraph.
+                let mut paras = body.iter();
+                let first = paras.next().map(String::as_str).unwrap_or("");
+                let rest: String = paras.map(|p| format!("<p>{p}</p>")).collect();
                 let _ = writeln!(
                     self.out,
-                    "<aside class=\"footnote\" epub:type=\"footnote\" role=\"doc-footnote\" id=\"fn{n}\"><p><a href=\"#fnref{n}\">{n}.</a> {body}</p></aside>"
+                    "<aside class=\"footnote\" epub:type=\"footnote\" role=\"doc-footnote\" id=\"fn{n}\"><p><a href=\"#fnref{n}\">{n}.</a> {first}</p>{rest}</aside>"
                 );
             }
         }
@@ -289,6 +295,9 @@ impl Writer {
             _ if p.align == Some(Align::Center) => {
                 let _ = writeln!(self.out, "<p class=\"center\">{body}</p>");
             }
+            _ if p.align == Some(Align::Right) => {
+                let _ = writeln!(self.out, "<p class=\"right\">{body}</p>");
+            }
             _ if !body.is_empty() => {
                 let _ = writeln!(self.out, "<p>{body}</p>");
             }
@@ -356,7 +365,7 @@ impl Writer {
                             FBlock::Table(_) => None,
                         })
                         .collect();
-                    self.notes.push((n, body.join(" ")));
+                    self.notes.push((n, body));
                     let _ = write!(
                         out,
                         "<sup><a epub:type=\"noteref\" role=\"doc-noteref\" id=\"fnref{n}\" href=\"#fn{n}\">{n}</a></sup>"

@@ -1,0 +1,33 @@
+#!/bin/bash
+# Makes dist/Feuillet-VERSION-universal.dmg from release binaries already built for both Apple targets.
+# Usage: packaging/macos/bundle.sh VERSION   (macOS only)
+set -euo pipefail
+version=${1:?usage: bundle.sh VERSION}
+cd "$(dirname "$0")/../.."
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+app="$work/dmg/Feuillet.app/Contents"
+iconset="$work/Feuillet.iconset"
+mkdir -p "$app/MacOS" "$app/Resources" "$iconset" dist
+
+lipo -create -output "$app/MacOS/feuillet" \
+  target/{aarch64,x86_64}-apple-darwin/release/feuillet
+sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Info.plist"
+plutil -lint "$app/Info.plist"
+cp LICENSE "$app/Resources/"
+
+icon() { sips -z "$1" "$1" crates/gui/assets/icon-512.png --out "$iconset/$2.png" > /dev/null; }
+for size in 16 32 128 256; do
+  icon $size "icon_${size}x${size}"
+  icon $((size * 2)) "icon_${size}x${size}@2x"
+done
+icon 512 icon_512x512
+iconutil -c icns -o "$app/Resources/Feuillet.icns" "$iconset"
+
+# Ad-hoc signature: Apple silicon refuses unsigned code. It is not a Developer ID, so Gatekeeper still warns.
+codesign --force --sign - "$work/dmg/Feuillet.app"
+
+ln -s /Applications "$work/dmg/Applications"
+hdiutil create -volname Feuillet -srcfolder "$work/dmg" -format UDZO -ov \
+  "dist/Feuillet-$version-universal.dmg"

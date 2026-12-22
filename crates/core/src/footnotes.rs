@@ -118,7 +118,7 @@ impl Editor {
     }
 
     fn define(&mut self, label: String, text: &str) -> Result<BlockId, OpError> {
-        let id = self.new_id();
+        let id = self.new_block_id();
         self.run(Op::InsertBlock {
             at: self.doc().len(),
             id,
@@ -222,7 +222,7 @@ impl Editor {
                 matches!(&b.kind, BlockKind::FootnoteDef { label } if gone.contains(label))
             };
             // A document keeps at least one block.
-            let id = ed.new_id();
+            let id = ed.new_block_id();
             let at = ed.doc().len();
             ed.run(Op::InsertBlock {
                 at,

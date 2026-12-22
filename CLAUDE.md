@@ -38,7 +38,7 @@ from a SHOULD, say so and why in your summary or PR.
 
 ## Architecture rules
 
-11. Crates live in `crates/`: `core`, `md`, `math`, `interop`, `proof`, `store`, `gui`, later `cli`, `ai` and
+11. Crates live in `crates/`: `core`, `md`, `math`, `interop`, `proof`, `store`, `gui`, `cli`, later `ai` and
     `tui` (layout in design §5.2). Dependencies point down only:
     - `core` has no I/O, no UI, no egui, no file system and no clock beyond what the caller passes in. It SHOULD
       build for `wasm32-unknown-unknown`.
@@ -171,9 +171,11 @@ The app is offline and private (design §1.4). These rules keep it that way.
   properties (`core::props`, `gui/src/properties.rs`). M4 started: DOCX export and import (`crates/interop`, craft-libs at one
   pinned commit; `gui/src/interop.rs` for the dialogs, `Ctrl+E`); PDF export with typst
   (`interop/src/pdf.rs`, design §5.6); ODT, HTML and LaTeX export.
+  AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads a library from the shell and serves it
+  over MCP, read-only so far.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core`, `md`, `store`, `interop` and `gui` (binary `feuillet`); the others of design §5.2 come with their
+  `core`, `md`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
   eframe uses the glow (OpenGL) renderer, not wgpu, to keep the binary small; the release profile strips
   symbols. egui/eframe are pinned to 0.38; their API differs from older versions (`App::ui`, panels shown inside a
@@ -181,6 +183,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
 - **Run:** `cargo run --release -p feuillet-gui -- ~/Notes` opens a library folder (or a `.md` file; no
   argument reopens the last one); `-- --sample 1000` opens a generated French sample document, never saved.
   Point it at a scratch folder when testing: it saves edits to real files.
+  `cargo run -p feuillet-cli -- --library ~/Notes list` (`--help` for the other commands); an AI agent starts
+  `feuillet-cli mcp --library DIR` as its MCP server.
 - **Checks:** besides rule 42, `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or
   `.pdf`, `.odt`, `.html`, `.tex`) exports a file as Feuillet would (and `-- IN.docx` prints what it imports as);
   `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;

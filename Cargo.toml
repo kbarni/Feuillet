@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/cli", "crates/gui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -32,6 +32,11 @@ typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fo
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"
+# MCP server for AI agents (design §2.6), over stdio only: no HTTP feature, so no network code comes in.
+rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.55", default-features = false, features = ["rt"] }
 # glow (OpenGL) instead of the default wgpu renderer: a much smaller binary. Web-only features are left out.
 eframe = { version = "0.38.1", default-features = false, features = [
     "accesskit",

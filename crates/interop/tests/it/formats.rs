@@ -93,3 +93,15 @@ fn word_opendocument_and_web_pages_are_the_formats_imported() {
         assert!(import(b"anything", format).is_err());
     }
 }
+
+#[test]
+fn a_web_page_has_feuillets_style_sheet_not_crafts() -> Result<(), Box<dyn std::error::Error>> {
+    let page = text(Format::Html)?;
+    assert_eq!(page.matches("<style>").count(), 1);
+    assert!(
+        !page.contains("Aptos") && !page.contains("Calibri"),
+        "{page}"
+    );
+    assert!(page.contains("max-width:42em"));
+    Ok(())
+}

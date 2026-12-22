@@ -1,6 +1,7 @@
 //! craft-libs writes the name of the app it came from (WordCraft) into the files it produces. Feuillet's
 //! exports name Feuillet instead: through the setting DOCX has, and by replacing the one generator line in
-//! the formats that have no setting. Also LaTeX-specific fixes of craft's output.
+//! the formats that have no setting. Also LaTeX-specific fixes of craft's output, and Feuillet's own style
+//! sheet for web pages.
 
 use crate::Error;
 
@@ -13,12 +14,35 @@ pub fn docx() {
     SET.call_once(|| craft_docx::set_application_name(NAME));
 }
 
+/// Feuillet's style sheet for an exported web page: plain and readable, instead of craft's
+/// word-processor look. Light only: craft writes link and highlight colours inline, for a light page.
+const HTML_STYLE: &str = "<style>
+body{color:#1f1f1f;background:#fff;font-family:Georgia,'Noto Serif','DejaVu Serif',serif;font-size:1.05rem;line-height:1.55;max-width:42em;margin:2em auto;padding:0 1em}
+h1,h2,h3,h4,h5,h6{font-family:system-ui,-apple-system,'Segoe UI','Noto Sans',sans-serif;line-height:1.25;margin:1.4em 0 .5em}
+blockquote{margin:.8em 0;padding-left:.9em;border-left:3px solid #9a9a9a}
+pre{padding:.6em .8em;overflow-x:auto;font-size:.9em;border-radius:4px;background:rgba(127,127,127,.12)}
+code{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,Consolas,monospace;font-size:.92em}
+table{border-collapse:collapse;margin:.8em 0}
+img{max-width:100%;height:auto}
+hr{border:none;border-top:1px solid #9a9a9a;margin:1.5em 0}
+</style>";
+
 pub fn html(html: String) -> String {
-    html.replacen(
+    let html = html.replacen(
         &format!("<meta name=\"generator\" content=\"{CRAFT}\">"),
         &format!("<meta name=\"generator\" content=\"{NAME}\">"),
         1,
-    )
+    );
+    match (html.find("<style>"), html.find("</style>")) {
+        (Some(a), Some(b)) if a < b => {
+            format!(
+                "{}{HTML_STYLE}{}",
+                &html[..a],
+                &html[b + "</style>".len()..]
+            )
+        }
+        _ => html,
+    }
 }
 
 /// The generator comment, links without hyperref's box, and checklist boxes as symbols any TeX engine has

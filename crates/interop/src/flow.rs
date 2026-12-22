@@ -33,6 +33,20 @@ const CHECKED: char = '☒';
 /// The flow of a document, with the files `load` gives for its images, bibliography and citation
 /// style, and what couldn't be done as the document asks.
 pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow, Vec<Problem>) {
+    let built = build(doc, load);
+    (built.flow, built.problems)
+}
+
+/// A document's flow, what couldn't be done, and where each picture in it came from.
+pub(crate) struct Built {
+    pub flow: Flow,
+    pub problems: Vec<Problem>,
+    /// Each embedded picture's bytes (shared with its `Img`) and the path the document gives it.
+    pub sources: Vec<(Arc<Vec<u8>>, String)>,
+}
+
+pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
+    let mut sources = Vec::new();
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
     let mut problems = Vec::new();
@@ -86,6 +100,10 @@ pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow,
                     }
                     _ => None,
                 };
+                sources.extend(pics.iter().filter_map(|pic| {
+                    let img = pic.img.as_ref()?;
+                    Some((img.data.clone(), pic.dest.clone()))
+                }));
                 let mut subs: Vec<Sub> = pics
                     .into_iter()
                     .map(|pic| Sub {
@@ -148,7 +166,11 @@ pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow,
         blocks,
         meta: meta_of(doc.front_matter.as_deref()),
     };
-    (flow, problems)
+    Built {
+        flow,
+        problems,
+        sources,
+    }
 }
 
 /// The flow with its footnotes as numbered notes after a rule at the end, for writers that drop
@@ -247,6 +269,8 @@ struct Picture {
     start: usize,
     end: usize,
     alt: String,
+    /// The path (or URL) the document gives.
+    dest: String,
     /// The picture, or `None` when it couldn't be loaded.
     img: Option<craft_flow::Img>,
     /// The image (with blanks around it) is the whole text.
@@ -279,6 +303,7 @@ fn pictures(text: &str, marks: &[Span], load: &dyn Fn(&str) -> Option<Vec<u8>>) 
             end,
             alone: blank(&chars[..start]) && blank(&chars[end..]),
             alt: image.alt,
+            dest: image.dest,
             img,
         });
     }

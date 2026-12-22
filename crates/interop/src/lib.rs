@@ -10,6 +10,7 @@ mod cite;
 mod epub;
 mod flow;
 mod images;
+mod latex;
 mod pdf;
 
 use feuillet_core::Document;
@@ -144,12 +145,16 @@ pub fn export(
     format: Format,
     load: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Exported, Error> {
-    let (flow, problems) = to_flow(doc, load);
-    let bytes = write(doc, &flow, format)?;
-    Ok(Exported { bytes, problems })
+    let built = flow::build(doc, load);
+    let bytes = write(doc, &built, format)?;
+    Ok(Exported {
+        bytes,
+        problems: built.problems,
+    })
 }
 
-fn write(doc: &Document, flow: &craft_flow::Flow, format: Format) -> Result<Vec<u8>, Error> {
+fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>, Error> {
+    let flow = &built.flow;
     match format {
         Format::Docx => {
             brand::docx();
@@ -172,8 +177,9 @@ fn write(doc: &Document, flow: &craft_flow::Flow, format: Format) -> Result<Vec<
             epub::epub(flow, lang(doc).as_deref(), &now)
         }
         Format::Latex => {
-            let flow = flow::endnotes(flow);
-            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(&flow))).into_bytes())
+            let (flow, marks) = latex::mark(&flow::endnotes(flow), &built.sources);
+            let tex = brand::latex(craft_latex::export(&craft_flow::to_doc(&flow)));
+            Ok(latex::finish(tex, &marks, lang(doc).as_deref()).into_bytes())
         }
     }
 }

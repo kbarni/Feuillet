@@ -35,6 +35,7 @@ enum Cmd {
     Duplicate,
     FrontMatter(Option<String>),
     Insert(u8),
+    ReplaceDocument(Document),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -62,6 +63,7 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
         (0u8..6).prop_map(Cmd::Insert),
+        start_doc().prop_map(Cmd::ReplaceDocument),
     ]
 }
 
@@ -105,7 +107,7 @@ fn special(n: u8) -> NewBlock {
     }
 }
 
-fn start_doc() -> impl Strategy<Value = Document> {
+pub fn start_doc() -> impl Strategy<Value = Document> {
     let block = prop_oneof![
         3 => "[a-zé ]{0,8}".prop_map(|l| NewBlock::new(BlockKind::Paragraph, l)),
         1 => (0u8..6).prop_map(special),
@@ -116,7 +118,7 @@ fn start_doc() -> impl Strategy<Value = Document> {
 
 /// What every edit must keep: depths that follow from the blocks above, whole table grids, and no marks
 /// in source.
-fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
+pub fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
     let mut max = 0;
     for b in doc.blocks() {
         prop_assert!(b.depth <= max, "a block deeper than its place allows");
@@ -207,6 +209,10 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
+        Cmd::ReplaceDocument(d) => {
+            let blocks = d.blocks().iter().map(NewBlock::from).collect();
+            ed.replace_document(blocks, d.front_matter.clone(), t);
+        }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);

@@ -1926,6 +1926,7 @@ name = "feuillet-store"
 version = "0.0.1"
 dependencies = [
  "directories",
+ "sha2",
  "tempfile",
 ]
 

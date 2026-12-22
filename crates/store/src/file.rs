@@ -65,7 +65,7 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
     Some((m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
 }
 
-fn read_text(path: &Path) -> Result<String, ReadError> {
+pub(crate) fn read_text(path: &Path) -> Result<String, ReadError> {
     let bytes = fs::read(path).map_err(ReadError::Io)?;
     String::from_utf8(bytes).map_err(|_| ReadError::NotText)
 }

@@ -84,7 +84,7 @@ impl Editor {
         self.typing_marks = None;
     }
 
-    fn clamp(&self, pos: Pos) -> Pos {
+    pub(crate) fn clamp(&self, pos: Pos) -> Pos {
         match self.doc.get(pos.block) {
             Some(b) => Pos::new(
                 pos.block,
@@ -253,7 +253,12 @@ impl Editor {
 
     // ---- edits ----------------------------------------------------------------------------------------
 
-    fn run(&mut self, op: Op) -> Result<(), OpError> {
+    /// A fresh id for a block about to be inserted.
+    pub(crate) fn new_block_id(&mut self) -> BlockId {
+        self.doc.new_id()
+    }
+
+    pub(crate) fn run(&mut self, op: Op) -> Result<(), OpError> {
         op.apply(&mut self.doc)?;
         self.pending.push(op);
         Ok(())
@@ -261,7 +266,7 @@ impl Editor {
 
     /// Runs `f` as one transaction; `f` returns the selection after the edit. If any op fails, everything
     /// `f` applied is rolled back.
-    fn edit(
+    pub(crate) fn edit(
         &mut self,
         kind: EditKind,
         now: f64,
@@ -312,7 +317,7 @@ impl Editor {
         Ok(())
     }
 
-    fn set_depth_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
+    pub(crate) fn set_depth_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
         let from = self.block(block)?.depth;
         if from != to {
             self.run(Op::SetDepth { block, from, to })?;
@@ -320,11 +325,16 @@ impl Editor {
         Ok(())
     }
 
-    fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
+    pub(crate) fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
         self.doc.get(id).ok_or(OpError::NoSuchBlock(id))
     }
 
-    fn delete_text(&mut self, block: BlockId, from: usize, to: usize) -> Result<(), OpError> {
+    pub(crate) fn delete_text(
+        &mut self,
+        block: BlockId,
+        from: usize,
+        to: usize,
+    ) -> Result<(), OpError> {
         if from >= to {
             return Ok(());
         }
@@ -365,7 +375,7 @@ impl Editor {
         Ok(len)
     }
 
-    fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
+    pub(crate) fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
         let from = self.block(block)?.kind.clone();
         if to.is_source() {
             self.set_spans_op(block, Vec::new())?;
@@ -376,7 +386,7 @@ impl Editor {
         Ok(())
     }
 
-    fn set_indent_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
+    pub(crate) fn set_indent_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
         let from = self.block(block)?.indent;
         if from != to {
             self.run(Op::SetIndent { block, from, to })?;
@@ -384,7 +394,7 @@ impl Editor {
         Ok(())
     }
 
-    fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
+    pub(crate) fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
         let from = self.block(block)?.spans.clone();
         if from != to {
             self.run(Op::SetSpans { block, from, to })?;
@@ -1385,7 +1395,7 @@ impl Editor {
         });
     }
 
-    fn remove_op(&mut self, at: usize) -> Result<(), OpError> {
+    pub(crate) fn remove_op(&mut self, at: usize) -> Result<(), OpError> {
         let b = &self.doc.blocks()[at];
         let op = Op::RemoveBlock {
             at,

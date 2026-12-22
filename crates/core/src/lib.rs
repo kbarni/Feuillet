@@ -5,6 +5,7 @@
 //! the caller, in seconds, so undo grouping stays testable.
 
 pub mod attrs;
+pub mod diff;
 pub mod editor;
 pub mod find;
 pub mod history;
@@ -14,6 +15,7 @@ pub mod model;
 pub mod numbering;
 pub mod ops;
 pub mod props;
+pub mod replace;
 pub mod selection;
 pub mod slash;
 pub mod spans;

@@ -1,8 +1,10 @@
 //! Behaviour tests for the editing core.
 
 mod blocks;
+mod diff;
 mod editing;
 mod formatting;
 mod kinds;
 mod props;
+mod replace;
 mod undo_props;

@@ -37,8 +37,8 @@ pub enum Motion {
 
 #[derive(Debug)]
 pub struct Editor {
-    doc: Document,
-    sel: Selection,
+    pub(crate) doc: Document,
+    pub(crate) sel: Selection,
     history: History,
     /// Ops of the edit in progress, recorded as one transaction.
     pending: Vec<Op>,
@@ -253,7 +253,7 @@ impl Editor {
 
     // ---- edits ----------------------------------------------------------------------------------------
 
-    fn run(&mut self, op: Op) -> Result<(), OpError> {
+    pub(crate) fn run(&mut self, op: Op) -> Result<(), OpError> {
         op.apply(&mut self.doc)?;
         self.pending.push(op);
         Ok(())
@@ -261,7 +261,7 @@ impl Editor {
 
     /// Runs `f` as one transaction; `f` returns the selection after the edit. If any op fails, everything
     /// `f` applied is rolled back.
-    fn edit(
+    pub(crate) fn edit(
         &mut self,
         kind: EditKind,
         now: f64,
@@ -320,11 +320,16 @@ impl Editor {
         Ok(())
     }
 
-    fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
+    pub(crate) fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
         self.doc.get(id).ok_or(OpError::NoSuchBlock(id))
     }
 
-    fn delete_text(&mut self, block: BlockId, from: usize, to: usize) -> Result<(), OpError> {
+    pub(crate) fn delete_text(
+        &mut self,
+        block: BlockId,
+        from: usize,
+        to: usize,
+    ) -> Result<(), OpError> {
         if from >= to {
             return Ok(());
         }
@@ -339,7 +344,7 @@ impl Editor {
         })
     }
 
-    fn insert_plain(
+    pub(crate) fn insert_plain(
         &mut self,
         block: BlockId,
         at: usize,
@@ -365,7 +370,7 @@ impl Editor {
         Ok(len)
     }
 
-    fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
+    pub(crate) fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
         let from = self.block(block)?.kind.clone();
         if to.is_source() {
             self.set_spans_op(block, Vec::new())?;
@@ -384,7 +389,7 @@ impl Editor {
         Ok(())
     }
 
-    fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
+    pub(crate) fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
         let from = self.block(block)?.spans.clone();
         if from != to {
             self.run(Op::SetSpans { block, from, to })?;
@@ -609,6 +614,9 @@ impl Editor {
     /// quote it leaves the list (outdenting a nested item first). At the start of a heading, it pushes the
     /// heading down and leaves an empty paragraph above.
     pub fn newline(&mut self, now: f64) {
+        if self.math_fence(now) {
+            return;
+        }
         if !self.sel.is_caret()
             || self
                 .doc
@@ -1513,6 +1521,13 @@ impl Editor {
 
     fn apply_input_rules(&mut self, now: f64) {
         let pos = self.sel.head;
+        let after_space = self
+            .doc
+            .get(pos.block)
+            .is_some_and(|b| b.text.ends_with(' '));
+        if after_space && self.math_fence(now) {
+            return;
+        }
         let Some(b) = self.doc.get(pos.block) else {
             return;
         };

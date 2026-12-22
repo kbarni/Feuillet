@@ -35,6 +35,10 @@ enum Cmd {
     Duplicate,
     FrontMatter(Option<String>),
     Insert(u8),
+    InlineMath,
+    LeaveBlock,
+    EquationLabel(u8),
+    Complete(usize),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -62,6 +66,10 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
         (0u8..6).prop_map(Cmd::Insert),
+        Just(Cmd::InlineMath),
+        Just(Cmd::LeaveBlock),
+        (0u8..3).prop_map(Cmd::EquationLabel),
+        (0usize..4).prop_map(Cmd::Complete),
     ]
 }
 
@@ -207,6 +215,25 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
+        Cmd::InlineMath => ed.toggle_inline_math(t),
+        Cmd::LeaveBlock => ed.leave_block(t),
+        Cmd::EquationLabel(n) => {
+            let block = ed.selection().head.block;
+            // Refused labels must leave the document alone: covered by the undo check.
+            let _ = ed.set_equation_label(block, ["", "a", "é b"][*n as usize % 3], t);
+        }
+        // Like a suggestion accepted: not across a table's separators, which it never is asked to be.
+        Cmd::Complete(n) => {
+            let head = ed.selection().head;
+            let from = head.offset.saturating_sub(*n);
+            let ok = ed.doc().get(head.block).is_some_and(|b| {
+                let mut typed = b.text.chars().skip(from).take(head.offset - from);
+                b.kind != BlockKind::Divider && !typed.any(table::is_sep)
+            });
+            if ok {
+                ed.complete_typed(from, head.offset, "\\frac{}{}", 6, t);
+            }
+        }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/gui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -14,6 +14,7 @@ feuillet-core = { path = "crates/core" }
 feuillet-md = { path = "crates/md" }
 feuillet-store = { path = "crates/store" }
 feuillet-interop = { path = "crates/interop" }
+feuillet-math = { path = "crates/math" }
 # craft-libs: headless crates only, all at this one commit (design §5.5); moving it is its own change.
 craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-wordmodel = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
@@ -23,6 +24,7 @@ craft-odf = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30ab
 craft-html = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["flow"] }
 craft-latex = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-math = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-epub = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 directories = "6.0"
 nucleo-matcher = "0.3"
@@ -31,6 +33,9 @@ typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-layout = "0.15.1"
 typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fonts"] }
+# Formulas as bitmaps: the outlines typst lays out, filled (both are in typst's own tree already).
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+ttf-parser = "0.25"
 # Citations: the engine typst itself uses, with its bundled CSL styles and locales.
 hayagriva = "0.10.1"
 # Dates (CLAUDE.md rule 16): the modification time an EPUB must carry.

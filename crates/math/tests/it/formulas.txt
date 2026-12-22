@@ -1,0 +1,19 @@
+g_s = g_0 + m \frac{A \cdot h}{c_s}
+\sum_{i=1}^{n} x_i^2 = \int_0^\infty e^{-x^2}\,dx
+\left( \frac{a}{b} \right)^{2} + \left\{ (x+\frac12) \right. - \left. \frac{\partial f}{\partial x}\right|_{x=0}
+\begin{pmatrix} a & b \\ c & d \end{pmatrix} \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix} \begin{vmatrix} a & b \\ c & d \end{vmatrix}
+f(x) = \begin{cases} x^2 & \text{if } x > 0 \\ 0 & \text{otherwise, $x\le 0$} \end{cases}
+\begin{aligned} a &= b + c \\ &= d - \frac{e}{f} & x &\ge y \end{aligned}
+\hat{x} + \bar{y} + \vec{v} + \dot{q} + \ddot q + \widehat{abc} + \tilde n
+\mathbb{R}^n \ni \mathbf{x}, \mathcal{L}, \mathfrak{g}, \mathrm{d}x, \mathit{ab}, \mathsf{T}, \boldsymbol\beta
+\underbrace{a+b+c}_{\text{total}} \overbrace{x+y}^{n} \overline{AB} \underline{z}
+\binom{n}{k} \sqrt[3]{x} \sqrt{\frac{a}{b}} f'(x) + g''^2
+\lim_{x \to 0} \sin x \quad \max_i a_i \operatorname*{argmax}_\theta L \operatorname{rank} A
+\big( \Big( \bigg( \Bigg( x \Bigg) \bigg) \Big) \big) \big| x \big|
+a \not= b, a \not\in B, 1{,}5 + a/b, |x| - x*y, A \mid B, f\colon X \to Y
+\xrightarrow[b]{\text{heat}} \stackrel{?}{=} \underset{x}{\min} a \pmod{n}
+\begin{array}{l|cr} a & b & c \\ aaa & bbb & ccc \end{array}
+\displaystyle \frac{\text{Été}}{\text{hiver}} \Gamma \Delta \alpha \beta \epsilon \varepsilon \phi \varphi
+a = b \\ c = d
+E = mc^2 \tag{A} \label{eq:e}
+\prod_{\substack{i<j \\ j<k}} x_{ij} \iint_S \oint_C

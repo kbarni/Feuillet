@@ -1898,18 +1898,31 @@ dependencies = [
  "craft-html",
  "craft-latex",
  "craft-markdown",
+ "craft-math",
  "craft-odf",
  "craft-wordmodel",
  "craft-xml",
  "feuillet-core",
+ "feuillet-math",
  "feuillet-md",
  "hayagriva",
  "proptest",
  "tempfile",
  "typst",
- "typst-kit",
  "typst-layout",
  "typst-pdf",
+]
+
+[[package]]
+name = "feuillet-math"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "tiny-skia",
+ "ttf-parser",
+ "typst",
+ "typst-kit",
+ "typst-layout",
 ]
 
 [[package]]

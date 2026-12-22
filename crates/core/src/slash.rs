@@ -65,6 +65,11 @@ pub fn entries() -> Vec<SlashEntry> {
             &["hr", "rule", "separator", "séparateur", "ligne"],
             BlockAction::Divider,
         ),
+        e(
+            "Formula",
+            &["math", "equation", "latex", "formule", "équation"],
+            BlockAction::Insert(crate::math::formula()),
+        ),
     ]
 }
 

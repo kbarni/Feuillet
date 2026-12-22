@@ -46,110 +46,31 @@ pub(crate) struct Built {
 }
 
 pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
-    let mut sources = Vec::new();
+    let mut problems = Vec::new();
+    let cited = cite::cite(doc, load, &mut problems);
+    let mut c = Converter {
+        load,
+        cited,
+        sources: Vec::new(),
+        missing: 0,
+    };
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
-    let mut problems = Vec::new();
-    let mut cited = cite::cite(doc, load, &mut problems);
-    let mut missing = 0;
     for (i, b) in doc.blocks().iter().enumerate() {
-        if cited.refs_at == Some(i) {
+        if c.cited.refs_at == Some(i) {
             lists.end();
-            blocks.extend(cited.bibliography.iter().map(|r| FBlock::Para(para_of(r))));
+            blocks.extend(
+                c.cited
+                    .bibliography
+                    .iter()
+                    .map(|r| FBlock::Para(para_of(r))),
+            );
             continue;
         }
-        let list_id = match &b.kind {
-            BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
-            _ => {
-                lists.end();
-                0
-            }
-        };
-        match &b.kind {
-            BlockKind::Raw => blocks.extend(craft_markdown::parse(&b.text).blocks),
-            BlockKind::Divider => blocks.push(FBlock::Para(Para {
-                kind: Kind::Rule,
-                ..Para::default()
-            })),
-            kind => {
-                let mut p = Para {
-                    kind: match kind {
-                        BlockKind::Heading(n) => Kind::Heading((*n).clamp(1, 6)),
-                        BlockKind::Quote => Kind::Quote,
-                        _ => Kind::Normal,
-                    },
-                    ..Para::default()
-                };
-                if let BlockKind::ListItem { ordered, checked } = kind {
-                    p.list = Some(ListInfo {
-                        ordered: *ordered,
-                        level: b.indent.min(8),
-                        list: list_id,
-                        ..ListInfo::default()
-                    });
-                    if let Some(done) = checked {
-                        let mark = if *done { CHECKED } else { UNCHECKED };
-                        p.push_text(&format!("{mark} "), &Fmt::default());
-                    }
-                }
-                let pics = pictures(&b.text, &b.spans, load);
-                missing += pics.iter().filter(|p| p.img.is_none()).count();
-                let caption = match (&b.kind, pics.as_slice()) {
-                    (BlockKind::Paragraph, [pic]) if pic.alone && !pic.alt.trim().is_empty() => {
-                        Some(pic.alt.clone())
-                    }
-                    _ => None,
-                };
-                sources.extend(pics.iter().filter_map(|pic| {
-                    let img = pic.img.as_ref()?;
-                    Some((img.data.clone(), pic.dest.clone()))
-                }));
-                let mut subs: Vec<Sub> = pics
-                    .into_iter()
-                    .map(|pic| Sub {
-                        start: pic.start,
-                        end: pic.end,
-                        content: Content::Picture {
-                            img: pic.img,
-                            alt: pic.alt,
-                        },
-                    })
-                    .collect();
-                for c in cited.cites.remove(&i).unwrap_or_default() {
-                    subs.push(Sub {
-                        start: c.start,
-                        end: c.end,
-                        content: Content::Cite {
-                            runs: c.runs,
-                            note: c.note,
-                        },
-                    });
-                }
-                push_inlines(&mut p, &b.text, &b.spans, &subs);
-                if let Some(caption) = caption {
-                    p.align = Some(Align::Center);
-                    p.keep_next = true;
-                    blocks.push(FBlock::Para(p));
-                    let mut c = Para {
-                        align: Some(Align::Center),
-                        ..Para::default()
-                    };
-                    c.push_text(
-                        caption.trim(),
-                        &Fmt {
-                            italic: true,
-                            ..Fmt::default()
-                        },
-                    );
-                    blocks.push(FBlock::Para(c));
-                } else {
-                    blocks.push(FBlock::Para(p));
-                }
-            }
-        }
+        blocks.extend(c.block(i, b, &mut lists));
     }
-    if cited.refs_at.is_none() && !cited.bibliography.is_empty() {
-        if let Some(title) = &cited.title {
+    if c.cited.refs_at.is_none() && !c.cited.bibliography.is_empty() {
+        if let Some(title) = &c.cited.title {
             let mut h = Para {
                 kind: Kind::Heading(1),
                 ..Para::default()
@@ -157,10 +78,15 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
             h.push_text(title, &Fmt::default());
             blocks.push(FBlock::Para(h));
         }
-        blocks.extend(cited.bibliography.iter().map(|r| FBlock::Para(para_of(r))));
+        blocks.extend(
+            c.cited
+                .bibliography
+                .iter()
+                .map(|r| FBlock::Para(para_of(r))),
+        );
     }
-    if missing > 0 {
-        problems.insert(0, Problem::MissingImages(missing));
+    if c.missing > 0 {
+        problems.insert(0, Problem::MissingImages(c.missing));
     }
     let flow = Flow {
         blocks,
@@ -169,7 +95,111 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
     Built {
         flow,
         problems,
-        sources,
+        sources: c.sources,
+    }
+}
+
+/// Turns the document's blocks into flow blocks.
+struct Converter<'a> {
+    load: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    cited: cite::Cited,
+    /// Each embedded picture's bytes and path.
+    sources: Vec<(Arc<Vec<u8>>, String)>,
+    /// Images that couldn't be loaded.
+    missing: usize,
+}
+
+impl Converter<'_> {
+    /// The flow blocks of block `i`.
+    fn block(&mut self, i: usize, b: &feuillet_core::Block, lists: &mut Lists) -> Vec<FBlock> {
+        let list_id = match &b.kind {
+            BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
+            _ => {
+                lists.end();
+                0
+            }
+        };
+        let kind = match &b.kind {
+            BlockKind::Raw => return craft_markdown::parse(&b.text).blocks,
+            BlockKind::Divider => {
+                return vec![FBlock::Para(Para {
+                    kind: Kind::Rule,
+                    ..Para::default()
+                })];
+            }
+            kind => kind,
+        };
+        let mut p = Para {
+            kind: match kind {
+                BlockKind::Heading(n) => Kind::Heading((*n).clamp(1, 6)),
+                BlockKind::Quote => Kind::Quote,
+                _ => Kind::Normal,
+            },
+            ..Para::default()
+        };
+        if let BlockKind::ListItem { ordered, checked } = kind {
+            p.list = Some(ListInfo {
+                ordered: *ordered,
+                level: b.indent.min(8),
+                list: list_id,
+                ..ListInfo::default()
+            });
+            if let Some(done) = checked {
+                let mark = if *done { CHECKED } else { UNCHECKED };
+                p.push_text(&format!("{mark} "), &Fmt::default());
+            }
+        }
+        let pics = pictures(&b.text, &b.spans, self.load);
+        self.missing += pics.iter().filter(|p| p.img.is_none()).count();
+        let caption = match (&b.kind, pics.as_slice()) {
+            (BlockKind::Paragraph, [pic]) if pic.alone && !pic.alt.trim().is_empty() => {
+                Some(pic.alt.clone())
+            }
+            _ => None,
+        };
+        self.sources.extend(pics.iter().filter_map(|pic| {
+            let img = pic.img.as_ref()?;
+            Some((img.data.clone(), pic.dest.clone()))
+        }));
+        let mut subs: Vec<Sub> = pics
+            .into_iter()
+            .map(|pic| Sub {
+                start: pic.start,
+                end: pic.end,
+                content: Content::Picture {
+                    img: pic.img,
+                    alt: pic.alt,
+                },
+            })
+            .collect();
+        for c in self.cited.cites.remove(&i).unwrap_or_default() {
+            subs.push(Sub {
+                start: c.start,
+                end: c.end,
+                content: Content::Cite {
+                    runs: c.runs,
+                    note: c.note,
+                },
+            });
+        }
+        push_inlines(&mut p, &b.text, &b.spans, &subs);
+        let Some(caption) = caption else {
+            return vec![FBlock::Para(p)];
+        };
+        p.align = Some(Align::Center);
+        p.keep_next = true;
+        let mut c = Para {
+            align: Some(Align::Center),
+            ..Para::default()
+        };
+        c.push_text(
+            caption.trim(),
+            &Fmt {
+                italic: true,
+                ..Fmt::default()
+            },
+        );
+        vec![FBlock::Para(p), FBlock::Para(c)]
     }
 }
 

@@ -69,11 +69,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
 
 21. **No telemetry, no analytics, no crash upload.** Feuillet MUST NOT send document content, file names, paths,
     front matter, search queries, dictionary words or logs anywhere.
-22. **The only network request** the app makes on its own is the update check, which is **off by default**,
-    goes over HTTPS and sends nothing but a normal request. Remote images in documents are not loaded until
-    the user clicks them. Any other request (language packs, citation styles) MUST be triggered by an
-    explicit user action and say what it fetches. Adding a network request of any kind needs the person's
-    approval first.
+22. **The app uses the network only** for what a document shows (images on the web), for what the user starts
+    (such as clicking a link), and for the update check, which is **off by default**. Any other kind of request
+    needs the person's approval first.
 23. **Local data is limited and documented.** The app keeps only: preferences and recent/favourite paths in the
     config directory; the UI-state cache, search/link index and snapshots in the cache or data directory (from
     `directories::ProjectDirs::from("", "", "Feuillet")`, so the paths match `PRIVACY.md`; snapshots and the

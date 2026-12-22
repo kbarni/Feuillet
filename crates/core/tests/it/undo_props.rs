@@ -1,6 +1,7 @@
 //! Random edit sequences: the selection stays valid after each step, undoing everything gives back the
 //! original document, and redoing everything gives back the edited one.
 
+use feuillet_core::containers::callout;
 use feuillet_core::table::{self, Table};
 use feuillet_core::{
     Attrs, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection, model,
@@ -35,33 +36,38 @@ enum Cmd {
     Duplicate,
     FrontMatter(Option<String>),
     Insert(u8),
+    /// The commands of callouts, code blocks and footnotes.
+    Block(u8),
+    Drop((usize, usize, u8)),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
     prop_oneof![
-        ((0usize..8, 0usize..12), (0usize..8, 0usize..12)).prop_map(|(a, h)| Cmd::Select { a, h }),
-        "[a-zé e\u{301}\n.*_#>`=~-]{1,6}".prop_map(Cmd::Type),
-        Just(Cmd::Newline),
-        any::<bool>().prop_map(Cmd::Back),
-        any::<bool>().prop_map(Cmd::Del),
-        (0u8..8, any::<bool>()).prop_map(|(m, e)| Cmd::Move(m, e)),
-        (0u8..4).prop_map(Cmd::Kind),
-        Just(Cmd::Undo),
-        Just(Cmd::Redo),
-        (0u8..6).prop_map(Cmd::Mark),
-        any::<bool>().prop_map(Cmd::Link),
-        any::<bool>().prop_map(Cmd::Indent),
-        Just(Cmd::LineBreak),
-        Just(Cmd::Divider),
-        Just(Cmd::Check),
-        (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
-        (proptest::char::range('a', 'e'), any::<bool>()).prop_map(Cmd::Replace),
-        any::<bool>().prop_map(Cmd::MoveBlocks),
-        any::<bool>().prop_map(Cmd::MoveSection),
-        Just(Cmd::DeleteBlocks),
-        Just(Cmd::Duplicate),
-        proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
-        (0u8..6).prop_map(Cmd::Insert),
+        1 => ((0usize..8, 0usize..12), (0usize..8, 0usize..12)).prop_map(|(a, h)| Cmd::Select { a, h }),
+        1 => "[a-zé e\u{301}\n.*_#>`=~-]{1,6}".prop_map(Cmd::Type),
+        1 => Just(Cmd::Newline),
+        1 => any::<bool>().prop_map(Cmd::Back),
+        1 => any::<bool>().prop_map(Cmd::Del),
+        1 => (0u8..8, any::<bool>()).prop_map(|(m, e)| Cmd::Move(m, e)),
+        1 => (0u8..4).prop_map(Cmd::Kind),
+        1 => Just(Cmd::Undo),
+        1 => Just(Cmd::Redo),
+        1 => (0u8..6).prop_map(Cmd::Mark),
+        1 => any::<bool>().prop_map(Cmd::Link),
+        1 => any::<bool>().prop_map(Cmd::Indent),
+        1 => Just(Cmd::LineBreak),
+        1 => Just(Cmd::Divider),
+        1 => Just(Cmd::Check),
+        1 => (0usize..8, 0usize..12).prop_map(Cmd::CopyPaste),
+        1 => (proptest::char::range('a', 'e'), any::<bool>()).prop_map(Cmd::Replace),
+        1 => any::<bool>().prop_map(Cmd::MoveBlocks),
+        1 => any::<bool>().prop_map(Cmd::MoveSection),
+        1 => Just(Cmd::DeleteBlocks),
+        1 => Just(Cmd::Duplicate),
+        1 => proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
+        1 => (0u8..6).prop_map(Cmd::Insert),
+        3 => (0u8..12).prop_map(Cmd::Block),
+        1 => (0usize..8, 0usize..9, 0u8..4).prop_map(Cmd::Drop),
     ]
 }
 
@@ -141,6 +147,36 @@ fn pick(ed: &Editor, (b, o): (usize, usize)) -> Pos {
     Pos::new(blk.id, o.min(blk.char_len()))
 }
 
+fn block_command(ed: &mut Editor, n: u8, t: f64) {
+    let block = ed.selection().head.block;
+    let callout_of = ed.callout_of(block).unwrap_or(block);
+    match n {
+        0 => ed.wrap_in_callout(callout("tip", false), t),
+        1 => ed.wrap_in_callout(callout("note", true), t),
+        2 => ed.unwrap_callout(t),
+        3 => ed.set_callout_kind(callout_of, "bug", t),
+        4 => ed.set_collapsible(callout_of, true, t),
+        5 => ed.set_code_language(block, "python", t),
+        6 => ed.turn_into_code(t),
+        7 => {
+            ed.leave_source(t);
+        }
+        8 => {
+            ed.insert_footnote(t);
+        }
+        9 => ed.set_footnote_text("1", "é $x$", t),
+        10 => {
+            ed.delete_unused_footnotes(t);
+        }
+        _ => {
+            for c in "```js".chars() {
+                ed.type_text(&c.to_string(), t);
+            }
+            ed.newline(t);
+        }
+    }
+}
+
 fn run(ed: &mut Editor, c: &Cmd, t: f64) {
     const MOTIONS: [Motion; 8] = [
         Motion::Left,
@@ -207,6 +243,12 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
+        Cmd::Block(n) => block_command(ed, *n, t),
+        Cmd::Drop((b, to, depth)) => {
+            let from = pick(ed, (*b, 0)).block;
+            let before = ed.doc().blocks().get(*to).map(|b| b.id);
+            ed.drop_blocks(from, from, before, Some(*depth), t);
+        }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);

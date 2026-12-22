@@ -86,8 +86,9 @@ impl BlockKind {
     }
 
     /// Whether "turn into" applies: the block is a run of text that can become a paragraph, a heading…
+    /// A footnote's definition stays one: its reference would point to nothing.
     pub fn converts(&self) -> bool {
-        self.is_text() && !self.is_isolated()
+        self.is_text() && !self.is_isolated() && !matches!(self, BlockKind::FootnoteDef { .. })
     }
 
     /// Whether the block keeps its text to itself: Backspace and Delete at its edges don't join it with

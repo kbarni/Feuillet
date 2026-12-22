@@ -1,8 +1,9 @@
 //! The `/` menu: its entries and how a typed query picks them. Entry names are English keys; the front end
 //! translates them and matches the query against both.
 
+use crate::containers::callout;
 use crate::editor::BlockAction;
-use crate::model::BlockKind;
+use crate::model::{BlockKind, NewBlock};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SlashEntry {
@@ -64,6 +65,31 @@ pub fn entries() -> Vec<SlashEntry> {
             "Divider",
             &["hr", "rule", "separator", "séparateur", "ligne"],
             BlockAction::Divider,
+        ),
+        e(
+            "Callout",
+            &["encadré", "note", "attention", "admonition", "warning"],
+            BlockAction::Wrap(callout("note", false)),
+        ),
+        e(
+            "Toggle",
+            &["repliable", "collapsible", "fold", "details", "encadré"],
+            BlockAction::Wrap(callout("note", true)),
+        ),
+        e(
+            "Code block",
+            &["bloc de code", "source", "```", "programme"],
+            BlockAction::Insert(NewBlock::new(
+                BlockKind::Code {
+                    info: String::new(),
+                },
+                "",
+            )),
+        ),
+        e(
+            "Footnote",
+            &["note de bas de page", "fn", "renvoi"],
+            BlockAction::Footnote,
         ),
     ]
 }

@@ -2,7 +2,7 @@
 //! M2) the palette all read this one table, so a shortcut shown is the shortcut that works.
 
 use egui::{Key, KeyboardShortcut, Modifiers};
-use feuillet_core::{BlockKind, Editor, Mark};
+use feuillet_core::{Align, BlockKind, Editor, Mark, TableAction, table_edit};
 
 use crate::i18n::tr;
 
@@ -26,6 +26,11 @@ pub enum Command {
     Checklist,
     Quote,
     Divider,
+    InsertTable,
+    /// Works on the table the caret is in.
+    Table(TableAction),
+    /// Opens the table menu; handled by the view.
+    TableMenu,
     ToggleChecked,
     Indent,
     Outdent,
@@ -58,7 +63,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 46] = [
+pub const ALL: [Command; 66] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::Export,
@@ -105,6 +110,27 @@ pub const ALL: [Command; 46] = [
     Command::Outdent,
     Command::LineBreak,
     Command::PastePlain,
+    Command::InsertTable,
+    Command::TableMenu,
+    // After Indent and Outdent, which Tab finds first and which do the same in a table.
+    Command::Table(TableAction::NextCell),
+    Command::Table(TableAction::PreviousCell),
+    Command::Table(TableAction::RowAbove),
+    Command::Table(TableAction::RowBelow),
+    Command::Table(TableAction::DeleteRow),
+    Command::Table(TableAction::MoveRowUp),
+    Command::Table(TableAction::MoveRowDown),
+    Command::Table(TableAction::ColumnLeft),
+    Command::Table(TableAction::ColumnRight),
+    Command::Table(TableAction::DeleteColumn),
+    Command::Table(TableAction::MoveColumnLeft),
+    Command::Table(TableAction::MoveColumnRight),
+    Command::Table(TableAction::SortAscending),
+    Command::Table(TableAction::SortDescending),
+    Command::Table(TableAction::Align(Align::None)),
+    Command::Table(TableAction::Align(Align::Left)),
+    Command::Table(TableAction::Align(Align::Center)),
+    Command::Table(TableAction::Align(Align::Right)),
 ];
 
 /// Extra keys for a command, besides its main shortcut (not shown).
@@ -135,6 +161,28 @@ impl Command {
             Command::Checklist => tr("Turn into checklist"),
             Command::Quote => tr("Turn into quote"),
             Command::Divider => tr("Insert divider"),
+            Command::InsertTable => tr("Insert table"),
+            Command::TableMenu => tr("Table options…"),
+            Command::Table(action) => match action {
+                TableAction::NextCell => tr("Go to next cell"),
+                TableAction::PreviousCell => tr("Go to previous cell"),
+                TableAction::RowAbove => tr("Insert row above"),
+                TableAction::RowBelow => tr("Insert row below"),
+                TableAction::ColumnLeft => tr("Insert column left"),
+                TableAction::ColumnRight => tr("Insert column right"),
+                TableAction::DeleteRow => tr("Delete row"),
+                TableAction::DeleteColumn => tr("Delete column"),
+                TableAction::MoveRowUp => tr("Move row up"),
+                TableAction::MoveRowDown => tr("Move row down"),
+                TableAction::MoveColumnLeft => tr("Move column left"),
+                TableAction::MoveColumnRight => tr("Move column right"),
+                TableAction::SortAscending => tr("Sort table by this column, ascending"),
+                TableAction::SortDescending => tr("Sort table by this column, descending"),
+                TableAction::Align(Align::None) => tr("Default column alignment"),
+                TableAction::Align(Align::Left) => tr("Align column left"),
+                TableAction::Align(Align::Center) => tr("Center column"),
+                TableAction::Align(Align::Right) => tr("Align column right"),
+            },
             Command::ToggleChecked => tr("Check or uncheck"),
             Command::Indent => tr("Indent"),
             Command::Outdent => tr("Outdent"),
@@ -189,7 +237,16 @@ impl Command {
             Command::NumberedList => k(ctrl_shift, Key::Num7),
             Command::Checklist => k(ctrl_shift, Key::Num9),
             Command::Quote => k(ctrl_shift, Key::Period),
-            Command::Divider => return None,
+            Command::Divider | Command::InsertTable | Command::TableMenu => return None,
+            Command::Table(action) => match action {
+                TableAction::NextCell => k(Modifiers::NONE, Key::Tab),
+                TableAction::PreviousCell => k(Modifiers::SHIFT, Key::Tab),
+                TableAction::MoveColumnLeft => k(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft),
+                TableAction::MoveColumnRight => {
+                    k(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowRight)
+                }
+                _ => return None,
+            },
             Command::ToggleChecked => k(ctrl, Key::Enter),
             Command::Indent => k(Modifiers::NONE, Key::Tab),
             Command::Outdent => k(Modifiers::SHIFT, Key::Tab),
@@ -300,8 +357,19 @@ impl Command {
             Command::DuplicateBlocks => ed.duplicate_blocks(now),
             Command::DeleteBlocks => ed.delete_blocks(now),
             Command::ToggleChecked => ed.toggle_checked(now),
-            Command::Indent => ed.indent(1, now),
-            Command::Outdent => ed.indent(-1, now),
+            Command::InsertTable => ed.insert_block(table_edit::new_table(3, 3), now),
+            Command::Table(action) => return ed.table_action(action, now),
+            // In a table, Tab goes through the cells.
+            Command::Indent => {
+                if !ed.table_action(TableAction::NextCell, now) {
+                    ed.indent(1, now);
+                }
+            }
+            Command::Outdent => {
+                if !ed.table_action(TableAction::PreviousCell, now) {
+                    ed.indent(-1, now);
+                }
+            }
             Command::LineBreak => ed.line_break(now),
             _ => return false,
         }

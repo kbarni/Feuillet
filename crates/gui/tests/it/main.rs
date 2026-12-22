@@ -11,3 +11,4 @@ mod outline;
 mod palette;
 mod parts;
 mod properties;
+mod tables;

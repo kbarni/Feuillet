@@ -5,4 +5,5 @@ mod editing;
 mod formatting;
 mod kinds;
 mod props;
+mod tables;
 mod undo_props;

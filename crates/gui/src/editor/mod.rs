@@ -6,6 +6,7 @@ mod find;
 mod handles;
 mod layout;
 mod parts;
+mod table;
 
 use std::sync::Arc;
 
@@ -133,6 +134,7 @@ pub struct EditorView {
     /// Where the block handle was drawn last frame; presses there are the handle's, not the text's.
     handle_rect: Option<Rect>,
     folds: Folds,
+    table_ui: table::TableUi,
     pub stats: Stats,
 }
 
@@ -166,6 +168,7 @@ impl EditorView {
             block_menu: None,
             handle_rect: None,
             folds: Folds::default(),
+            table_ui: table::TableUi::default(),
             stats: Stats::default(),
         }
     }
@@ -226,6 +229,7 @@ impl EditorView {
                 self.paint(ui, viewport, tokens);
                 // After the page's own response, so the handle gets the pointer over it.
                 self.block_handles(ui, id, width, tokens);
+                self.table_buttons(ui, id, tokens);
 
                 let caret = self
                     .caret_rect(self.editor.selection().head)
@@ -266,6 +270,7 @@ impl EditorView {
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
                 self.block_menu(ui);
+                self.table_menu(ui, tokens);
             });
     }
 
@@ -338,6 +343,8 @@ impl EditorView {
     pub fn run_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
         match cmd {
             Command::Link => self.open_link_editor(),
+            Command::Table(_) | Command::TableMenu if !self.in_table() => self.not_in_table(),
+            Command::TableMenu => self.open_table_menu(ctx, table::Focus::Actions),
             Command::PastePlain => {
                 self.plain_paste = Some(ctx.cumulative_pass_nr());
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
@@ -627,7 +634,9 @@ impl EditorView {
             return;
         };
         let before: Vec<char> = b.text.chars().take(head.offset).collect();
+        // A block of another kind can't go in a cell.
         let opens = b.kind.is_text()
+            && !matches!(b.kind, BlockKind::Table(_))
             && before.last() == Some(&'/')
             && before
                 .len()
@@ -729,6 +738,9 @@ impl EditorView {
         {
             let blocks = blocks.clone();
             self.editor.insert_fragment(&blocks, now);
+            return;
+        }
+        if self.paste_tabs(s, plain, now) {
             return;
         }
         if !plain
@@ -835,7 +847,9 @@ impl EditorView {
     }
 
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
-        if let Some(cmd) = Command::for_key(key, m) {
+        // A table's shortcuts keep their usual meaning elsewhere.
+        let applies = |c: &Command| !matches!(c, Command::Table(_)) || self.in_table();
+        if let Some(cmd) = Command::for_key(key, m).filter(applies) {
             self.run_command(ui.ctx(), cmd, now);
             return;
         }
@@ -918,7 +932,8 @@ impl EditorView {
 
         // A press on a menu, toolbar or popover above the page belongs to it.
         let on_page = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
-        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos));
+        let on_handle =
+            self.handle_rect.is_some_and(|r| r.contains(pos)) || self.table_ui.contains(pos);
         if pressed && on_page && !on_handle && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
@@ -948,6 +963,8 @@ impl EditorView {
                         .get(hit.block)
                         .map_or("", |b| b.text.as_str());
                     let (a, b) = text::word_at(t, hit.offset);
+                    let (first, last) = self.editor.cell_bounds(hit);
+                    let (a, b) = (a.max(first), b.min(last));
                     let (s, e) = (Pos::new(hit.block, a), Pos::new(hit.block, b));
                     (
                         Selection { anchor: s, head: e },
@@ -955,8 +972,9 @@ impl EditorView {
                     )
                 }
                 3 => {
-                    let len = self.editor.doc().get(hit.block).map_or(0, |b| b.char_len());
-                    let (s, e) = (Pos::new(hit.block, 0), Pos::new(hit.block, len));
+                    // The whole block, or the cell in a table.
+                    let (a, b) = self.editor.cell_bounds(hit);
+                    let (s, e) = (Pos::new(hit.block, a), Pos::new(hit.block, b));
                     (
                         Selection { anchor: s, head: e },
                         DragMode::Block { start: s, end: e },
@@ -988,7 +1006,7 @@ impl EditorView {
                     let t = doc.get(hit.block).map_or("", |b| b.text.as_str());
                     let (a, b) = match mode {
                         DragMode::Word { .. } => text::word_at(t, hit.offset),
-                        _ => (0, text::char_len(t)),
+                        _ => self.editor.cell_bounds(hit),
                     };
                     if forward {
                         Selection {
@@ -1312,18 +1330,12 @@ impl EditorView {
                 }),
                 _ => {}
             });
+            if let Some(t) = &p.table {
+                self.expose_table(&mut a11y, id, p, t, (top, bottom));
+                continue;
+            }
             for (k, part) in p.parts.iter().enumerate() {
-                let node = part_node_id(node, k);
-                if p.parts.len() > 1 {
-                    // A table's cells, inside the table's node.
-                    let cells = a11y.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(a11y.max_rect())
-                            .accessibility_parent(block_node_id(id, p.id)),
-                    );
-                    let r = cells.interact(part.area.translate(at.to_vec2()), node, Sense::hover());
-                    r.widget_info(|| WidgetInfo::new(Role::Cell));
-                }
+                let node = part_node_id(node, p, k);
                 egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
                     &ctx,
                     node,
@@ -1357,6 +1369,7 @@ impl EditorView {
         Some(egui::accesskit::TextPosition {
             node: part_node_id(
                 block_node_id(editor, b.id),
+                b,
                 parts::part_of(&b.parts, pos.offset),
             )
             .with(lc.row)
@@ -1394,6 +1407,9 @@ impl EditorView {
                 let r = Rect::from_min_size(at, vec2(w, b.height)).expand2(vec2(8.0, 4.0));
                 painter.rect_filled(r, 4.0, tokens.raw_bg);
             }
+            if let Some(t) = &b.table {
+                table::paint_back(painter, t, at, tokens);
+            }
             if let Some(bar) = &self.find {
                 for (from, to, current) in bar.in_block(b.id) {
                     let color = if current {
@@ -1409,22 +1425,28 @@ impl EditorView {
                 }
             }
             if let Some((from, to, nl)) = sel.range_in_block(doc, i) {
-                let nl = (nl && b.parts.len() == 1).then_some(tokens.body_size * 0.35);
+                let in_table = b.table.is_some();
+                let more = nl || i > 0 && sel.range_in_block(doc, i - 1).is_some();
+                let nl = (nl && !in_table).then_some(tokens.body_size * 0.35);
                 for p in &b.parts {
-                    for r in parts::selection_rects(p, from, to, nl) {
+                    let rects = if in_table {
+                        table::cell_selection(p, from, to, more)
+                    } else {
+                        parts::selection_rects(p, from, to, nl)
+                    };
+                    for r in rects {
                         painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
                     }
                 }
             }
             paint_marker(painter, b, at, tokens);
+            if let Some(t) = &b.table {
+                table::paint_front(painter, t, at, tokens);
+            }
             for p in &b.parts {
-                if b.parts.len() > 1 {
-                    painter.rect_stroke(
-                        p.area.translate(at.to_vec2()),
-                        0.0,
-                        Stroke::new(1.0, tokens.divider),
-                        egui::StrokeKind::Middle,
-                    );
+                // Most cells of a long table are out of view.
+                if b.table.is_some() && !ui.clip_rect().intersects(p.area.translate(at.to_vec2())) {
+                    continue;
                 }
                 painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
             }
@@ -1521,9 +1543,14 @@ fn clipboard_text(blocks: &[NewBlock]) -> String {
     }
 }
 
-/// The accessibility node id of a part of a block: the block's own for text in one piece.
-fn part_node_id(block: egui::Id, part: usize) -> egui::Id {
-    if part == 0 { block } else { block.with(part) }
+/// The accessibility node id of a part of block `b`, whose node is `block`: the block's own for its first
+/// part, except in a table, where cells are nodes inside it.
+fn part_node_id(block: egui::Id, b: &Placed, part: usize) -> egui::Id {
+    if part == 0 && b.table.is_none() {
+        block
+    } else {
+        block.with(part)
+    }
 }
 
 /// The accessibility node id of a block inside the editor.

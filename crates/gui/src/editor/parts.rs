@@ -32,6 +32,15 @@ impl Map {
         Self { start, atoms }
     }
 
+    /// Moves the part's place in the block by `by` chars.
+    fn shift(&mut self, by: usize) {
+        self.start += by;
+        for a in &mut self.atoms {
+            a.start += by;
+            a.end += by;
+        }
+    }
+
     pub fn atoms(&self) -> &[Atom] {
         &self.atoms
     }
@@ -87,6 +96,13 @@ impl Part {
             galley,
             map,
         }
+    }
+
+    /// Moves the part `by` chars further in the block's text.
+    pub fn shift(&mut self, by: usize) {
+        self.start += by;
+        self.end += by;
+        self.map.shift(by);
     }
 
     /// Horizontal distance from `x` to the part.

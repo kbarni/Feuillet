@@ -3,6 +3,7 @@
 
 use crate::editor::BlockAction;
 use crate::model::BlockKind;
+use crate::table_edit::new_table;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SlashEntry {
@@ -64,6 +65,11 @@ pub fn entries() -> Vec<SlashEntry> {
             "Divider",
             &["hr", "rule", "separator", "séparateur", "ligne"],
             BlockAction::Divider,
+        ),
+        e(
+            "Table",
+            &["tableau", "grid", "grille"],
+            BlockAction::Insert(new_table(3, 3)),
         ),
     ]
 }

@@ -10,6 +10,7 @@ use feuillet_core::numbering::{Numbers, Target};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
 use super::parts::{Atom, Map, Part};
+use super::table::{TableLayout, table_parts};
 use crate::fonts::Faces;
 use crate::i18n::tr;
 use crate::theme::Tokens;
@@ -78,6 +79,8 @@ pub struct Placed {
     pub indent: f32,
     /// The text; never empty.
     pub parts: Vec<Part>,
+    /// A table's grid and caption.
+    pub table: Option<TableLayout>,
     pub marker: Marker,
     /// Inside a folded callout: takes no room and is not drawn.
     pub hidden: bool,
@@ -236,6 +239,11 @@ impl Layout {
             if !reused {
                 laid_out += 1;
                 let line_h = tokens.body_size * tokens.line_height;
+                let old_table = if same_shape {
+                    self.blocks.get_mut(i).and_then(|p| p.table.take())
+                } else {
+                    None
+                };
                 let text = BlockText {
                     ctx,
                     block: b,
@@ -244,12 +252,13 @@ impl Layout {
                     preedit: pre.map(|(p, s)| (p.offset, s)),
                     active,
                 };
-                let (parts, height) = block_parts(&text, text_w);
+                let (parts, height, table) = block_parts(&text, text_w, old_table);
                 let refs = parts
                     .iter()
                     .flat_map(|p| p.map.atoms())
                     .filter(|a| matches!(a.token, Token::Ref { .. } | Token::Footnote { .. }))
                     .map(|a| (a.token.clone(), shown(&a.token, &self.numbers)))
+                    .chain(table.iter().flat_map(|t| t.refs.iter().cloned()))
                     .collect();
                 let placed = Placed {
                     id: b.id,
@@ -258,6 +267,7 @@ impl Layout {
                     x,
                     indent,
                     parts,
+                    table,
                     marker: Marker::None,
                     hidden: false,
                     has_preedit: pre.is_some(),
@@ -346,52 +356,47 @@ pub struct BlockText<'a> {
     pub active: Option<usize>,
 }
 
-/// Lays out a block's text in `width`: its parts and the height they take.
-fn block_parts(text: &BlockText<'_>, width: f32) -> (Vec<Part>, f32) {
+/// Lays out a block's text in `width`: its parts, the height they take, and a table's grid. `old` is the
+/// table's last layout.
+fn block_parts(
+    text: &BlockText<'_>,
+    width: f32,
+    old: Option<TableLayout>,
+) -> (Vec<Part>, f32, Option<TableLayout>) {
     let len = text.block.char_len();
     match &text.block.kind {
-        BlockKind::Table(_) => table_parts(text, width),
+        BlockKind::Table(t) => {
+            let (parts, height, table) = table_parts(text, t, width, old);
+            (parts, height, Some(table))
+        }
         _ => {
             let part = text.part(0, len, width, Vec2::ZERO);
             let height = part.galley.size().y;
-            (vec![part], height)
+            (vec![part], height, None)
         }
     }
-}
-
-/// A table's cells in columns of the same width.
-fn table_parts(text: &BlockText<'_>, width: f32) -> (Vec<Part>, f32) {
-    let rows = table::grid(&text.block.text);
-    let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-    let pad = text.tokens.cell_pad;
-    let col_w = width / cols as f32;
-    let mut parts = Vec::new();
-    let mut y = 0.0;
-    for row in rows {
-        let from = parts.len();
-        let mut height = 0.0_f32;
-        for (c, cell) in row.into_iter().enumerate() {
-            let at = Vec2::new(col_w * c as f32 + pad, y + pad);
-            let part = text.part(cell.start, cell.end, col_w - 2.0 * pad, at);
-            height = height.max(part.galley.size().y + 2.0 * pad);
-            parts.push(part);
-        }
-        for (c, p) in parts[from..].iter_mut().enumerate() {
-            p.area = egui::Rect::from_min_size(
-                egui::pos2(col_w * c as f32, y),
-                Vec2::new(col_w, height),
-            );
-        }
-        y += height;
-    }
-    (parts, y)
 }
 
 impl BlockText<'_> {
     /// Lays out chars `start..end` of the text in `width`, at `at` in the block.
     pub fn part(&self, start: usize, end: usize, width: f32, at: Vec2) -> Part {
+        self.part_aligned(start, end, width, at, egui::Align::LEFT)
+    }
+
+    /// [`BlockText::part`] with its lines aligned on `at`: their left edge, their middle or their right edge.
+    pub fn part_aligned(
+        &self,
+        start: usize,
+        end: usize,
+        width: f32,
+        at: Vec2,
+        align: egui::Align,
+    ) -> Part {
         let (mut job, map) = self.job(start, end);
         job.wrap.max_width = width.max(20.0);
+        job.halign = align;
+        // So the caret moves when a space is typed at the end of a line that isn't left-aligned.
+        job.keep_trailing_whitespace = align != egui::Align::LEFT;
         let galley = self.ctx.fonts_mut(|f| f.layout_job(job));
         Part::new(start, end, at, galley, map)
     }
@@ -471,7 +476,7 @@ impl BlockText<'_> {
 }
 
 /// The text an inline element is drawn as.
-fn shown(token: &Token, numbers: &Numbers) -> String {
+pub fn shown(token: &Token, numbers: &Numbers) -> String {
     match token {
         Token::Math { tex, .. } => tex.clone(),
         Token::Footnote { label } => numbers

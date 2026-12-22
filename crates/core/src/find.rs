@@ -20,7 +20,7 @@ pub struct Match {
 }
 
 /// A char without case or accent, one char for one char so offsets stay the same.
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     let mut lower = c.to_lowercase();
     let l = match (lower.next(), lower.next()) {
         (Some(l), None) => l,

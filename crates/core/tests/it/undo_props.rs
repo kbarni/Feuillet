@@ -3,7 +3,8 @@
 
 use feuillet_core::table::{self, Table};
 use feuillet_core::{
-    Attrs, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection, model,
+    Align, Attrs, BlockId, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection,
+    TableAction, model,
 };
 use proptest::prelude::*;
 
@@ -35,6 +36,41 @@ enum Cmd {
     Duplicate,
     FrontMatter(Option<String>),
     Insert(u8),
+    Table(TableAction),
+    PasteTabs(String),
+    Caption(String, String),
+}
+
+const TABLE_ACTIONS: [TableAction; 15] = [
+    TableAction::NextCell,
+    TableAction::PreviousCell,
+    TableAction::RowAbove,
+    TableAction::RowBelow,
+    TableAction::ColumnLeft,
+    TableAction::ColumnRight,
+    TableAction::DeleteRow,
+    TableAction::DeleteColumn,
+    TableAction::MoveRowUp,
+    TableAction::MoveRowDown,
+    TableAction::MoveColumnLeft,
+    TableAction::MoveColumnRight,
+    TableAction::SortAscending,
+    TableAction::SortDescending,
+    TableAction::Align(Align::Right),
+];
+
+/// The number of cells in each row of a table.
+fn shape(text: &str) -> Vec<usize> {
+    table::grid(text).iter().map(Vec::len).collect()
+}
+
+/// The tables of a document and their shapes.
+fn shapes(doc: &Document) -> Vec<(BlockId, Vec<usize>)> {
+    let tables = doc.blocks().iter();
+    tables
+        .filter(|b| matches!(b.kind, BlockKind::Table(_)))
+        .map(|b| (b.id, shape(&b.text)))
+        .collect()
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -62,6 +98,12 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
         (0u8..6).prop_map(Cmd::Insert),
+        // Three of them, to have enough on the few tables there are.
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        "[a-c1-3\t\n]{1,8}".prop_map(Cmd::PasteTabs),
+        ("[a-c ]{0,4}", "[a-c:]{0,3}").prop_map(|(c, l)| Cmd::Caption(c, l)),
     ]
 }
 
@@ -121,9 +163,10 @@ fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
     for b in doc.blocks() {
         prop_assert!(b.depth <= max, "a block deeper than its place allows");
         max = model::max_depth_after(b);
-        if matches!(b.kind, BlockKind::Table(_)) {
-            let shape: Vec<usize> = table::grid(&b.text).iter().map(Vec::len).collect();
-            prop_assert_eq!(shape, vec![2, 2], "the grid changed: {:?}", &b.text);
+        if let BlockKind::Table(t) = &b.kind {
+            let cols = t.aligns.len();
+            let whole = cols > 0 && shape(&b.text).iter().all(|n| *n == cols);
+            prop_assert!(whole, "not {} columns: {:?}", cols, &b.text);
             let marked_sep = b.spans.iter().any(|s| {
                 let mut marked = b.text.chars().skip(s.start).take(s.end - s.start);
                 marked.any(table::is_sep)
@@ -206,6 +249,13 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::DeleteBlocks => ed.delete_blocks(t),
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
+        Cmd::Table(a) => {
+            ed.table_action(*a, t);
+        }
+        Cmd::PasteTabs(s) => ed.insert_text(s, t),
+        Cmd::Caption(caption, label) => {
+            let _ = ed.set_table_caption(ed.selection().head.block, caption, label, t);
+        }
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
@@ -226,10 +276,24 @@ proptest! {
         let mut ed = Editor::new(start.clone());
         for (i, c) in cmds.iter().enumerate() {
             // Alternate short and long pauses so some steps join bursts and some don't.
+            let before = shapes(ed.doc());
             run(&mut ed, c, i as f64 * if i % 3 == 0 { 2.0 } else { 0.2 });
             prop_assert!(ed.selection().is_valid(ed.doc()), "invalid selection after {:?}", c);
             prop_assert!(!ed.doc().is_empty());
             check_structure(ed.doc())?;
+            // Only the table commands and pastes change a grid.
+            let may_change = matches!(
+                c,
+                Cmd::Table(_) | Cmd::PasteTabs(_) | Cmd::CopyPaste(_) | Cmd::Undo | Cmd::Redo
+            );
+            for (id, shape) in shapes(ed.doc()) {
+                let old = before.iter().find(|(b, _)| *b == id);
+                prop_assert!(
+                    may_change || old.is_none_or(|(_, s)| *s == shape),
+                    "{:?} changed the grid",
+                    c
+                );
+            }
         }
         // Trailing undos are part of the sequence: go to the furthest state first.
         while ed.can_redo() {

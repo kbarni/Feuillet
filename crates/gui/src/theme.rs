@@ -38,6 +38,10 @@ pub struct Tokens {
     pub container_indent: f32,
     /// Room between a table cell's edges and its text.
     pub cell_pad: f32,
+    /// Background of a table's header row.
+    pub table_head: Color32,
+    /// The narrowest a table column gets when the page has room, so an empty cell can be clicked.
+    pub table_min_col: f32,
     pub caret_width: f32,
     /// Caret blinking, from egui's text cursor settings; durations in seconds.
     pub caret_blink: bool,
@@ -107,6 +111,8 @@ impl Tokens {
             quote_indent: 18.0,
             container_indent: 18.0,
             cell_pad: 6.0,
+            table_head: code_bg,
+            table_min_col: 64.0,
             caret_width: 2.0,
             caret_blink: v.text_cursor.blink,
             caret_on: v.text_cursor.on_duration,

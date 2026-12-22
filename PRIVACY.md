@@ -68,7 +68,7 @@ The folders are normally:
 
 On Linux, the `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` variables change these locations. A
 Flatpak or other sandbox keeps them inside the sandbox's own folder (for Flatpak,
-`~/.var/app/<app id>/`).
+`~/.var/app/io.github.kbarni.Feuillet/`).
 
 **Snapshots and the library index contain the text of your documents.** They are stored only on your
 computer, with permissions that only your user account can read, but anyone who can read your user folder can

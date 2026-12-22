@@ -1,0 +1,27 @@
+# Packages and releases
+
+`.github/workflows/release.yml` builds:
+
+| Package | Built from | Runs on |
+|---|---|---|
+| `feuillet_VERSION-1_amd64.deb` | `[package.metadata.deb]` in `crates/gui/Cargo.toml` | Ubuntu 24.04+, Debian 13+ (x86-64) |
+| `Feuillet-VERSION-x86_64.flatpak` | `flatpak/` | Any x86-64 Linux with Flatpak (the runtime comes from Flathub) |
+| `Feuillet-VERSION-x86_64-setup.exe` | `windows/feuillet.iss` (Inno Setup) | 64-bit Windows 10 and 11 |
+| `Feuillet-VERSION-universal.dmg` | `macos/` | macOS 11+, Apple silicon and Intel |
+
+## Making a release
+
+1. Set `version` in the root `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, commit, and push.
+2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`. The tag must match the version.
+3. The workflow runs the tests, builds the packages and makes a **draft** release with them and `SHA256SUMS`.
+   Try the packages, edit the notes, then publish the draft on GitHub.
+
+To build the packages without a release, run the workflow by hand from the Actions tab; they are the run's
+artifacts. A pull request that changes `packaging/` or the workflow builds them too.
+
+## Not signed yet
+
+The packages carry no paid certificate, so the systems warn on first start:
+
+- **Windows:** SmartScreen says the publisher is unknown: *More info*, then *Run anyway*.
+- **macOS:** Gatekeeper blocks the app: *System Settings → Privacy & Security → Open Anyway*.

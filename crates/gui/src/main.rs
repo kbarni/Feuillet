@@ -2,6 +2,9 @@
 //! unless it is inside the current one). With no argument, the last library and document.
 //! `feuillet --sample N` opens a generated sample document of N blocks, which is not saved.
 
+// Without this, Windows opens a console window next to the app. Debug builds keep it, for their messages.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::{Path, PathBuf};
 
 use feuillet_gui::{app::App, fonts, sample};

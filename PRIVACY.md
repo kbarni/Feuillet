@@ -15,8 +15,9 @@ its properties (front matter such as title, tags, language and bibliography), is
 Images you insert, paste or drop into a document are copied into an `attachments/` folder next to it, under
 their own name (with a number when another file has it), and a pasted bitmap as `image.png`; an image already in
 the document's folder is used where it is. Each copy is written under a hidden temporary name first, like a
-save. Removing an image from a document, or undoing its insertion, leaves its file in `attachments/`. Feuillet
-writes nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
+save. Removing an image from a document, or undoing its insertion, leaves its file in `attachments/`. A link to
+a block adds a short name (` ^abc123`) at the end of that block, in the document. Feuillet writes nothing else
+into your folders. Opening a document doesn't change it: Feuillet saves a document only
 after you edit it, half a second after your last keystroke. Each save first writes a hidden temporary file
 (`.name.md.feuillet-….tmp`) in the same folder and then renames it over the document, so a crash never leaves
 half a file; the temporary file exists only for that moment. If another program changes a document while
@@ -62,7 +63,6 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Preferences | Settings, library folders, recent and favourite documents (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary | config |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
-| Library index | Titles, links, backlinks, tasks and a search index of your documents' text | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |
 
@@ -78,9 +78,13 @@ On Linux, the `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` variables 
 Flatpak or other sandbox keeps them inside the sandbox's own folder (for Flatpak,
 `~/.var/app/<app id>/`).
 
-**The version history and the library index contain the text of your documents.** They are stored only on
-your computer. On Linux, BSD and macOS their folders and files can be read by your user account only (and the
-computer's administrators); on Windows they have the permissions of your user profile. They are not encrypted.
+**The version history contains the text of your documents.** It is stored only on your computer. On Linux,
+BSD and macOS its folders and files can be read by your user account only (and the
+computer's administrators); on Windows they have the permissions of your user profile. The history is not encrypted.
+
+**Links, backlinks and search** use an index of your library: the titles, headings, links and text of its
+documents. Feuillet reads the documents when it starts, and again when they change, and keeps the index in
+memory only: it is never written to disk and is gone when you quit. What you search for is not kept either.
 
 ### Version history
 
@@ -105,8 +109,7 @@ in it says which document it belongs to.
 
 Quit Feuillet first.
 
-- **View state and library index:** delete the cache folder. Feuillet rebuilds the index from your documents
-  at the next start. You lose only scroll positions and folded blocks.
+- **View state:** delete the cache folder. You lose only scroll positions and folded blocks.
 - **Version history of one document:** with the document open, run *Delete this document's history…* (from
   the command palette, or the button in *Version history*). This works while Feuillet runs. A new version is kept
   the next time you edit or open the document.

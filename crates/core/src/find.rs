@@ -21,6 +21,9 @@ pub struct Match {
 
 /// A char without case or accent, one char for one char so offsets stay the same.
 pub(crate) fn fold(c: char) -> char {
+    if c.is_ascii() {
+        return c.to_ascii_lowercase();
+    }
     let mut lower = c.to_lowercase();
     let l = match (lower.next(), lower.next()) {
         (Some(l), None) => l,
@@ -52,40 +55,75 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// A text to look for, prepared once for searching many texts.
+#[derive(Clone, Debug)]
+pub struct Query {
+    chars: Vec<char>,
+    opts: FindOptions,
+}
+
+impl Query {
+    pub fn new(query: &str, opts: FindOptions) -> Self {
+        let chars = query.chars().map(|c| norm(c, opts)).collect();
+        Self { chars, opts }
+    }
+
+    /// An empty query finds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.chars.is_empty()
+    }
+
+    /// The matches in `text` as char ranges, in order, not overlapping.
+    pub fn find_in(&self, text: &str) -> Vec<(usize, usize)> {
+        let q = &self.chars;
+        let mut out = Vec::new();
+        if q.is_empty() || text.len() < q.len() {
+            return out;
+        }
+        // Folding keeps one char for one char, so offsets in `t` are offsets in the text.
+        let t: Vec<char> = text.chars().map(|c| norm(c, self.opts)).collect();
+        let mut i = 0;
+        while i + q.len() <= t.len() {
+            let hit = t[i] == q[0] && t[i..i + q.len()] == q[..];
+            let bounded = !self.opts.whole_word
+                || ((i == 0 || !is_word(t[i - 1]))
+                    && t.get(i + q.len()).is_none_or(|c| !is_word(*c)));
+            if hit && bounded {
+                out.push((i, i + q.len()));
+                i += q.len();
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+}
+
+fn norm(c: char, opts: FindOptions) -> char {
+    if opts.exact { c } else { fold(c) }
+}
+
 /// Every match of `query` in `doc`, in document order, not overlapping. An empty query finds nothing.
 pub fn find_all(doc: &Document, query: &str, opts: FindOptions) -> Vec<Match> {
-    let norm = |c: char| if opts.exact { c } else { fold(c) };
-    let q: Vec<char> = query.chars().map(norm).collect();
+    let query = Query::new(query, opts);
     let mut out = Vec::new();
-    if q.is_empty() {
+    if query.is_empty() {
         return out;
     }
     for b in doc.blocks() {
         if b.kind == BlockKind::Divider {
             continue;
         }
-        // Folding keeps one char for one char, so offsets in `t` are offsets in the text.
-        let t: Vec<char> = b.text.chars().map(norm).collect();
-        if t.len() < q.len() {
-            continue;
-        }
-        let mut i = 0;
-        while i + q.len() <= t.len() {
-            let hit = t[i] == q[0] && t[i..i + q.len()] == q[..];
-            let bounded = !opts.whole_word
-                || ((i == 0 || !is_word(t[i - 1]))
-                    && t.get(i + q.len()).is_none_or(|c| !is_word(*c)));
-            if hit && bounded {
-                out.push(Match {
+        out.extend(
+            query
+                .find_in(&b.text)
+                .into_iter()
+                .map(|(start, end)| Match {
                     block: b.id,
-                    start: i,
-                    end: i + q.len(),
-                });
-                i += q.len();
-            } else {
-                i += 1;
-            }
-        }
+                    start,
+                    end,
+                }),
+        );
     }
     out
 }

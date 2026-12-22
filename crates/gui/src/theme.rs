@@ -273,8 +273,16 @@ impl Tokens {
             Token::Ref { .. } => f.color = self.link,
             Token::Image { .. } => f.color = self.muted,
             Token::Math { .. } => f.italics = true,
-            Token::Attrs(_) => {}
+            Token::Attrs(_) | Token::BlockId(_) => {}
         }
         f
+    }
+
+    /// Changes the format of a link whose target doesn't exist: italic and not underlined as well as
+    /// muted, so colour isn't the only sign.
+    pub fn missing_link(&self, f: &mut TextFormat) {
+        f.color = self.muted;
+        f.italics = true;
+        f.underline = Stroke::NONE;
     }
 }

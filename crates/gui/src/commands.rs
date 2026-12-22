@@ -52,7 +52,14 @@ pub enum Command {
     Replace,
     FindNext,
     FindPrevious,
+    /// Follow the link at the caret, copy a link to its block; handled by the view.
+    FollowLink,
+    CopyBlockLink,
     /// App commands, handled by the app.
+    SearchLibrary,
+    ToggleBacklinks,
+    GoBack,
+    GoForward,
     Palette,
     NewDocument,
     FocusLibrary,
@@ -69,7 +76,13 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 70] = [
+pub const ALL: [Command; 76] = [
+    Command::SearchLibrary,
+    Command::ToggleBacklinks,
+    Command::GoBack,
+    Command::GoForward,
+    Command::FollowLink,
+    Command::CopyBlockLink,
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::History,
@@ -210,6 +223,12 @@ impl Command {
             Command::Replace => tr("Find and replace"),
             Command::FindNext => tr("Next match"),
             Command::FindPrevious => tr("Previous match"),
+            Command::FollowLink => tr("Follow link"),
+            Command::CopyBlockLink => tr("Copy link to this block"),
+            Command::SearchLibrary => tr("Search the library"),
+            Command::ToggleBacklinks => tr("Show or hide the documents that link here"),
+            Command::GoBack => tr("Go back"),
+            Command::GoForward => tr("Go forward"),
             Command::Palette => tr("Search commands and documents"),
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Go to the library"),
@@ -280,6 +299,15 @@ impl Command {
             Command::Replace => k(ctrl, Key::H),
             Command::FindNext => k(Modifiers::NONE, Key::F3),
             Command::FindPrevious => k(Modifiers::SHIFT, Key::F3),
+            Command::FollowLink => k(Modifiers::ALT, Key::Enter),
+            Command::CopyBlockLink => return None,
+            Command::SearchLibrary => k(ctrl_shift, Key::F),
+            Command::ToggleBacklinks => k(ctrl_shift, Key::L),
+            // On macOS, Option+arrow moves by words.
+            Command::GoBack if cfg!(target_os = "macos") => k(ctrl, Key::OpenBracket),
+            Command::GoForward if cfg!(target_os = "macos") => k(ctrl, Key::CloseBracket),
+            Command::GoBack => k(Modifiers::ALT, Key::ArrowLeft),
+            Command::GoForward => k(Modifiers::ALT, Key::ArrowRight),
             Command::Palette => k(ctrl, Key::P),
             Command::NewDocument => k(ctrl, Key::N),
             Command::FocusLibrary => k(ctrl_shift, Key::E),
@@ -337,6 +365,10 @@ impl Command {
         matches!(
             self,
             Command::Palette
+                | Command::SearchLibrary
+                | Command::ToggleBacklinks
+                | Command::GoBack
+                | Command::GoForward
                 | Command::NewDocument
                 | Command::FocusLibrary
                 | Command::ToggleOutline

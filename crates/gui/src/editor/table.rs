@@ -201,7 +201,10 @@ pub fn table_parts(
 }
 
 fn numbered(t: &Token) -> bool {
-    matches!(t, Token::Ref { .. } | Token::Footnote { .. })
+    matches!(
+        t,
+        Token::Ref { .. } | Token::Footnote { .. } | Token::Wiki(_)
+    )
 }
 
 /// Lays out one cell in `width`, with offsets from its own start.
@@ -418,6 +421,11 @@ pub struct TableUi {
 }
 
 impl TableUi {
+    /// Whether the menu is open.
+    pub fn is_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
     pub fn contains(&self, p: Pos2) -> bool {
         self.rects.iter().any(|r| r.contains(p))
     }

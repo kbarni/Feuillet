@@ -174,6 +174,7 @@ impl EditorView {
                         Command::DeleteBlocks,
                         Command::MoveUp,
                         Command::MoveDown,
+                        Command::CopyBlockLink,
                     ] {
                         if menu_entry(ui, cmd).clicked() {
                             run = Some(cmd);

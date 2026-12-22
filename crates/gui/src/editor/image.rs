@@ -108,6 +108,13 @@ pub struct ImageState {
     fields: Option<Fields>,
 }
 
+impl ImageState {
+    /// Whether the popover is open.
+    pub fn is_open(&self) -> bool {
+        self.fields.is_some()
+    }
+}
+
 // ---- layout ------------------------------------------------------------------------------------------
 
 /// The picture a block shows, placed in a text column of `width`.

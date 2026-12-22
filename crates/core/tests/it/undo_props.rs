@@ -41,6 +41,8 @@ enum Cmd {
     Table(TableAction),
     PasteTabs(String),
     Caption(String, String),
+    LinkAnchor,
+    Complete((usize, usize)),
 }
 
 const TABLE_ACTIONS: [TableAction; 15] = [
@@ -108,6 +110,8 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
         "[a-c1-3\t\n]{1,8}".prop_map(Cmd::PasteTabs),
         ("[a-c ]{0,4}", "[a-c:]{0,3}").prop_map(|(c, l)| Cmd::Caption(c, l)),
+        Just(Cmd::LinkAnchor),
+        (0usize..8, 0usize..12).prop_map(Cmd::Complete),
     ]
 }
 
@@ -276,6 +280,25 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
                 _ => {
                     let _ = ed.set_image_label(id, "x", t);
                 }
+            }
+        }
+        Cmd::LinkAnchor => {
+            ed.link_anchor(ed.selection().head.block, t);
+        }
+        Cmd::Complete(at) => {
+            let to = pick(ed, *at);
+            let from = Pos::new(to.block, to.offset.saturating_sub(3));
+            // Links are completed where text is typed, inside one cell of a table.
+            let one_text = ed.doc().get(to.block).is_some_and(|b| {
+                let typed = b
+                    .text
+                    .chars()
+                    .skip(from.offset)
+                    .take(to.offset - from.offset);
+                b.kind.is_text() && !typed.into_iter().any(table::is_sep)
+            });
+            if one_text {
+                ed.complete_typed(from, to, "[[N]]", true, t);
             }
         }
         Cmd::Replace((c, long)) => {

@@ -3,4 +3,5 @@
 mod attachments;
 mod files;
 mod history;
+mod index;
 mod library;

@@ -25,6 +25,8 @@ pub enum Token {
     Ref { label: String },
     /// Attributes at the end of a heading: `{#sec:intro}`.
     Attrs(Attrs),
+    /// ` ^id` at the end of a paragraph or list item: the name links to the block use.
+    BlockId(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -87,7 +89,8 @@ pub fn tokens(block: &Block) -> Vec<Found> {
 
 /// [`tokens`] for a block's parts.
 pub fn tokens_in(kind: &BlockKind, text: &str, spans: &[Span]) -> Vec<Found> {
-    if !kind.is_text() || !(text.contains(['@', '{']) || spans.iter().any(|s| s.mark == Mark::Raw))
+    if !kind.is_text()
+        || !(text.contains(['@', '{', '^']) || spans.iter().any(|s| s.mark == Mark::Raw))
     {
         return Vec::new();
     }
@@ -149,6 +152,18 @@ pub fn tokens_in(kind: &BlockKind, text: &str, spans: &[Span]) -> Vec<Found> {
             });
         }
     }
+    if matches!(kind, BlockKind::Paragraph | BlockKind::ListItem { .. })
+        && let Some((start, id)) = trailing_block_id(&chars)
+        // `10 m ^2` is more likely a power than a name.
+        && (id.len() >= 4 || (id.len() >= 2 && id.contains(|c: char| c.is_ascii_alphabetic())))
+        && !(start..chars.len()).any(covered)
+    {
+        out.push(Found {
+            start,
+            end: chars.len(),
+            token: Token::BlockId(id),
+        });
+    }
     out.sort_by_key(|f| f.start);
     let mut last = 0;
     out.retain(|f| {
@@ -159,6 +174,19 @@ pub fn tokens_in(kind: &BlockKind, text: &str, spans: &[Span]) -> Vec<Found> {
         ok
     });
     out
+}
+
+/// The block id at the end of a text (`Some text ^abc12`): where it starts, blanks before it included, and
+/// the id without its `^`.
+pub fn trailing_block_id(chars: &[char]) -> Option<(usize, String)> {
+    let caret = chars.iter().rposition(|c| *c == '^')?;
+    let id: String = chars[caret + 1..].iter().collect();
+    let valid = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let start = chars[..caret]
+        .iter()
+        .rposition(|c| !c.is_whitespace())
+        .map(|i| i + 1)?;
+    (valid && start < caret).then_some((start, id))
 }
 
 /// The length of a reference label at the start of `chars`: `fig:x-1`, without final punctuation.

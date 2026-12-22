@@ -37,6 +37,8 @@ hayagriva = "0.10.1"
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 # Clipboard HTML for smart paste (egui hands over text only); already in the build through egui-winit.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+# Encoding pasted pictures as PNG; already in the build through epaint.
+png = "0.18"
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"

@@ -9,4 +9,5 @@ mod icon;
 mod interop;
 mod outline;
 mod palette;
+mod pictures;
 mod properties;

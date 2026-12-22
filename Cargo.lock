@@ -1883,6 +1883,7 @@ dependencies = [
  "feuillet-store",
  "fontique",
  "nucleo-matcher",
+ "png",
  "rfd",
  "tempfile",
 ]

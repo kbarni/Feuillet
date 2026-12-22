@@ -2,6 +2,7 @@
 //! file (to notice changes made by other programs), and preferences. Nothing here writes next to the
 //! user's documents except the documents themselves (CLAUDE.md, rule 23).
 
+pub mod attachments;
 pub mod file;
 pub mod library;
 pub mod prefs;

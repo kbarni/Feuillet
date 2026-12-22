@@ -18,12 +18,14 @@ feuillet-store.workspace = true
 feuillet-interop.workspace = true
 rfd.workspace = true
 arboard.workspace = true
+png.workspace = true
 fontique.workspace = true
 nucleo-matcher.workspace = true
 eframe.workspace = true
 egui.workspace = true
 
 [dev-dependencies]
+png.workspace = true
 tempfile.workspace = true
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
 

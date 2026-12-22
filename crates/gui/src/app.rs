@@ -290,6 +290,7 @@ impl App {
                     if let Some(notice) = self.view.notice.take() {
                         self.set_notice(notice);
                     }
+                    self.take_pasted_picture(now);
                 } else {
                     self.empty_state(ui);
                 }

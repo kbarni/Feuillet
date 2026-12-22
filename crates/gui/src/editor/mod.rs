@@ -14,7 +14,9 @@ use egui::{
     ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use feuillet_core::slash::{self, SlashEntry};
-use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
+use feuillet_core::{
+    BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, Span, text,
+};
 
 use crate::commands::Command;
 use crate::i18n::tr;
@@ -92,6 +94,9 @@ pub struct EditorView {
     pub html_clipboard: HtmlClipboard,
     /// A message for the user (what a paste couldn't bring in), for the app to show.
     pub notice: Option<String>,
+    /// A picture pasted from the clipboard, for the app to save into the document's attachments (the
+    /// editor writes no files); `insert_picture` then puts its reference at the caret.
+    pub pasted_picture: Option<std::sync::Arc<egui::ColorImage>>,
     layout: Layout,
     /// Screen position of the document's top-left corner in the last frame.
     origin: Pos2,
@@ -139,6 +144,7 @@ impl EditorView {
             editor,
             html_clipboard: HtmlClipboard::None,
             notice: None,
+            pasted_picture: None,
             layout: Layout::default(),
             origin: Pos2::ZERO,
             preedit: None,
@@ -513,6 +519,7 @@ impl EditorView {
                     self.paste(&s, plain, now);
                     self.after_edit();
                 }
+                Event::PasteImage(picture) => self.pasted_picture = Some(picture),
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     if text.is_empty() {
                         self.preedit = None;
@@ -697,6 +704,19 @@ impl EditorView {
             }
         }
         self.editor.insert_text(s, now);
+    }
+
+    /// Inserts a picture's reference at the caret: `path` is relative to the document's folder.
+    pub fn insert_picture(&mut self, path: &str, now: f64) {
+        let text = format!("![]({path})");
+        let len = text.chars().count();
+        let block = NewBlock::new(BlockKind::Paragraph, text).spans(vec![Span {
+            start: 0,
+            end: len,
+            mark: Mark::Raw,
+        }]);
+        self.editor.insert_fragment(&[block], now);
+        self.after_edit();
     }
 
     /// Inserts HTML as blocks, and says what it couldn't bring in. `false` (nothing inserted) when it

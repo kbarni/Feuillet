@@ -12,8 +12,9 @@ usage statistics or crash reports.
 
 Each document is a single `.md` file in a folder you chose. Everything that belongs to the document, including
 its properties (front matter such as title, tags, language and bibliography), is written in that file.
-Images you paste or drop into a document are copied into an `attachments/` folder next to it. Feuillet
-writes nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
+Pictures you paste into a document are saved as PNG files in an `attachments/` folder next to it, named
+after their content (`image-….png`); removing a picture from the text, or undoing the paste, leaves its file
+there for you to delete. Feuillet writes nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
 after you edit it, half a second after your last keystroke. Each save first writes a hidden temporary file
 (`.name.md.feuillet-….tmp`) in the same folder and then renames it over the document, so a crash never leaves
 half a file; the temporary file exists only for that moment. If another program changes a document while

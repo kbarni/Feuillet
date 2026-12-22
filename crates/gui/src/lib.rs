@@ -8,6 +8,7 @@ pub mod i18n;
 mod interop;
 pub mod outline;
 pub mod palette;
+mod pictures;
 pub mod properties;
 pub mod sample;
 pub mod session;

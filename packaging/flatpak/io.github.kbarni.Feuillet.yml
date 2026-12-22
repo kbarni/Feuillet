@@ -16,8 +16,10 @@ finish-args:
   - --share=ipc
   - --device=dri
   # The library is a folder the user names, and saves write a temporary file next to the document, so the
-  # portal's one-file access is not enough. No --share=network: the app makes no network request.
+  # portal's one-file access is not enough.
   - --filesystem=home
+  # For the images a document shows from the web (see PRIVACY.md).
+  - --share=network
 modules:
   - name: feuillet
     buildsystem: simple

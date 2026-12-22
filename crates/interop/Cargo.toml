@@ -16,6 +16,8 @@ craft-markdown.workspace = true
 craft-odf.workspace = true
 craft-html.workspace = true
 craft-latex.workspace = true
+craft-epub.workspace = true
+chrono.workspace = true
 hayagriva.workspace = true
 typst.workspace = true
 typst-pdf.workspace = true
@@ -23,6 +25,8 @@ typst-layout.workspace = true
 typst-kit.workspace = true
 
 [dev-dependencies]
+craft-epub.workspace = true
+craft-xml.workspace = true
 craft-odf.workspace = true
 craft-flow.workspace = true
 feuillet-md.workspace = true

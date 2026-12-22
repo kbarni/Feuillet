@@ -7,6 +7,7 @@
 
 mod brand;
 mod cite;
+mod epub;
 mod flow;
 mod images;
 mod pdf;
@@ -29,15 +30,18 @@ pub enum Format {
     Html,
     /// A LaTeX article that compiles with any TeX distribution. Export only.
     Latex,
+    /// An EPUB 3 e-book. Export only.
+    Epub,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [
+    pub const ALL: [Format; 6] = [
         Format::Docx,
         Format::Pdf,
         Format::Odt,
         Format::Html,
         Format::Latex,
+        Format::Epub,
     ];
 
     /// The file extension, without the dot.
@@ -48,6 +52,7 @@ impl Format {
             Format::Odt => "odt",
             Format::Html => "html",
             Format::Latex => "tex",
+            Format::Epub => "epub",
         }
     }
 
@@ -162,6 +167,10 @@ fn write(doc: &Document, flow: &craft_flow::Flow, format: Format) -> Result<Vec<
             let flow = flow::endnotes(flow);
             Ok(brand::html(craft_html::doc::export_flow(&flow, &lang)).into_bytes())
         }
+        Format::Epub => {
+            let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S").to_string();
+            epub::epub(flow, lang(doc).as_deref(), &now)
+        }
         Format::Latex => {
             let flow = flow::endnotes(flow);
             Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(&flow))).into_bytes())
@@ -191,7 +200,7 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             craft_flow::from_doc(&word)
         }
         Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes))),
-        Format::Pdf | Format::Odt | Format::Latex => {
+        Format::Pdf | Format::Odt | Format::Latex | Format::Epub => {
             return Err(Error::Read(format!(
                 "{} files can't be imported yet",
                 format.extension()

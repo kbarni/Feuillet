@@ -329,6 +329,7 @@ impl App {
             Command::Export => self.export_dialog(feuillet_interop::Format::Docx),
             Command::ExportPdf => self.export_dialog(feuillet_interop::Format::Pdf),
             Command::ExportOdt => self.export_dialog(feuillet_interop::Format::Odt),
+            Command::ExportEpub => self.export_dialog(feuillet_interop::Format::Epub),
             Command::ExportHtml => self.export_dialog(feuillet_interop::Format::Html),
             Command::ExportLatex => self.export_dialog(feuillet_interop::Format::Latex),
             Command::Import => self.import_dialog(),

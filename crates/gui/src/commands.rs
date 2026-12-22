@@ -52,17 +52,19 @@ pub enum Command {
     Export,
     ExportPdf,
     ExportOdt,
+    ExportEpub,
     ExportHtml,
     ExportLatex,
     Import,
 }
 
-pub const ALL: [Command; 45] = [
+pub const ALL: [Command; 46] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::Export,
     Command::ExportPdf,
     Command::ExportOdt,
+    Command::ExportEpub,
     Command::ExportHtml,
     Command::ExportLatex,
     Command::Import,
@@ -156,6 +158,7 @@ impl Command {
             Command::Export => tr("Export as Word document (.docx)…"),
             Command::ExportPdf => tr("Export as PDF…"),
             Command::ExportOdt => tr("Export as OpenDocument text (.odt)…"),
+            Command::ExportEpub => tr("Export as e-book (.epub)…"),
             Command::ExportHtml => tr("Export as web page (.html)…"),
             Command::ExportLatex => tr("Export as LaTeX (.tex)…"),
             Command::Import => tr("Import a document (.docx, .html)…"),
@@ -211,6 +214,7 @@ impl Command {
             Command::Import
             | Command::ExportPdf
             | Command::ExportOdt
+            | Command::ExportEpub
             | Command::ExportHtml
             | Command::ExportLatex => return None,
         })
@@ -263,6 +267,7 @@ impl Command {
                 | Command::Export
                 | Command::ExportPdf
                 | Command::ExportOdt
+                | Command::ExportEpub
                 | Command::ExportHtml
                 | Command::ExportLatex
                 | Command::Import

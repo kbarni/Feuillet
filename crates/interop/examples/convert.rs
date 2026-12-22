@@ -1,11 +1,11 @@
 //! Converts between Markdown and DOCX as Feuillet's export and import do:
-//! `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or `.pdf`, `.odt`, `.html`, `.tex`) writes the file;
+//! `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or `.pdf`, `.odt`, `.html`, `.tex`, `.epub`) writes the file;
 //! `cargo run -p feuillet-interop --example convert -- IN.docx` prints the Markdown it imports as, and
 //! what it couldn't bring over.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: convert IN.md OUT.(docx|pdf|odt|html|tex) | convert IN.docx";
+    let usage = "usage: convert IN.md OUT.(docx|pdf|odt|html|tex|epub) | convert IN.(docx|html)";
     let input = args.next().ok_or(usage)?;
     if input.ends_with(".docx") || input.ends_with(".html") {
         let format = if input.ends_with(".html") {

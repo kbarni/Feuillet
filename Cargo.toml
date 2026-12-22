@@ -22,6 +22,8 @@ craft-markdown = { git = "https://github.com/storytold/craft-libs", rev = "c7f3c
 craft-odf = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["text"] }
 craft-html = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["flow"] }
 craft-latex = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-epub = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 directories = "6.0"
 nucleo-matcher = "0.3"
 # PDF export (design §5.6, option A): typst compiled in-process, system fonts only (no embedded fonts).
@@ -31,6 +33,8 @@ typst-layout = "0.15.1"
 typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fonts"] }
 # Citations: the engine typst itself uses, with its bundled CSL styles and locales.
 hayagriva = "0.10.1"
+# Dates (CLAUDE.md rule 16): the modification time an EPUB must carry.
+chrono = { version = "0.4", default-features = false, features = ["now"] }
 # Clipboard HTML for smart paste (egui hands over text only); already in the build through egui-winit.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.

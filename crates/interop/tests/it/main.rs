@@ -2,6 +2,7 @@
 
 mod cite;
 mod docx;
+mod epub;
 mod formats;
 mod html;
 mod images;

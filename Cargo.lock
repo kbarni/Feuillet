@@ -1085,6 +1085,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-epub"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
+dependencies = [
+ "craft-xml",
+ "craft-zip",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-flow"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=c7f3ca30aba60683533097983e3a3a18eace6348#c7f3ca30aba60683533097983e3a3a18eace6348"
@@ -1881,13 +1891,16 @@ dependencies = [
 name = "feuillet-interop"
 version = "0.0.1"
 dependencies = [
+ "chrono",
  "craft-docx",
+ "craft-epub",
  "craft-flow",
  "craft-html",
  "craft-latex",
  "craft-markdown",
  "craft-odf",
  "craft-wordmodel",
+ "craft-xml",
  "feuillet-core",
  "feuillet-md",
  "hayagriva",

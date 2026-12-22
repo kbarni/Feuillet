@@ -36,6 +36,7 @@ fn every_export_names_feuillet_and_never_the_library_it_came_from()
         Format::Html,
         Format::Latex,
         Format::Pdf,
+        Format::Epub,
     ] {
         let bytes = export(&doc(), format, &no_images)?.bytes;
         let haystack = String::from_utf8_lossy(&bytes);
@@ -44,6 +45,7 @@ fn every_export_names_feuillet_and_never_the_library_it_came_from()
         let part = match format {
             Format::Docx => Some("docProps/app.xml"),
             Format::Odt => Some("meta.xml"),
+            Format::Epub => Some("OEBPS/content.opf"),
             _ => None,
         };
         if let Some(part) = part {

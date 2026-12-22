@@ -22,6 +22,7 @@ impl App {
             Format::Odt => (tr("Export as OpenDocument text"), tr("OpenDocument text")),
             Format::Html => (tr("Export as web page"), tr("Web page")),
             Format::Latex => (tr("Export as LaTeX"), tr("LaTeX document")),
+            Format::Epub => (tr("Export as e-book"), tr("EPUB e-book")),
         };
         let current = self.document_path();
         let stem = current.as_deref().and_then(Path::file_stem).map_or_else(

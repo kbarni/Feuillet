@@ -172,3 +172,24 @@ fn a_note_style_writes_footnotes_and_keeps_the_author_in_prose() -> Res {
     assert!(xml.contains("Vineyard Water Relations"), "{xml}");
     Ok(())
 }
+
+#[test]
+fn footnotes_written_by_a_note_style_come_back_as_markdown_footnotes() -> Res {
+    let md = doc(
+        "bibliography: refs.bib\ncsl: chicago-notes\n",
+        "Vu [@doe2019]. Puis [@smith2020].\n",
+    );
+    for format in [Format::Docx, Format::Odt] {
+        let bytes = export(&feuillet_md::read(&md), format, &files)?.bytes;
+        let back = feuillet_interop::import(&bytes, format)?;
+        assert!(back.losses.is_empty(), "{format:?}: {:?}", back.losses);
+        let out = feuillet_md::write(&back.doc);
+        assert!(out.contains("Vu[^1]. Puis[^2]."), "{format:?}: {out}");
+        assert!(
+            out.contains("[^1]: John Doe, *Vineyard Water Relations*"),
+            "{format:?}: {out}"
+        );
+        assert!(out.contains("[^2]: Anna Smith"), "{format:?}: {out}");
+    }
+    Ok(())
+}

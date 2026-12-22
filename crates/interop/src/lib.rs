@@ -203,7 +203,12 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
         Format::Docx => {
             craft_flow::begin_import();
             let word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
-            craft_flow::from_doc(&word)
+            // With its footnotes and endnotes, which craft leaves out unless asked.
+            let opts = craft_flow::FlowOpts {
+                notes: true,
+                ..craft_flow::FlowOpts::default()
+            };
+            craft_flow::from_doc_with(&word, opts)
         }
         Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes))),
         Format::Odt => {

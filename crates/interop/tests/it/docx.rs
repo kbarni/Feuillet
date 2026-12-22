@@ -149,3 +149,54 @@ fn a_title_paragraph_repeating_the_file_title_is_not_imported_twice()
     );
     Ok(())
 }
+
+#[test]
+fn footnotes_come_in_as_markdown_footnotes() -> Result<(), Box<dyn std::error::Error>> {
+    use craft_flow::{FBlock, Fmt, Inline, Para};
+    let para = |parts: &[(&str, bool)]| {
+        let mut p = Para::default();
+        for (t, bold) in parts {
+            p.push_text(
+                t,
+                &Fmt {
+                    bold: *bold,
+                    ..Fmt::default()
+                },
+            );
+        }
+        FBlock::Para(p)
+    };
+    let note = |blocks: Vec<FBlock>| Inline::Note {
+        endnote: false,
+        custom: String::new(),
+        blocks,
+        fmt: Fmt::default(),
+    };
+    let mut p = Para::default();
+    p.push_text("Texte", &Fmt::default());
+    p.inlines.push(note(vec![para(&[
+        ("Une note ", false),
+        ("grasse", true),
+        (".", false),
+    ])]));
+    p.push_text(" et suite", &Fmt::default());
+    p.inlines.push(note(vec![
+        para(&[("Premier.", false)]),
+        para(&[("Second [^x].", false)]),
+    ]));
+    p.push_text(".", &Fmt::default());
+    let flow = craft_flow::Flow {
+        blocks: vec![FBlock::Para(p)],
+        ..Default::default()
+    };
+    let (doc, losses) = feuillet_interop::from_flow(&flow);
+    assert!(losses.is_empty(), "{losses:?}");
+    let md = feuillet_md::write(&doc);
+    assert_eq!(
+        md,
+        "Texte[^1] et suite[^2].\n\n[^1]: Une note **grasse**.\n\n[^2]: Premier.\n\n    Second \\[^x].\n"
+    );
+    // The file reads back as the same document: references and definitions are kept as written.
+    assert_eq!(feuillet_md::write(&feuillet_md::read(&md)), md);
+    Ok(())
+}

@@ -469,16 +469,23 @@ pub fn from_flow(flow: &Flow) -> (Document, Losses) {
     let mut r = Reader::default();
     for b in &flow.blocks {
         // A title paragraph that repeats the file's title: the title is in the properties already.
+        // (Read apart, so a note in it isn't counted.)
         if let FBlock::Para(p) = b
             && p.kind == Kind::Title
             && !flow.meta.title.trim().is_empty()
-            && r.inlines(&p.inlines).0.trim() == flow.meta.title.trim()
+            && Reader::default().inlines(&p.inlines).0.trim() == flow.meta.title.trim()
         {
             continue;
         }
         r.block(b);
     }
     r.flush_code();
+    for (i, body) in std::mem::take(&mut r.notes).into_iter().enumerate() {
+        r.blocks.push(NewBlock::new(
+            BlockKind::Raw,
+            format!("[^{}]: {body}", i + 1),
+        ));
+    }
     let mut blocks = r.blocks;
     if blocks.is_empty() {
         blocks.push(NewBlock::new(BlockKind::Paragraph, ""));
@@ -494,6 +501,8 @@ struct Reader {
     /// Lines of the code block being read.
     code: Vec<String>,
     losses: Losses,
+    /// Footnotes (and endnotes) read so far: the Markdown of each one's definition, after `[^n]: `.
+    notes: Vec<String>,
 }
 
 impl Reader {
@@ -573,6 +582,7 @@ impl Reader {
     fn inlines(&mut self, inlines: &[Inline]) -> (String, Vec<Span>) {
         let mut text = String::new();
         let mut marks = Vec::new();
+        let mut note_refs = Vec::new();
         let mut push = |text: &mut String, s: &str, fmt: &Fmt| {
             let start = text.chars().count();
             text.push_str(s);
@@ -615,12 +625,56 @@ impl Reader {
                     push(&mut text, linear, &Fmt::default());
                 }
                 Inline::Image(_) => self.losses.images += 1,
+                Inline::Note { blocks, .. } => {
+                    // A Markdown footnote: `[^n]` here, its definition at the end of the document.
+                    self.notes.push(String::new());
+                    let n = self.notes.len();
+                    let body = self.note(blocks);
+                    if let Some(slot) = self.notes.get_mut(n - 1) {
+                        *slot = body;
+                    }
+                    let start = text.chars().count();
+                    text.push_str(&format!("[^{n}]"));
+                    let end = text.chars().count();
+                    note_refs.push(Span {
+                        start,
+                        end,
+                        mark: Mark::Raw,
+                    });
+                }
                 Inline::Anchor(_) | Inline::AnchorEnd(_) => {}
                 _ => self.losses.objects += 1,
             }
         }
+        marks.extend(note_refs);
         spans::normalize(&mut marks);
         (text, marks)
+    }
+
+    /// A note's paragraphs as the Markdown of a footnote definition: the paragraphs after the first
+    /// indented by four spaces, as Markdown continues a footnote.
+    fn note(&mut self, blocks: &[FBlock]) -> String {
+        let mut paras = Vec::new();
+        for b in blocks {
+            match b {
+                FBlock::Para(p) => {
+                    let (text, marks) = self.inlines(&p.inlines);
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    let one = Document::from_blocks(vec![
+                        NewBlock::new(BlockKind::Paragraph, text).spans(marks),
+                    ]);
+                    paras.push(feuillet_md::write(&one).trim_end().to_owned());
+                }
+                FBlock::Table(_) => self.losses.objects += 1,
+            }
+        }
+        paras
+            .iter()
+            .map(|p| p.replace('\n', "\n    "))
+            .collect::<Vec<_>>()
+            .join("\n\n    ")
     }
 
     /// A table as a Markdown table, cells as plain text.

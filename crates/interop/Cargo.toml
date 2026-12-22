@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 feuillet-core.workspace = true
+feuillet-md.workspace = true
 craft-flow.workspace = true
 craft-wordmodel.workspace = true
 craft-docx.workspace = true

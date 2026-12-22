@@ -26,6 +26,11 @@ pub enum Command {
     Checklist,
     Quote,
     Divider,
+    /// The selection as an inline formula, or back.
+    InlineMath,
+    InsertFormula,
+    /// Opens the label popover; handled by the view.
+    EquationLabel,
     /// Asks for picture files; handled by the view.
     InsertImage,
     /// Opens the popover of the caret's picture; handled by the view.
@@ -76,7 +81,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 76] = [
+pub const ALL: [Command; 79] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -120,6 +125,9 @@ pub const ALL: [Command; 76] = [
     Command::Checklist,
     Command::Quote,
     Command::Divider,
+    Command::InlineMath,
+    Command::InsertFormula,
+    Command::EquationLabel,
     Command::InsertImage,
     Command::ImageProperties,
     Command::MoveUp,
@@ -184,6 +192,9 @@ impl Command {
             Command::Checklist => tr("Turn into checklist"),
             Command::Quote => tr("Turn into quote"),
             Command::Divider => tr("Insert divider"),
+            Command::InlineMath => tr("Inline formula"),
+            Command::InsertFormula => tr("Insert formula"),
+            Command::EquationLabel => tr("Equation label…"),
             Command::InsertImage => tr("Insert image…"),
             Command::ImageProperties => tr("Image properties…"),
             Command::InsertTable => tr("Insert table"),
@@ -270,7 +281,10 @@ impl Command {
             Command::NumberedList => k(ctrl_shift, Key::Num7),
             Command::Checklist => k(ctrl_shift, Key::Num9),
             Command::Quote => k(ctrl_shift, Key::Period),
+            Command::InlineMath => k(ctrl_shift, Key::M),
             Command::Divider
+            | Command::InsertFormula
+            | Command::EquationLabel
             | Command::InsertImage
             | Command::ImageProperties
             | Command::InsertTable
@@ -404,6 +418,8 @@ impl Command {
             Command::Checklist => ed.set_kind(list(false, Some(false)), now),
             Command::Quote => ed.set_kind(BlockKind::Quote, now),
             Command::Divider => ed.insert_divider(now),
+            Command::InlineMath => ed.toggle_inline_math(now),
+            Command::InsertFormula => ed.insert_block(feuillet_core::math::formula(), now),
             Command::MoveUp => ed.move_blocks(true, now),
             Command::MoveDown => ed.move_blocks(false, now),
             Command::MoveSectionUp => ed.move_section(None, true, now),

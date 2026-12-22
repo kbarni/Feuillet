@@ -4,10 +4,12 @@
 
 mod complete;
 mod find;
+mod formula;
 mod handles;
 mod image;
 mod layout;
 mod links;
+mod math;
 mod parts;
 mod pictures;
 mod table;
@@ -157,6 +159,12 @@ pub struct EditorView {
     /// How far the page is scrolled, and where to scroll it next.
     scroll: f32,
     scroll_wanted: Option<f32>,
+    /// The formulas drawn, and what is open for the one being edited.
+    formulas: math::Formulas,
+    suggesting: Option<formula::Suggesting>,
+    labelling: Option<formula::LabelEdit>,
+    /// The inline formula whose preview was closed.
+    preview_closed: Option<Pos>,
     pub stats: Stats,
 }
 
@@ -199,6 +207,10 @@ impl EditorView {
             complete: None,
             scroll: 0.0,
             scroll_wanted: None,
+            formulas: math::Formulas::default(),
+            suggesting: None,
+            labelling: None,
+            preview_closed: None,
             stats: Stats::default(),
         }
     }
@@ -251,8 +263,10 @@ impl EditorView {
                         // The key that brought the focus here (Enter on a document in the sidebar, on a
                         // search result…) was for what had it before.
                         // An open popover still has to see its Escape.
-                        let popover =
-                            self.link.is_some() || self.table_ui.is_open() || self.image.is_open();
+                        let popover = self.link.is_some()
+                            || self.labelling.is_some()
+                            || self.table_ui.is_open()
+                            || self.image.is_open();
                         if !popover {
                             ui.input_mut(|i| i.events.retain(|e| !is_activation(e)));
                         }
@@ -361,6 +375,7 @@ impl EditorView {
 
     fn relayout(&mut self, ui: &Ui, width: f32, tokens: &Tokens) {
         self.reveal_caret();
+        self.formulas.poll(ui.ctx());
         let head = self.editor.selection().head;
         let env = Env {
             tokens,
@@ -369,6 +384,8 @@ impl EditorView {
             preedit: self.preedit.as_deref().map(|p| (head, p)),
             active: self.active_token(),
             links: &self.links,
+            formulas: &self.formulas,
+            quiet: self.formula_unfinished(),
         };
         self.stats.laid_out = self.layout.update(ui.ctx(), self.editor.doc(), width, &env);
     }
@@ -377,6 +394,9 @@ impl EditorView {
     fn active_token(&self) -> Option<Pos> {
         let head = self.editor.selection().head;
         let b = self.editor.doc().get(head.block)?;
+        if let BlockKind::Math { .. } = b.kind {
+            return Some(Pos::new(b.id, 0));
+        }
         inline::tokens(b)
             .iter()
             .find(|f| f.start <= head.offset && head.offset <= f.end)
@@ -401,6 +421,7 @@ impl EditorView {
     pub fn run_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
         match cmd {
             Command::Link => self.open_link_editor(),
+            Command::EquationLabel => self.open_label_editor(),
             Command::InsertImage => self.insert_image_dialog(now),
             Command::ImageProperties => self.open_image_properties(),
             Command::Table(_) | Command::TableMenu if !self.in_table() => self.not_in_table(),
@@ -444,7 +465,10 @@ impl EditorView {
     ) {
         self.editor.replace_document(blocks, front_matter, now);
         // The link popover has the keyboard focus while it is open.
-        self.refocus |= self.link.take().is_some();
+        self.refocus |= self.link.take().is_some() | self.labelling.take().is_some();
+        self.suggesting = None;
+        self.preview_closed = None;
+        self.formulas.forget_last();
         self.slash = None;
         self.complete = None;
         self.block_menu = None;
@@ -698,6 +722,9 @@ impl EditorView {
                     }
                     // Vertical moves need the layout of the current text.
                     self.relayout(ui, width, tokens);
+                    if self.formula_key(key, modifiers, now) {
+                        continue;
+                    }
                     self.key(ui, key, modifiers, now);
                 }
                 _ => {}
@@ -719,6 +746,7 @@ impl EditorView {
         self.editor.type_text(t, now);
         self.after_edit();
         self.update_completion();
+        self.suggest_commands(t);
         if t != "/" {
             return;
         }
@@ -1220,6 +1248,10 @@ impl EditorView {
             self.completion_popup(ui, id, tokens, now);
         }
 
+        if self.formula_overlays(ui, id, tokens) {
+            return;
+        }
+
         // The link popover, under the selection.
         if let Some(mut edit) = self.link.take() {
             let anchor = rect_of(self, edit.sel.head)
@@ -1439,8 +1471,10 @@ impl EditorView {
                 } else {
                     egui::accesskit::Toggled::False
                 }),
+                BlockKind::Math { .. } => n.set_value(block.text.clone()),
                 _ => {}
             });
+            self.expose_formulas(&mut a11y, node, p, at);
             if let Some(t) = &p.table {
                 self.expose_table(&mut a11y, id, p, t, (top, bottom));
                 continue;
@@ -1571,6 +1605,7 @@ impl EditorView {
                     continue;
                 }
                 painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
+                math::paint(painter, at + p.at, p, tokens);
             }
         }
         self.stats.painted = painted;

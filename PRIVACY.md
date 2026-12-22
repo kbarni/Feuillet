@@ -41,6 +41,10 @@ PDF export runs entirely inside Feuillet. It reads the fonts installed on your c
 and never downloads anything (no fonts, no packages). The PDF carries the document's title, author and tags
 as its properties, and no creation date.
 
+Formulas are drawn inside Feuillet too, on the page and in exports, with a math font built into the
+application. When a formula holds a character that font lacks, Feuillet reads the fonts installed on your
+computer to find it. Drawn formulas are kept in memory only.
+
 To show a document's images, Feuillet reads image files in the document's folder and in your library folder,
 and looks at the ones on screen again every few seconds to show their changes. An image anywhere else on your
 computer (an absolute path, or one that leads out of these folders) is not looked for or read until you click

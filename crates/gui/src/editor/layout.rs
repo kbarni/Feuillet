@@ -6,11 +6,12 @@ use std::collections::HashMap;
 use egui::text::LayoutJob;
 use egui::{Color32, Context, Stroke, Vec2};
 use feuillet_core::inline::{self, Token};
-use feuillet_core::numbering::Numbers;
+use feuillet_core::numbering::{Numbers, label_of};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
 use super::image::{self, Picture};
 use super::links::{Links, Targets};
+use super::math::{self, Formulas};
 use super::parts::{Atom, Map, Part};
 use super::pictures::Pictures;
 use super::table::{TableLayout, table_parts};
@@ -70,6 +71,9 @@ pub struct Env<'a> {
     pub active: Option<Pos>,
     /// Which links lead somewhere.
     pub links: &'a Links,
+    pub formulas: &'a Formulas,
+    /// The formula being edited isn't finished: its error isn't shown.
+    pub quiet: bool,
 }
 
 /// A block placed in the document, in document coordinates (origin at the text column's top-left).
@@ -98,6 +102,7 @@ pub struct Placed {
     width_bits: u32,
     /// The inline element shown as source.
     active: Option<usize>,
+    quiet: bool,
     /// What the references in the text were laid out with, to lay them out again when a number changes.
     refs: Vec<(Token, String)>,
     words: usize,
@@ -112,6 +117,13 @@ impl Placed {
             .map_or(fallback, |r| r.max_y() - r.min_y())
     }
 
+    /// Whether the formulas in it are drawn as they were when it was laid out.
+    fn formulas_current(&self, formulas: &Formulas) -> bool {
+        let caption = self.table.iter().flat_map(TableLayout::caption);
+        let mut parts = self.parts.iter().chain(caption);
+        parts.all(|p| p.math.is_current(formulas))
+    }
+
     /// The width the text was laid out for.
     pub fn width(&self) -> f32 {
         f32::from_bits(self.width_bits)
@@ -119,7 +131,7 @@ impl Placed {
 }
 
 /// What a layout was computed from: document revision, width bits, preedit, the style (see [`Style`]),
-/// the element shown as source, the folds, the pictures, and the library.
+/// the element shown as source, the folds, the pictures, the library, and the formulas.
 type Inputs = (
     u64,
     u32,
@@ -128,6 +140,7 @@ type Inputs = (
     Option<Pos>,
     (u64, u64),
     u64,
+    (u64, bool),
 );
 
 /// What every galley depends on: text colour, font faces and pixels per point. Galleys refer to fonts by
@@ -183,6 +196,7 @@ impl Layout {
             env.active,
             (env.folds.rev, env.pictures.rev()),
             env.links.rev(),
+            (env.formulas.rev(), env.quiet),
         );
         let targets = Targets::new(env.links, doc);
         if self.inputs.as_ref() == Some(&inputs) {
@@ -230,6 +244,7 @@ impl Layout {
                 fold = Some(b.depth);
             }
             let active = env.active.filter(|p| p.block == b.id).map(|p| p.offset);
+            let quiet = active.is_some() && env.quiet;
             let x = tokens.indent(&b.kind, b.indent) + tokens.container_indent * f32::from(b.depth);
             let indent = tokens.indent(&b.kind, 0);
             let text_w = (width - x).max(40.0);
@@ -241,6 +256,8 @@ impl Layout {
                     && !p.has_preedit
                     && pre.is_none()
                     && p.active == active
+                    && p.quiet == quiet
+                    && p.formulas_current(env.formulas)
                     && p.picture == picture
                     && p.refs
                         .iter()
@@ -273,6 +290,8 @@ impl Layout {
                     targets: &targets,
                     preedit: pre.map(|(p, s)| (p.offset, s)),
                     active,
+                    formulas: env.formulas,
+                    quiet,
                 };
                 let (parts, height, table) = match &picture {
                     Some(p) => {
@@ -281,7 +300,7 @@ impl Layout {
                     }
                     None => block_parts(&text, text_w, old_table),
                 };
-                let refs = parts
+                let mut refs: Vec<(Token, String)> = parts
                     .iter()
                     .flat_map(|p| p.map.atoms())
                     .filter(|a| {
@@ -291,6 +310,13 @@ impl Layout {
                     .map(|a| (a.token.clone(), look(&a.token, &self.numbers, &targets)))
                     .chain(table.iter().flat_map(|t| t.refs.iter().cloned()))
                     .collect();
+                if let BlockKind::Math { .. } = b.kind
+                    && let Some(label) = label_of(b)
+                {
+                    let number = Token::Ref { label };
+                    let now = look(&number, &self.numbers, &targets);
+                    refs.push((number, now));
+                }
                 let placed = Placed {
                     id: b.id,
                     top: 0.0,
@@ -306,6 +332,7 @@ impl Layout {
                     rev: b.rev,
                     width_bits: text_w.to_bits(),
                     active,
+                    quiet,
                     refs,
                     words: b.text.split_whitespace().count(),
                 };
@@ -357,7 +384,11 @@ impl Layout {
             };
             let p = &mut self.blocks[i];
             words += p.words;
-            p.marker = marker;
+            p.marker = if p.parts.iter().any(|p| p.math.drawn) {
+                Marker::None
+            } else {
+                marker
+            };
             p.hidden = hidden;
             if hidden {
                 p.top = y;
@@ -387,6 +418,9 @@ pub struct BlockText<'a> {
     pub preedit: Option<(usize, &'a str)>,
     /// The start of the inline element shown as source.
     pub active: Option<usize>,
+    pub formulas: &'a Formulas,
+    /// The formula being edited isn't finished: its error isn't shown.
+    pub quiet: bool,
 }
 
 /// Lays out a block's text in `width`: its parts, the height they take, and a table's grid. `old` is the
@@ -401,6 +435,10 @@ fn block_parts(
         BlockKind::Table(t) => {
             let (parts, height, table) = table_parts(text, t, width, old);
             (parts, height, Some(table))
+        }
+        BlockKind::Math { .. } => {
+            let (parts, height) = text.display_formula(width);
+            (parts, height, None)
         }
         _ => {
             let part = text.part(0, len, width, Vec2::ZERO);
@@ -425,18 +463,26 @@ impl BlockText<'_> {
         at: Vec2,
         align: egui::Align,
     ) -> Part {
-        let (mut job, map) = self.job(start, end);
+        let (mut job, map, formulas) = self.job(start, end, width);
         job.wrap.max_width = width.max(20.0);
         job.halign = align;
         // So the caret moves when a space is typed at the end of a line that isn't left-aligned.
         job.keep_trailing_whitespace = align != egui::Align::LEFT;
         let galley = self.ctx.fonts_mut(|f| f.layout_job(job));
-        Part::new(start, end, at, galley, map)
+        let mut part = Part::new(start, end, at, galley, map);
+        math::place(&mut part, formulas);
+        part
     }
 
     /// The layout job for chars `start..end`: the text in sections by marks, inline elements in their
     /// final form (except the active one), and the input method's preedit text, underlined.
-    pub(super) fn job(&self, start: usize, end: usize) -> (LayoutJob, Map) {
+    /// Formulas take at most `width`.
+    pub(super) fn job(
+        &self,
+        start: usize,
+        end: usize,
+        width: f32,
+    ) -> (LayoutJob, Map, math::Inline) {
         let (b, tokens) = (self.block, self.tokens);
         let chars: Vec<char> = b.text.chars().collect();
         let end = end.min(chars.len());
@@ -453,12 +499,15 @@ impl BlockText<'_> {
             cuts.extend([f.start, f.end]);
         }
         cuts.extend(preedit.map(|(p, _)| p));
+        let fault = self.fault().filter(|_| preedit.is_none());
+        cuts.extend(fault.iter().flat_map(|f| [f.start, f.end]));
         cuts.retain(|c| (start..=end).contains(c));
         cuts.sort_unstable();
         cuts.dedup();
 
         let mut job = LayoutJob::default();
         let mut atoms: Vec<Atom> = Vec::new();
+        let mut formulas = math::Inline::default();
         // Chars in the job so far, without the preedit text.
         let mut n = 0;
         let push_preedit = |job: &mut LayoutJob, at: usize, marks: &[Mark]| {
@@ -476,13 +525,18 @@ impl BlockText<'_> {
             push_preedit(&mut job, a, &marks);
             if let Some(f) = found.iter().find(|f| f.start <= a && z <= f.end) {
                 if a == f.start {
-                    let text = shown(&f.token, self.numbers);
-                    let count = text.chars().count();
                     let mut format = tokens.atom_format(&b.kind, &marks, &f.token);
                     if matches!(&f.token, Token::Wiki(w) if self.targets.missing(w)) {
                         tokens.missing_link(&mut format);
                     }
-                    job.append(&text, 0.0, format);
+                    let count = if let Token::Math { tex, display } = &f.token {
+                        let tex = (tex.as_str(), *display);
+                        self.push_formula(&mut job, n, tex, format, width, &mut formulas)
+                    } else {
+                        let text = shown(&f.token, self.numbers);
+                        job.append(&text, 0.0, format);
+                        text.chars().count()
+                    };
                     atoms.push(Atom {
                         start: f.start,
                         end: f.end,
@@ -499,7 +553,11 @@ impl BlockText<'_> {
                 .iter()
                 .map(|c| if *c == table::CELL_BREAK { '\n' } else { *c })
                 .collect();
-            job.append(&text, 0.0, tokens.format(&b.kind, &marks));
+            let mut format = tokens.format(&b.kind, &marks);
+            if fault.as_ref().is_some_and(|f| f.start <= a && z <= f.end) {
+                format.underline = Stroke::new(1.5, tokens.error);
+            }
+            job.append(&text, 0.0, format);
             n += z - a;
         }
         let end_marks = spans::marks_for_typing(&b.spans, end);
@@ -508,7 +566,7 @@ impl BlockText<'_> {
             // An empty block still needs a row of the right height.
             job.append("", 0.0, tokens.format(&b.kind, &[]));
         }
-        (job, Map::new(start, atoms))
+        (job, Map::new(start, atoms), formulas)
     }
 }
 

@@ -64,7 +64,21 @@ struct CellText {
     min: f32,
 }
 
+impl CellText {
+    /// Whether the formulas in it are drawn as they were when it was laid out.
+    fn is_current(&self, formulas: &super::math::Formulas) -> bool {
+        let wrapped = self.wrapped.iter().map(|(_, p)| p);
+        let mut parts = std::iter::once(&self.natural).chain(wrapped);
+        parts.all(|p| p.math.is_current(formulas))
+    }
+}
+
 impl TableLayout {
+    /// The caption line.
+    pub fn caption(&self) -> Option<&Part> {
+        self.caption.as_ref()
+    }
+
     fn cols(&self) -> usize {
         self.xs.len() - 1
     }
@@ -124,14 +138,17 @@ pub fn table_parts(
                     .filter(|(p, _)| inside(*p))
                     .map(|(p, s)| (p - cell.start, s.to_owned())),
             };
-            let laid = match cells.get(&key).or_else(|| old.get(&key)) {
+            let current = |l: &&CellText| l.is_current(text.formulas);
+            let laid = match cells.get(&key).or_else(|| old.get(&key)).filter(current) {
                 Some(l) => l.clone(),
                 None => natural(text, &key),
             };
             widths[c].0 = widths[c].0.max(laid.min + 2.0 * pad);
             widths[c].1 = widths[c].1.max(laid.max + 2.0 * pad);
             // A number shown in the cell can change without the cell: those are laid out each time.
-            let keep = !laid.natural.map.atoms().iter().any(|a| numbered(&a.token));
+            // The one being edited depends on what is wrong in its formula.
+            let keep = key.active.is_none()
+                && !laid.natural.map.atoms().iter().any(|a| numbered(&a.token));
             if keep {
                 cells.insert(key.clone(), laid.clone());
             }
@@ -254,6 +271,10 @@ fn natural(text: &BlockText<'_>, key: &CellKey) -> CellText {
             min = min.max(end - word);
             max = max.max(end - first);
         }
+    }
+    // A formula doesn't break.
+    for (_, fit, _) in &part.math.shown {
+        min = min.max(fit.size.x);
     }
     CellText {
         natural: part,
@@ -396,6 +417,7 @@ pub fn paint_front(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &
     }
     if let Some(c) = &t.caption {
         painter.galley(at + c.at, Arc::clone(&c.galley), tokens.muted);
+        super::math::paint(painter, at + c.at, c, tokens);
     }
 }
 

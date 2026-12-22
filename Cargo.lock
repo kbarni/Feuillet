@@ -1882,6 +1882,7 @@ dependencies = [
  "egui_kittest",
  "feuillet-core",
  "feuillet-interop",
+ "feuillet-math",
  "feuillet-md",
  "feuillet-store",
  "fontique",

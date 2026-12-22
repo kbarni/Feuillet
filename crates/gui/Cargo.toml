@@ -16,6 +16,7 @@ feuillet-core.workspace = true
 feuillet-md.workspace = true
 feuillet-store.workspace = true
 feuillet-interop.workspace = true
+feuillet-math.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 rfd.workspace = true
 arboard.workspace = true

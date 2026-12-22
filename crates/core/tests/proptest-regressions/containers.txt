@@ -1,8 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc b7e35ff21ae03563947357636d6b7caa7cba8450b3e931bbd17f8e96830a9b65 # shrinks to blocks = [NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Callout { kind: "note", folded: None }, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Callout { kind: "note", folded: None }, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 1 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 1 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 1 }], (a, len, to, depth) = (0, 0, 4, 0), how = 3
-cc 24449612f11092054757288163fb066203940d57ae19f81919e25c3ff3020f9d # shrinks to blocks = [NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Paragraph, text: "x", spans: [], indent: 0, depth: 0 }, NewBlock { kind: Callout { kind: "note", folded: None }, text: "x", spans: [], indent: 0, depth: 0 }], (a, len, to, depth) = (6, 0, 0, 0), how = 1

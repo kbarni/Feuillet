@@ -1890,6 +1890,7 @@ dependencies = [
  "feuillet-core",
  "feuillet-md",
  "proptest",
+ "tempfile",
  "typst",
  "typst-kit",
  "typst-layout",

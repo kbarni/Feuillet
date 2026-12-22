@@ -3,7 +3,8 @@
 //! Out: each block becomes a paragraph of the matching kind; a `Raw` block (table, code, anything the
 //! editor keeps as Markdown source) goes through craft-markdown, so a table is a real table in the file;
 //! a checklist item starts with ☐ or ☒; title, author, tags, description and date of the front matter
-//! become the file's properties.
+//! become the file's properties. An image becomes the picture itself, at the width its attributes give;
+//! a paragraph that is only an image is a centred figure with its alt text as the caption (as in Pandoc).
 //!
 //! In: the reverse. Code paragraphs become one fenced code block, tables become Markdown tables (as `Raw`
 //! blocks), and what has no place in a Markdown document is counted in [`Losses`].
@@ -11,11 +12,11 @@
 use std::sync::Arc;
 
 use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para};
-use craft_wordmodel::Rgb;
+use craft_wordmodel::{Align, Rgb};
 use feuillet_core::props::{self, Value};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 
-use crate::Losses;
+use crate::{Losses, images};
 
 /// The background a highlight is written with (and any background read back as a highlight).
 const HIGHLIGHT: Rgb = Rgb(255, 240, 120);
@@ -26,9 +27,12 @@ const CHECKED: char = '☒';
 
 // ---- out -------------------------------------------------------------------------------------------
 
-pub fn to_flow(doc: &Document) -> Flow {
+/// The flow of a document, with the pictures `load` gives for its images' paths, and how many images
+/// had no picture (not found, not a picture, or remote), shown as their alt text instead.
+pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow, usize) {
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
+    let mut missing = 0;
     for b in doc.blocks() {
         let list_id = match &b.kind {
             BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
@@ -64,15 +68,85 @@ pub fn to_flow(doc: &Document) -> Flow {
                         p.push_text(&format!("{mark} "), &Fmt::default());
                     }
                 }
-                push_inlines(&mut p, &b.text, &b.spans);
-                blocks.push(FBlock::Para(p));
+                let pics = pictures(&b.text, &b.spans, load);
+                missing += pics.iter().filter(|p| p.img.is_none()).count();
+                let caption = match (&b.kind, pics.as_slice()) {
+                    (BlockKind::Paragraph, [pic]) if pic.alone && !pic.alt.trim().is_empty() => {
+                        Some(pic.alt.clone())
+                    }
+                    _ => None,
+                };
+                push_inlines(&mut p, &b.text, &b.spans, &pics);
+                if let Some(caption) = caption {
+                    p.align = Some(Align::Center);
+                    p.keep_next = true;
+                    blocks.push(FBlock::Para(p));
+                    let mut c = Para {
+                        align: Some(Align::Center),
+                        ..Para::default()
+                    };
+                    c.push_text(
+                        caption.trim(),
+                        &Fmt {
+                            italic: true,
+                            ..Fmt::default()
+                        },
+                    );
+                    blocks.push(FBlock::Para(c));
+                } else {
+                    blocks.push(FBlock::Para(p));
+                }
             }
         }
     }
-    Flow {
+    let flow = Flow {
         blocks,
         meta: meta_of(doc.front_matter.as_deref()),
+    };
+    (flow, missing)
+}
+
+/// An image of a block's text: chars `start..end` hold its source and its attributes.
+struct Picture {
+    start: usize,
+    end: usize,
+    alt: String,
+    /// The picture, or `None` when it couldn't be loaded.
+    img: Option<craft_flow::Img>,
+    /// The image (with blanks around it) is the whole text.
+    alone: bool,
+}
+
+/// The images of a block's text: `Raw` spans that are exactly one image, with the attribute block
+/// right after them.
+fn pictures(text: &str, marks: &[Span], load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Vec<Picture> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    for s in marks.iter().filter(|s| s.mark == Mark::Raw) {
+        let (start, end) = (s.start.min(chars.len()), s.end.min(chars.len()));
+        let src: String = chars[start..end].iter().collect();
+        let Some(image) = images::parse(&src) else {
+            continue;
+        };
+        let after: String = chars[end..].iter().collect();
+        let (attr_len, w, h) = images::attributes(&after).unwrap_or((0, None, None));
+        let end = end + attr_len;
+        let data = match craft_flow::data_uri(&image.dest) {
+            Some(d) => Some(d),
+            None if images::is_remote(&image.dest) => None,
+            None => load(&image.dest),
+        };
+        let img = data.and_then(|d| craft_flow::make_img(d, w, h, &image.alt));
+        let blank = |r: &[char]| r.iter().all(|c| c.is_whitespace());
+        out.push(Picture {
+            start,
+            end,
+            alone: blank(&chars[..start]) && blank(&chars[end..]),
+            alt: image.alt,
+            img,
+        });
     }
+    out
 }
 
 /// List ids for Word. A Word list gives each level one style (numbered or bulleted), fixed the first time
@@ -126,14 +200,17 @@ impl Lists {
     }
 }
 
-/// The text with its marks as formatted runs. Raw inline source (an image, a footnote…) goes through
-/// craft-markdown in the formatting around it.
-fn push_inlines(p: &mut Para, text: &str, marks: &[Span]) {
+/// The text with its marks as formatted runs. Images are `pics`; other raw inline source (a footnote…)
+/// goes through craft-markdown in the formatting around it.
+fn push_inlines(p: &mut Para, text: &str, marks: &[Span], pics: &[Picture]) {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let byte = |c: usize| chars.get(c).map_or(text.len(), |(b, _)| *b);
     let mut cuts: Vec<usize> = vec![0, chars.len()];
     for s in marks {
         cuts.extend([s.start.min(chars.len()), s.end.min(chars.len())]);
+    }
+    for pic in pics {
+        cuts.extend([pic.start, pic.end.min(chars.len())]);
     }
     cuts.sort_unstable();
     cuts.dedup();
@@ -162,7 +239,14 @@ fn push_inlines(p: &mut Para, text: &str, marks: &[Span]) {
                 Mark::Raw => raw = true,
             }
         }
-        if raw {
+        if let Some(pic) = pics.iter().find(|pic| pic.start <= a && b <= pic.end) {
+            if a == pic.start {
+                match &pic.img {
+                    Some(img) => p.inlines.push(Inline::Image(img.clone())),
+                    None => p.push_text(&pic.alt, &fmt),
+                }
+            }
+        } else if raw {
             let refs = craft_markdown::Refs::default();
             p.inlines
                 .extend(craft_markdown::parse_inlines(seg, &fmt, 0, &refs));

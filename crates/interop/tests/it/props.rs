@@ -2,6 +2,8 @@
 
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 use feuillet_interop::{Format, export, import};
+
+use crate::no_images;
 use proptest::prelude::*;
 
 fn kind() -> impl Strategy<Value = BlockKind> {
@@ -74,7 +76,7 @@ proptest! {
     #[test]
     fn random_documents_round_trip(blocks in prop::collection::vec(block(), 1..12)) {
         let doc = Document::from_blocks(valid(blocks));
-        let bytes = export(&doc, Format::Docx).map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let bytes = export(&doc, Format::Docx, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(e.to_string()))?;
         let back = import(&bytes, Format::Docx).map_err(|e| TestCaseError::fail(e.to_string()))?;
         let summary = |d: &Document| -> Vec<(BlockKind, String, Vec<Span>, u8)> {
             d.blocks().iter().map(|b| (b.kind.clone(), b.text.clone(), b.spans.clone(), b.indent)).collect()
@@ -87,10 +89,10 @@ proptest! {
     #[test]
     fn random_documents_export_to_pdf(blocks in prop::collection::vec(block(), 1..12)) {
         let doc = Document::from_blocks(valid(blocks));
-        let pdf = export(&doc, Format::Pdf).map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let pdf = export(&doc, Format::Pdf, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert!(pdf.starts_with(b"%PDF-"));
         for format in [Format::Odt, Format::Html, Format::Latex] {
-            let out = export(&doc, format).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
+            let out = export(&doc, format, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
             prop_assert!(!out.is_empty());
         }
     }

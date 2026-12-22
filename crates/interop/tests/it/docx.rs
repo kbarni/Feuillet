@@ -3,6 +3,8 @@
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span};
 use feuillet_interop::{Format, export, import};
 
+use crate::no_images;
+
 fn item(text: &str, indent: u8, checked: Option<bool>) -> NewBlock {
     NewBlock::new(
         BlockKind::ListItem {
@@ -75,7 +77,7 @@ fn sample() -> Document {
 #[test]
 fn a_document_round_trips_through_docx() -> Result<(), Box<dyn std::error::Error>> {
     let doc = sample();
-    let bytes = export(&doc, Format::Docx)?;
+    let bytes = export(&doc, Format::Docx, &no_images)?.bytes;
     assert!(bytes.starts_with(b"PK"), "a zip package");
     let back = import(&bytes, Format::Docx)?;
     assert!(back.losses.is_empty(), "{:?}", back.losses);
@@ -92,7 +94,7 @@ fn raw_tables_and_code_become_real_tables_and_code() -> Result<(), Box<dyn std::
         NewBlock::new(BlockKind::Raw, table),
         NewBlock::new(BlockKind::Raw, code),
     ]);
-    let back = import(&export(&doc, Format::Docx)?, Format::Docx)?;
+    let back = import(&export(&doc, Format::Docx, &no_images)?.bytes, Format::Docx)?;
     let texts: Vec<(BlockKind, String)> = back
         .doc
         .blocks()

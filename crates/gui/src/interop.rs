@@ -44,15 +44,31 @@ impl App {
         self.export_to(&path, format);
     }
 
-    /// Writes the document to `path` in `format`, and says how it went.
+    /// Writes the document to `path` in `format`, with the pictures of its images from its own folder,
+    /// and says how it went.
     pub fn export_to(&mut self, path: &Path, format: Format) {
-        let result = feuillet_interop::export(self.view.editor.doc(), format)
+        let dir = self
+            .document_path()
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let load = |dest: &str| {
+            dir.as_deref()
+                .and_then(|d| feuillet_interop::load_from(d)(dest))
+        };
+        let result = feuillet_interop::export(self.view.editor.doc(), format, &load)
             .map_err(|e| e.to_string())
-            .and_then(|bytes| {
-                feuillet_store::write_atomic(path, &bytes).map_err(|e| e.to_string())
+            .and_then(|out| {
+                feuillet_store::write_atomic(path, &out.bytes)
+                    .map(|()| out.missing_images)
+                    .map_err(|e| e.to_string())
             });
         self.set_notice(match result {
-            Ok(()) => format!("{} {}", tr("Exported to"), path.display()),
+            Ok(0) => format!("{} {}", tr("Exported to"), path.display()),
+            Ok(missing) => format!(
+                "{} {}. {} ({missing}).",
+                tr("Exported to"),
+                path.display(),
+                tr("Images not found in the document's folder, or on the web, are shown as their description")
+            ),
             Err(e) => format!("{} {}: {e}", tr("Can't export to"), path.display()),
         });
     }

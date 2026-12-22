@@ -2,4 +2,10 @@
 
 mod docx;
 mod formats;
+mod images;
 mod props;
+
+/// An image loader for documents without images: every image is missing.
+pub fn no_images(_: &str) -> Option<Vec<u8>> {
+    None
+}

@@ -88,3 +88,38 @@ fn a_pdf_export_writes_a_pdf_and_a_pdf_is_not_imported() -> Res {
     );
     Ok(())
 }
+
+/// A 1×1 PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xff, 0xff, 0x3f,
+    0x00, 0x05, 0xfe, 0x02, 0xfe, 0x0d, 0xef, 0x46, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+#[test]
+fn an_export_takes_pictures_from_the_document_folder_and_says_which_are_missing() -> Res {
+    let lib = tempfile::tempdir()?;
+    let dir = lib.path().join("projet");
+    fs::create_dir_all(dir.join("attachments"))?;
+    fs::write(dir.join("attachments/fig.png"), PNG)?;
+    fs::write(
+        dir.join("article.md"),
+        "![Figure](attachments/fig.png)\n\nEt ![perdue](attachments/absente.png).\n",
+    )?;
+    let out = tempfile::tempdir()?;
+    let html = out.path().join("article.html");
+    let mut h = open(lib.path(), Some("projet/article.md"));
+    h.state_mut().export_to(&html, Format::Html);
+    h.run();
+    let page = fs::read_to_string(&html)?;
+    assert_eq!(page.matches("<img ").count(), 1);
+    assert!(page.contains("perdue"));
+    let notice = h.state().notice().unwrap_or_default().to_owned();
+    assert!(
+        notice.contains("Exported") && notice.contains("(1)"),
+        "{notice}"
+    );
+    Ok(())
+}

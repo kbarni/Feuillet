@@ -273,7 +273,10 @@ impl Writer {
                 let _ = writeln!(self.out, "#quote(block: true)[{body}]\n");
             }
             Kind::Normal | Kind::Code => {
-                if !body.is_empty() {
+                if p.align == Some(craft_wordmodel::Align::Center) {
+                    // A figure and its caption.
+                    let _ = writeln!(self.out, "#align(center)[{body}]\n");
+                } else if !body.is_empty() {
                     let _ = writeln!(self.out, "#[{body}]\n");
                 }
             }

@@ -3,6 +3,8 @@
 use feuillet_core::{BlockKind, Document, NewBlock};
 use feuillet_interop::{Format, export, import};
 
+use crate::no_images;
+
 fn doc() -> Document {
     let mut d = Document::from_blocks(vec![
         NewBlock::new(BlockKind::Heading(1), "Été & co"),
@@ -20,7 +22,9 @@ fn doc() -> Document {
 }
 
 fn text(format: Format) -> Result<String, Box<dyn std::error::Error>> {
-    Ok(String::from_utf8(export(&doc(), format)?)?)
+    Ok(String::from_utf8(
+        export(&doc(), format, &no_images)?.bytes,
+    )?)
 }
 
 #[test]
@@ -33,7 +37,7 @@ fn every_export_names_feuillet_and_never_the_library_it_came_from()
         Format::Latex,
         Format::Pdf,
     ] {
-        let bytes = export(&doc(), format)?;
+        let bytes = export(&doc(), format, &no_images)?.bytes;
         let haystack = String::from_utf8_lossy(&bytes);
         assert!(!haystack.contains("WordCraft"), "{format:?}");
         // Zipped formats: the parts that name the writer.

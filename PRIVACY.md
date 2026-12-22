@@ -24,7 +24,9 @@ file reads it and creates a new `.md` document in your library folder (or next t
 name no other file uses; the imported file itself is not changed. Exported files carry the document's
 title, author and tags from its properties (Word and OpenDocument files also its description and date), in
 the format's own place for them: document properties, the web page's `<head>`, or the PDF information of a
-LaTeX file. The open
+LaTeX file. Images the document shows are copied into the exported file (except LaTeX), as they are,
+with any metadata they contain; only images inside the document's own folder are read, and an image on the
+web is never downloaded for an export: it appears as its description. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 

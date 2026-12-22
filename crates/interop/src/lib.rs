@@ -7,11 +7,13 @@
 
 mod brand;
 mod flow;
+mod images;
 mod pdf;
 
 use feuillet_core::Document;
 
 pub use flow::{from_flow, to_flow};
+pub use images::load_from;
 
 /// The formats Feuillet reads and writes besides Markdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,27 +104,48 @@ pub struct Imported {
     pub losses: Losses,
 }
 
-/// Writes the document in `format`.
-pub fn export(doc: &Document, format: Format) -> Result<Vec<u8>, Error> {
-    let flow = to_flow(doc);
+/// An exported file.
+#[derive(Debug)]
+pub struct Exported {
+    pub bytes: Vec<u8>,
+    /// Images that couldn't go in the file (not found, outside the document's folder, not a picture, or
+    /// on the network), and are shown as their alt text instead.
+    pub missing_images: usize,
+}
+
+/// Writes the document in `format`. `load` gives the bytes of a picture from the path the document
+/// writes (see [`load_from`]), or `None`.
+pub fn export(
+    doc: &Document,
+    format: Format,
+    load: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<Exported, Error> {
+    let (flow, missing_images) = to_flow(doc, load);
+    let bytes = write(doc, &flow, format)?;
+    Ok(Exported {
+        bytes,
+        missing_images,
+    })
+}
+
+fn write(doc: &Document, flow: &craft_flow::Flow, format: Format) -> Result<Vec<u8>, Error> {
     match format {
         Format::Docx => {
             brand::docx();
-            let word = craft_flow::to_doc(&flow);
+            let word = craft_flow::to_doc(flow);
             craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => pdf::pdf(&flow, lang(doc).as_deref()),
+        Format::Pdf => pdf::pdf(flow, lang(doc).as_deref()),
         Format::Odt => {
-            let bytes =
-                craft_odf::text::export(&craft_flow::to_doc(&flow)).map_err(Error::Write)?;
+            let bytes = craft_odf::text::export(&craft_flow::to_doc(flow)).map_err(Error::Write)?;
             brand::odt(bytes)
         }
         Format::Html => {
             let lang = lang(doc).unwrap_or_else(|| "en".to_owned());
-            Ok(brand::html(craft_html::doc::export_flow(&flow, &lang)).into_bytes())
+            Ok(brand::html(craft_html::doc::export_flow(flow, &lang)).into_bytes())
         }
         Format::Latex => {
-            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(&flow))).into_bytes())
+            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(flow))).into_bytes())
         }
     }
 }

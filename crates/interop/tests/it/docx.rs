@@ -96,10 +96,13 @@ fn raw_tables_and_code_become_real_tables_and_code() -> Result<(), Box<dyn std::
         NewBlock::new(BlockKind::Raw, table),
         NewBlock::new(BlockKind::Raw, code),
     ]);
+    let read = feuillet_md::read(&format!("{table}\n\n{code}\n"));
+    let (table_kind, code_kind) = (&read.blocks()[0].kind, &read.blocks()[1].kind);
     for format in [Format::Docx, Format::Odt] {
         let back = import(&export(&doc, format, &no_images)?.bytes, format)?;
+        // As the file reads once written: a table and a code block.
+        let back = feuillet_md::read(&feuillet_md::write(&back.doc));
         let texts: Vec<(BlockKind, String)> = back
-            .doc
             .blocks()
             .iter()
             .map(|b| (b.kind.clone(), b.text.clone()))
@@ -107,8 +110,11 @@ fn raw_tables_and_code_become_real_tables_and_code() -> Result<(), Box<dyn std::
         assert_eq!(
             texts,
             [
-                (BlockKind::Raw, table.to_owned()),
-                (BlockKind::Raw, code.to_owned())
+                (
+                    table_kind.clone(),
+                    "Parcelle\tRendement\nA\t42 hl/ha".to_owned()
+                ),
+                (code_kind.clone(), "let x = 1;\nlet y = 2;".to_owned())
             ],
             "{format:?}"
         );

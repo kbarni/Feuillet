@@ -9,7 +9,7 @@
 //! Citations come out in the document's style, and the bibliography where `::: {#refs}` stands or at the
 //! end (see [`crate::cite`]).
 //!
-//! In: the reverse. Code paragraphs become one fenced code block, tables become Markdown tables (as `Raw`
+//! In: the reverse. Code paragraphs become one fenced code block and footnotes their Markdown (as `Raw`
 //! blocks), and what has no place in a Markdown document is counted in [`Losses`].
 
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para};
 use craft_wordmodel::{Align, Rgb};
 use feuillet_core::props::{self, Value};
-use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
+use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans, table};
 
 use crate::cite::{self, Runs};
 use crate::{Losses, Problem, images, refs};
@@ -690,53 +690,74 @@ impl Reader {
             .join("\n\n    ")
     }
 
-    /// A table as a Markdown table, cells as plain text.
+    /// A table. A cell of several paragraphs has them on one line.
     fn table(&mut self, t: &FTable) {
-        let rows: Vec<Vec<String>> = t
-            .rows
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .filter(|c| !c.covered)
-                    .map(|c| {
-                        let parts: Vec<String> = c
-                            .blocks
-                            .iter()
-                            .filter_map(|b| match b {
-                                FBlock::Para(p) => Some(self.inlines(&p.inlines).0),
-                                FBlock::Table(_) => {
-                                    self.losses.objects += 1;
-                                    None
-                                }
-                            })
-                            .collect();
-                        parts
-                            .join(" ")
-                            .replace(['\n', '\r'], " ")
-                            .replace('|', "\\|")
-                            .trim()
-                            .to_owned()
-                    })
-                    .collect()
-            })
-            .collect();
+        let mut rows: Vec<Vec<(String, Vec<Span>)>> = Vec::new();
+        for row in &t.rows {
+            let cells = row.iter().filter(|c| !c.covered);
+            rows.push(cells.map(|c| self.cell(&c.blocks)).collect());
+        }
         let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
         if cols == 0 {
             return;
         }
-        let line = |cells: &[String]| {
-            let mut l = String::from("|");
-            for i in 0..cols {
-                l.push(' ');
-                l.push_str(cells.get(i).map_or("", String::as_str));
-                l.push_str(" |");
+        let (mut text, mut marks) = (String::new(), Vec::new());
+        for (r, mut row) in rows.into_iter().enumerate() {
+            row.resize(cols, Default::default());
+            for (c, (cell, spans)) in row.into_iter().enumerate() {
+                match (r, c) {
+                    (0, 0) => {}
+                    (_, 0) => text.push(table::ROW_SEP),
+                    _ => text.push(table::CELL_SEP),
+                }
+                let at = text.chars().count();
+                text.push_str(&cell);
+                marks.extend(
+                    spans
+                        .into_iter()
+                        .map(|s| Span::new(s.start + at, s.end + at, s.mark)),
+                );
             }
-            l
-        };
-        let mut out = vec![line(&rows[0]), format!("|{}", " --- |".repeat(cols))];
-        out.extend(rows[1..].iter().map(|r| line(r)));
-        self.blocks
-            .push(NewBlock::new(BlockKind::Raw, out.join("\n")));
+        }
+        spans::normalize(&mut marks);
+        let kind = BlockKind::Table(table::Table {
+            aligns: vec![table::Align::None; cols],
+            ..table::Table::default()
+        });
+        self.blocks.push(NewBlock::new(kind, text).spans(marks));
+    }
+
+    /// The text of a table cell and its marks.
+    fn cell(&mut self, blocks: &[FBlock]) -> (String, Vec<Span>) {
+        let (mut text, mut marks) = (String::new(), Vec::new());
+        for b in blocks {
+            let FBlock::Para(p) = b else {
+                self.losses.objects += 1;
+                continue;
+            };
+            let (part, spans) = self.inlines(&p.inlines);
+            if part.trim().is_empty() {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            let at = text.chars().count();
+            // One char for one, so the marks stay in place.
+            text.extend(part.chars().map(|c| {
+                if table::is_sep(c) || c == '\r' {
+                    ' '
+                } else {
+                    c
+                }
+            }));
+            marks.extend(
+                spans
+                    .into_iter()
+                    .map(|s| Span::new(s.start + at, s.end + at, s.mark)),
+            );
+        }
+        (text, marks)
     }
 }
 

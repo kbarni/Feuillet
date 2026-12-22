@@ -11,6 +11,8 @@ use crate::i18n::tr;
 
 /// Seconds between rescans of the library folder.
 const RESCAN: f64 = 3.0;
+/// Rows drawn above and below those in view.
+const MARGIN: usize = 8;
 
 #[derive(Debug)]
 pub enum Action {
@@ -26,6 +28,8 @@ pub struct Library {
     folded: HashSet<PathBuf>,
     /// Move keyboard focus to the current document's row on the next frame.
     focus_pending: bool,
+    /// The row with the keyboard focus last frame.
+    focused: Option<Id>,
 }
 
 impl Library {
@@ -36,6 +40,7 @@ impl Library {
             scanned_at: None,
             folded: HashSet::new(),
             focus_pending: false,
+            focused: None,
         }
     }
 
@@ -86,49 +91,99 @@ impl Library {
         if self.entries.is_empty() {
             ui.label(RichText::new(tr("No documents yet.")).weak());
         }
+        // The rows not inside a folded folder.
         let mut hidden_below: Option<usize> = None;
+        let mut rows: Vec<usize> = Vec::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            if hidden_below.is_some_and(|d| e.depth > d) {
+                continue;
+            }
+            hidden_below = (e.is_dir && self.folded.contains(&e.path)).then_some(e.depth);
+            rows.push(i);
+        }
+        let is_open = |i: usize| current == Some(self.entries[i].path.as_path());
+        // The open document's row, or the first document's.
+        let target = rows
+            .iter()
+            .position(|&i| is_open(i))
+            .or_else(|| rows.iter().position(|&i| !self.entries[i].is_dir));
         let mut focus_target: Option<Id> = None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for e in &self.entries {
-                if let Some(d) = hidden_below {
-                    if e.depth > d {
-                        continue;
-                    }
-                    hidden_below = None;
-                }
-                ui.horizontal(|ui| {
-                    ui.add_space(e.depth as f32 * 14.0);
-                    if e.is_dir {
-                        let folded = self.folded.contains(&e.path);
-                        fold_arrow(ui, folded);
-                        let r = ui.selectable_label(false, &e.name);
-                        r.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::TreeItem, true, &e.name)
-                        });
-                        ui.ctx().accesskit_node_builder(r.id, |n| {
-                            n.set_expanded(!folded);
-                        });
-                        if r.clicked() && !self.folded.remove(&e.path) {
-                            self.folded.insert(e.path.clone());
-                        }
-                        if folded {
-                            hidden_below = Some(e.depth);
-                        }
-                    } else {
-                        // Line up with folder names, which follow an arrow.
-                        ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                        let open = current == Some(e.path.as_path());
-                        let r = ui.selectable_label(open, &e.name);
-                        if open || focus_target.is_none() {
+        let mut toggle = None;
+        let mut focused = None;
+
+        // Only the rows in view are drawn, and some around them for the arrow keys to go to.
+        let height = ui.spacing().interact_size.y;
+        let step = height + ui.spacing().item_spacing.y;
+        let mut area = egui::ScrollArea::vertical();
+        if self.focus_pending
+            && let Some(t) = target
+        {
+            let view = ui.available_height();
+            area = area.vertical_scroll_offset((t as f32 * step - view / 2.0).max(0.0));
+        }
+        area.show_viewport(ui, |ui, view| {
+            ui.set_height((rows.len() as f32 * step - ui.spacing().item_spacing.y).max(0.0));
+            let first = ((view.top() / step).floor().max(0.0) as usize).saturating_sub(MARGIN);
+            let last = ((view.bottom() / step).ceil().max(0.0) as usize + MARGIN).min(rows.len());
+            let first = first.min(last);
+            let top = ui.max_rect().top() + first as f32 * step;
+            let rect = egui::Rect::from_x_y_ranges(
+                ui.max_rect().x_range(),
+                top..=top + (last - first) as f32 * step,
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                // A row keeps its id, and so its focus, while the list scrolls.
+                ui.skip_ahead_auto_ids(first);
+                for (n, &i) in rows.iter().enumerate().take(last).skip(first) {
+                    let e = &self.entries[i];
+                    let size = egui::vec2(ui.available_width(), height);
+                    let layout = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(size, layout, |ui| {
+                        ui.set_min_height(height);
+                        ui.add_space(e.depth as f32 * 14.0);
+                        let r = if e.is_dir {
+                            let folded = self.folded.contains(&e.path);
+                            fold_arrow(ui, folded);
+                            let r = ui.selectable_label(false, &e.name);
+                            r.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::TreeItem, true, &e.name)
+                            });
+                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                n.set_expanded(!folded);
+                            });
+                            if r.clicked() {
+                                toggle = Some(e.path.clone());
+                            }
+                            r
+                        } else {
+                            // Line up with folder names, which follow an arrow.
+                            ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                            let r = ui.selectable_label(is_open(i), &e.name);
+                            if r.clicked() {
+                                action = Some(Action::Open(e.path.clone()));
+                            }
+                            r
+                        };
+                        if target == Some(n) {
                             focus_target = Some(r.id);
                         }
-                        if r.clicked() {
-                            action = Some(Action::Open(e.path.clone()));
+                        if r.has_focus() {
+                            // Follows the keys, and lets the wheel scroll away from the row.
+                            if self.focused != Some(r.id) {
+                                r.scroll_to_me(None);
+                            }
+                            focused = Some(r.id);
                         }
-                    }
-                });
-            }
+                    });
+                }
+            });
         });
+        self.focused = focused;
+        if let Some(path) = toggle
+            && !self.folded.remove(&path)
+        {
+            self.folded.insert(path);
+        }
         if std::mem::take(&mut self.focus_pending)
             && let Some(id) = focus_target
         {

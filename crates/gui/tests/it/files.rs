@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use feuillet_gui::app::App;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
@@ -150,5 +150,40 @@ fn the_sidebar_opens_documents_and_creates_new_ones() -> Res {
     type_str(&mut h, "Bonjour");
     h.run_steps(4);
     assert_eq!(fs::read_to_string(&created)?, "Bonjour\n");
+    Ok(())
+}
+
+#[test]
+fn a_big_library_draws_the_rows_in_view_and_the_keys_reach_the_others() -> Res {
+    let dir = tempfile::tempdir()?;
+    for i in 0..1000 {
+        fs::write(dir.path().join(format!("n{i:04}.md")), "x\n")?;
+    }
+    let mut h = open(dir.path(), Some("n0500.md"));
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::E,
+    );
+    h.run();
+    // The open document's row is brought into view and has the focus.
+    let focused = |h: &Harness<'_, App>, name: &str| {
+        h.query_by_label(name)
+            .is_some_and(|n| n.accesskit_node().is_focused())
+    };
+    assert!(focused(&h, "n0500"));
+    assert!(
+        h.query_by_label("n0100").is_none(),
+        "rows out of view are not drawn"
+    );
+    for _ in 0..60 {
+        h.key_press(egui::Key::ArrowDown);
+        // Scrolling is animated.
+        h.run_steps(8);
+    }
+    assert!(focused(&h, "n0560"));
+    h.key_press(egui::Key::Enter);
+    h.run();
+    let opened = h.state().document_path();
+    assert_eq!(opened, Some(dir.path().join("n0560.md")));
     Ok(())
 }

@@ -448,6 +448,8 @@ impl Writer<'_> {
                     changes.push((f.start, f.end, image, true));
                     continue;
                 }
+                // Other documents don't go with the file: the text a reader sees stays.
+                Token::Wiki(w) => w.shown(),
                 _ => continue,
             };
             changes.push((f.start, f.end, with, false));

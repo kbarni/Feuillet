@@ -178,3 +178,13 @@ fn an_embedded_picture_is_found_by_its_name_in_attachments() -> Res {
     );
     Ok(())
 }
+
+#[test]
+fn a_link_to_another_document_is_written_as_its_text() -> Res {
+    let md = "Voir [[Calibration#2026|les notes]] et [[Journal]].\n";
+    for format in [Format::Html, Format::Latex] {
+        let (seen, _) = text(md, format)?;
+        assert!(seen.contains("Voir les notes et Journal."), "{seen}");
+    }
+    Ok(())
+}

@@ -39,3 +39,16 @@ fn structure_comes_over_and_pictures_are_counted() {
     );
     assert_eq!(imported.losses.images, 2);
 }
+
+#[test]
+fn table_cells_keep_their_formatting() {
+    let page = "<table><tr><th>a</th><th>b</th></tr>\
+        <tr><td><b>gras</b> et <i>i</i></td><td>x | y</td></tr></table>";
+    let doc = feuillet_interop::import_html(page).doc;
+    let md = feuillet_md::write(&doc);
+    assert!(
+        md.contains("**gras** et *i*") && md.contains(r"x \| y"),
+        "{md}"
+    );
+    assert_eq!(feuillet_md::write(&feuillet_md::read(&md)), md);
+}

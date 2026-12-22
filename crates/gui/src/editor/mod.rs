@@ -4,8 +4,10 @@
 
 mod find;
 mod handles;
+mod image;
 mod layout;
 mod parts;
+mod pictures;
 
 use std::sync::Arc;
 
@@ -21,8 +23,11 @@ use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Sel
 use crate::commands::Command;
 use crate::i18n::tr;
 use crate::theme::Tokens;
+pub use image::Desk;
+use image::ImageState;
 use layout::{Env, Folds, Layout, Marker, Placed};
 use parts::Part;
+use pictures::Pictures;
 
 /// Two presses closer than this (seconds) and this distance (points) count as a double or triple click.
 const MULTI_CLICK_TIME: f64 = 0.4;
@@ -133,6 +138,10 @@ pub struct EditorView {
     /// Where the block handle was drawn last frame; presses there are the handle's, not the text's.
     handle_rect: Option<Rect>,
     folds: Folds,
+    /// Where pictures to insert come from.
+    pub desk: Desk,
+    pub(crate) pictures: Pictures,
+    image: ImageState,
     pub stats: Stats,
 }
 
@@ -166,6 +175,9 @@ impl EditorView {
             block_menu: None,
             handle_rect: None,
             folds: Folds::default(),
+            desk: Desk::None,
+            pictures: Pictures::default(),
+            image: ImageState::default(),
             stats: Stats::default(),
         }
     }
@@ -185,6 +197,10 @@ impl EditorView {
                 let width = (full_w - 2.0 * tokens.page_margin).clamp(120.0, tokens.page_width);
                 let left = ((full_w - width) / 2.0).max(tokens.page_margin.min(full_w / 2.0));
 
+                let page = viewport.translate(vec2(0.0, -tokens.page_margin));
+                let in_view = self.pictures_in_view(page);
+                self.pictures
+                    .update(ui.ctx(), self.editor.doc(), &in_view, now);
                 self.relayout(ui, width, tokens);
                 let total = vec2(
                     full_w,
@@ -220,11 +236,13 @@ impl EditorView {
                     });
                     self.handle_keyboard(ui, width, tokens);
                 }
+                self.handle_drops(ui, width, tokens);
                 self.handle_pointer(ui, &response, width, tokens);
                 self.relayout(ui, width, tokens);
 
                 self.paint(ui, viewport, tokens);
                 // After the page's own response, so the handle gets the pointer over it.
+                self.picture_widgets(ui, id, width, page, tokens);
                 self.block_handles(ui, id, width, tokens);
 
                 let caret = self
@@ -266,6 +284,7 @@ impl EditorView {
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
                 self.block_menu(ui);
+                self.image_popover(ui, id);
             });
     }
 
@@ -304,6 +323,7 @@ impl EditorView {
         let env = Env {
             tokens,
             folds: &self.folds,
+            pictures: &self.pictures,
             preedit: self.preedit.as_deref().map(|p| (head, p)),
             active: self.active_token(),
         };
@@ -338,6 +358,8 @@ impl EditorView {
     pub fn run_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
         match cmd {
             Command::Link => self.open_link_editor(),
+            Command::InsertImage => self.insert_image_dialog(now),
+            Command::ImageProperties => self.open_image_properties(),
             Command::PastePlain => {
                 self.plain_paste = Some(ctx.cumulative_pass_nr());
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
@@ -594,6 +616,9 @@ impl EditorView {
                     self.paste(&s, plain, now);
                     self.after_edit();
                 }
+                Event::PasteImage(image) => {
+                    self.paste_bitmap(&image, now);
+                }
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     if text.is_empty() {
                         self.preedit = None;
@@ -617,7 +642,7 @@ impl EditorView {
                     modifiers,
                     ..
                 } if self.preedit.is_none() => {
-                    if self.slash_key(key, modifiers, now) {
+                    if self.slash_key(key, modifiers, now) || self.image_key(key, modifiers, now) {
                         continue;
                     }
                     // Vertical moves need the layout of the current text.
@@ -636,6 +661,7 @@ impl EditorView {
 
     /// Typed text: goes through the Markdown shortcuts, and a `/` at the start of a word opens the menu.
     fn type_text(&mut self, t: &str, now: f64) {
+        self.unselect_image();
         self.editor.type_text(t, now);
         self.after_edit();
         if t != "/" {
@@ -721,6 +747,9 @@ impl EditorView {
     fn apply_slash(&mut self, entry: &SlashEntry, now: f64) {
         if let Some(menu) = self.slash.take() {
             let head = self.editor.selection().head;
+            if self.slash_image(menu.at, head, &entry.action, now) {
+                return;
+            }
             self.editor
                 .convert_typed(menu.at, head, entry.action.clone(), now);
             self.after_edit();
@@ -748,6 +777,9 @@ impl EditorView {
         {
             let blocks = blocks.clone();
             self.editor.insert_fragment(&blocks, now);
+            return;
+        }
+        if !plain && self.paste_files(now) {
             return;
         }
         if !plain
@@ -953,6 +985,9 @@ impl EditorView {
                 _ => 1,
             };
             self.last_press = Some((time, pos, count));
+            if !mods.shift && self.press_on_picture(ui, pos) {
+                return;
+            }
             if count == 1 && !mods.shift && self.click_extras(ui, pos, mods, time) {
                 return;
             }
@@ -1317,6 +1352,7 @@ impl EditorView {
                 BlockKind::Raw => WidgetInfo::labeled(role, true, tr("Markdown source")),
                 BlockKind::Code { .. } => WidgetInfo::labeled(role, true, tr("Code")),
                 BlockKind::Math { .. } => WidgetInfo::labeled(role, true, tr("Formula")),
+                BlockKind::Image { .. } => WidgetInfo::labeled(role, true, self.image_name(block)),
                 _ => WidgetInfo::new(role),
             });
             ctx.accesskit_node_builder(node, |n| match block.kind {
@@ -1435,6 +1471,9 @@ impl EditorView {
                     }
                 }
             }
+            // Whole in a selection that goes on past it.
+            let tinted = sel.range_in_block(doc, i).is_some_and(|(_, _, nl)| nl);
+            self.paint_picture(painter, b, at, tinted, tokens);
             paint_marker(painter, b, at, tokens);
             for p in &b.parts {
                 if b.parts.len() > 1 {

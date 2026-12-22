@@ -349,7 +349,7 @@ impl Editor {
         })
     }
 
-    fn insert_plain(
+    pub(crate) fn insert_plain(
         &mut self,
         block: BlockId,
         at: usize,

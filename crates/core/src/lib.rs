@@ -7,10 +7,12 @@
 pub mod attrs;
 pub mod diff;
 pub mod editor;
+pub mod figure;
 pub mod find;
 pub mod history;
 pub mod id;
 pub mod inline;
+pub mod labels;
 pub mod model;
 pub mod numbering;
 pub mod ops;

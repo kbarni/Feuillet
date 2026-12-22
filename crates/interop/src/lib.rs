@@ -12,6 +12,7 @@ mod flow;
 mod images;
 mod latex;
 mod pdf;
+mod refs;
 
 use feuillet_core::Document;
 
@@ -136,6 +137,8 @@ pub enum Problem {
     UnknownStyle(String),
     /// Cited keys the bibliography doesn't have; their citations are left as written.
     UnknownCitations(Vec<String>),
+    /// Cross-references (`@fig:x`) and footnotes (`[^x]`) to nothing in the document, left as written.
+    UnknownReferences(Vec<String>),
 }
 
 /// Writes the document in `format`. `load` gives the bytes of a file the document refers to (an image,

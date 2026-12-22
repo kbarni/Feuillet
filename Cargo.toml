@@ -42,6 +42,11 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"
+# Pictures in the page, decoded by the crates the exports already use; no network, no plugins.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+resvg = "0.47"
+# Opens a picture's file or folder with the system's own program.
+open = "5.4"
 # glow (OpenGL) instead of the default wgpu renderer: a much smaller binary. Web-only features are left out.
 eframe = { version = "0.38.1", default-features = false, features = [
     "accesskit",

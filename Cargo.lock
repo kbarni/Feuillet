@@ -1885,7 +1885,10 @@ dependencies = [
  "feuillet-md",
  "feuillet-store",
  "fontique",
+ "image",
  "nucleo-matcher",
+ "open",
+ "resvg",
  "rfd",
  "tempfile",
 ]

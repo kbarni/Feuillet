@@ -52,7 +52,7 @@ fn write(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
 }
 
 /// A new, hidden temporary file next to the document (`.name.feuillet-N.tmp`).
-fn create_temp(dir: &Path, name: &str, private: bool) -> io::Result<(PathBuf, File)> {
+pub(crate) fn create_temp(dir: &Path, name: &str, private: bool) -> io::Result<(PathBuf, File)> {
     let pid = std::process::id();
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -77,7 +77,7 @@ fn create_temp(dir: &Path, name: &str, private: bool) -> io::Result<(PathBuf, Fi
 }
 
 /// Flushes the folder entry, so the rename itself survives a crash (Unix; Windows has no such call).
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     #[cfg(not(unix))]

@@ -125,13 +125,18 @@ fn screenshot_of_the_sample() {
         .wgpu()
         .build_ui_state(
             |ui, app: &mut App| app.ui(ui),
-            App::new(match std::env::var("FEUILLET_SHOT_MD") {
-                Ok(md) => feuillet_md::read(&std::fs::read_to_string(md).unwrap_or_default()),
-                Err(_) => feuillet_gui::sample::document(1000),
-            }),
+            match std::env::var("FEUILLET_SHOT_MD") {
+                // Opened as a file, so its pictures are found.
+                Ok(md) => App::with_library(None, Some(md.into()), None),
+                Err(_) => App::new(feuillet_gui::sample::document(1000)),
+            },
         );
     let faces = feuillet_gui::fonts::install(&h.ctx);
     h.state_mut().set_faces(faces);
+    h.run();
+    // Pictures are read in the background.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    h.run();
     h.run();
     // Select from inside the formatted paragraph into the next block, to show a cross-block selection.
     let (from, to) = (screen(&h, 1, 20), screen(&h, 2, 10));

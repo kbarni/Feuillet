@@ -8,7 +8,7 @@ use feuillet_core::{Document, Editor};
 use feuillet_store::{History, Prefs};
 
 use crate::commands::{self, Command};
-use crate::editor::{EditorView, HtmlClipboard};
+use crate::editor::{Desk, EditorView, HtmlClipboard};
 use crate::fonts::Faces;
 use crate::history::{self, HistoryView};
 use crate::i18n::tr;
@@ -49,6 +49,8 @@ pub struct App {
     faces: Option<Faces>,
     /// Where pastes look for HTML (handed to each document's editor).
     pub html_clipboard: HtmlClipboard,
+    /// Where pictures come from: the file dialog and the clipboard's files (handed over the same way).
+    pub desk: Desk,
 }
 
 impl App {
@@ -73,6 +75,7 @@ impl App {
             frame_ms: 0.0,
             faces: None,
             html_clipboard: HtmlClipboard::None,
+            desk: Desk::None,
         }
     }
 
@@ -320,6 +323,11 @@ impl App {
                     h.show_changes(ui, &tokens, self.view.editor.doc());
                 } else if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
+                    self.view.desk.clone_from(&self.desk);
+                    self.view.pictures.set_place(
+                        self.session.as_ref().and_then(|s| s.path().parent()),
+                        self.library.as_ref().map(|l| l.root.as_path()),
+                    );
                     self.view.show(ui, &tokens);
                     if let Some(notice) = self.view.notice.take() {
                         self.set_notice(notice);

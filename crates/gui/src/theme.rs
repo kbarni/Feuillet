@@ -31,6 +31,9 @@ pub struct Tokens {
     pub diff_added_bg: Color32,
     pub diff_removed: Color32,
     pub diff_removed_bg: Color32,
+    /// What pictures are multiplied by, and the ring and grips of a selected one.
+    pub picture_tint: Color32,
+    pub picture_ring: Color32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
@@ -123,6 +126,8 @@ impl Tokens {
             diff_added_bg,
             diff_removed,
             diff_removed_bg,
+            picture_tint: Color32::WHITE,
+            picture_ring: link,
             page_width: 720.0,
             page_margin: 32.0,
             block_gap: 6.0,

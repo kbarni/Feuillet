@@ -19,6 +19,9 @@ feuillet-interop.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 rfd.workspace = true
 arboard.workspace = true
+image.workspace = true
+open.workspace = true
+resvg.workspace = true
 fontique.workspace = true
 nucleo-matcher.workspace = true
 eframe.workspace = true

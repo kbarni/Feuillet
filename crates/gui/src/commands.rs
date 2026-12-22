@@ -26,6 +26,10 @@ pub enum Command {
     Checklist,
     Quote,
     Divider,
+    /// Asks for picture files; handled by the view.
+    InsertImage,
+    /// Opens the popover of the caret's picture; handled by the view.
+    ImageProperties,
     ToggleChecked,
     Indent,
     Outdent,
@@ -60,7 +64,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 48] = [
+pub const ALL: [Command; 50] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::History,
@@ -98,6 +102,8 @@ pub const ALL: [Command; 48] = [
     Command::Checklist,
     Command::Quote,
     Command::Divider,
+    Command::InsertImage,
+    Command::ImageProperties,
     Command::MoveUp,
     Command::MoveDown,
     Command::MoveSectionUp,
@@ -139,6 +145,8 @@ impl Command {
             Command::Checklist => tr("Turn into checklist"),
             Command::Quote => tr("Turn into quote"),
             Command::Divider => tr("Insert divider"),
+            Command::InsertImage => tr("Insert image…"),
+            Command::ImageProperties => tr("Image properties…"),
             Command::ToggleChecked => tr("Check or uncheck"),
             Command::Indent => tr("Indent"),
             Command::Outdent => tr("Outdent"),
@@ -195,7 +203,7 @@ impl Command {
             Command::NumberedList => k(ctrl_shift, Key::Num7),
             Command::Checklist => k(ctrl_shift, Key::Num9),
             Command::Quote => k(ctrl_shift, Key::Period),
-            Command::Divider => return None,
+            Command::Divider | Command::InsertImage | Command::ImageProperties => return None,
             Command::ToggleChecked => k(ctrl, Key::Enter),
             Command::Indent => k(Modifiers::NONE, Key::Tab),
             Command::Outdent => k(Modifiers::SHIFT, Key::Tab),

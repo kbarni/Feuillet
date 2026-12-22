@@ -36,6 +36,7 @@ enum Cmd {
     FrontMatter(Option<String>),
     Insert(u8),
     ReplaceDocument(Document),
+    Image(u8),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -64,6 +65,7 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
         (0u8..6).prop_map(Cmd::Insert),
         start_doc().prop_map(Cmd::ReplaceDocument),
+        (0u8..5).prop_map(Cmd::Image),
     ]
 }
 
@@ -212,6 +214,19 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::ReplaceDocument(d) => {
             let blocks = d.blocks().iter().map(NewBlock::from).collect();
             ed.replace_document(blocks, d.front_matter.clone(), t);
+        }
+        Cmd::Image(n) => {
+            // On the caret's block, whatever it is: only a picture changes.
+            let id = ed.selection().head.block;
+            match n {
+                0 => ed.set_image_attr(id, "width", Some("50%"), t),
+                1 => ed.set_image_attr(id, "width", None, t),
+                2 => ed.set_image_caption(id, "é\nz", t),
+                3 => ed.set_image_url(id, "b.png", t),
+                _ => {
+                    let _ = ed.set_image_label(id, "x", t);
+                }
+            }
         }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());

@@ -1,12 +1,13 @@
-//! `feuillet-cli`: reads a Feuillet library from the shell, or serves it to an AI agent over MCP. See
+//! `feuillet-cli`: reads and edits a Feuillet library from the shell, or serves it to an AI agent over MCP. See
 //! [`USAGE`].
 
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use feuillet_cli::library::{Library, PropertyValue, Range};
 use feuillet_cli::mcp;
+use feuillet_cli::write::Written;
 use feuillet_core::find::FindOptions;
 use feuillet_store::Prefs;
 use serde::Serialize;
@@ -23,9 +24,36 @@ usage: feuillet-cli [--library DIR] [--json] COMMAND
   search TEXT                the blocks holding TEXT, in every document
        [--exact] [--word]        same case and accents; whole words
        [--limit N]               at most N blocks (default 50)
-  mcp --library DIR          serve the library to an AI agent (MCP over stdio, read-only)
+
+  create DOC                 a new document, from Markdown on standard input
+  append DOC --hash H        adds Markdown from standard input at the end
+  insert-blocks DOC --hash H --at N
+                             adds it before block N
+  replace-blocks DOC --hash H --start N --limit N
+                             puts it in place of these blocks; empty input deletes them
+  set-prop DOC KEY VALUE --hash H
+       [--list]                  several VALUEs, as a list
+H is the version you are editing, as 'read DOC --json' gives it: if the file has changed since, nothing
+is written. These print the new hash.
+
+  mcp --library DIR          serve the library to an AI agent (MCP over stdio)
+       [--allow-write]           let the agent create and edit documents
 
 DOC is a path in the library; .md can be left out. Without --library, the library last opened in Feuillet.";
+
+const COMMANDS: [&str; 11] = [
+    "list",
+    "read",
+    "outline",
+    "props",
+    "search",
+    "create",
+    "append",
+    "insert-blocks",
+    "replace-blocks",
+    "set-prop",
+    "mcp",
+];
 
 #[derive(Debug, Default)]
 struct Args {
@@ -34,6 +62,10 @@ struct Args {
     blocks: bool,
     exact: bool,
     word: bool,
+    list: bool,
+    allow_write: bool,
+    hash: Option<String>,
+    at: Option<usize>,
     start: Option<usize>,
     limit: Option<usize>,
     words: Vec<String>,
@@ -96,6 +128,13 @@ fn parse() -> Result<Option<Args>, String> {
             "--blocks" => a.blocks = true,
             "--exact" => a.exact = true,
             "--word" => a.word = true,
+            "--list" => a.list = true,
+            "--allow-write" => a.allow_write = true,
+            "--hash" => {
+                let hash = args.next().and_then(|h| h.into_string().ok());
+                a.hash = Some(hash.ok_or("--hash needs a hash")?);
+            }
+            "--at" => a.at = Some(number(args.next())?),
             "--start" => a.start = Some(number(args.next())?),
             "--limit" => a.limit = Some(number(args.next())?),
             _ if text.starts_with('-') => return Err(format!("unknown option: {text}")),
@@ -118,8 +157,14 @@ fn run() -> Result<(), Failure> {
         let dir = args
             .library
             .ok_or_else(|| Failure::Usage("mcp needs --library DIR".to_owned()))?;
-        return Ok(mcp::serve(open(dir)?)?);
+        return Ok(mcp::serve(open(dir)?, args.allow_write)?);
     }
+    if args.allow_write {
+        let message = "--allow-write is for mcp; the editing commands don't need it";
+        return Err(Failure::Usage(message.to_owned()));
+    }
+    let needs = |what: &str| Failure::Usage(format!("{} needs {what}", words.join(" ")));
+    let hash = || args.hash.as_deref().ok_or_else(|| needs("--hash"));
     let library = || {
         let dir = args.library.clone().or_else(|| {
             let prefs = Prefs::default_path()?;
@@ -192,9 +237,35 @@ fn run() -> Result<(), Failure> {
                 eprintln!("feuillet-cli: more matches than shown; raise --limit to see them");
             }
         }
+        ["create", doc] => done(&mut out, args.json, &library()?.create(doc, &input()?)?)?,
+        ["append", doc] => {
+            let hash = hash()?;
+            let r = library()?.append(doc, hash, &input()?)?;
+            done(&mut out, args.json, &r)?;
+        }
+        ["insert-blocks", doc] => {
+            let (hash, at) = (hash()?, args.at.ok_or_else(|| needs("--at"))?);
+            let r = library()?.insert_blocks(doc, hash, at, &input()?)?;
+            done(&mut out, args.json, &r)?;
+        }
+        ["replace-blocks", doc] => {
+            let hash = hash()?;
+            let start = args.start.ok_or_else(|| needs("--start"))?;
+            let count = args.limit.ok_or_else(|| needs("--limit"))?;
+            let r = library()?.replace_blocks(doc, hash, start, count, &input()?)?;
+            done(&mut out, args.json, &r)?;
+        }
+        ["set-prop", doc, key, ref values @ ..] if args.list || values.len() == 1 => {
+            let value = match values {
+                [one] if !args.list => PropertyValue::Text((*one).to_owned()),
+                _ => PropertyValue::List(values.iter().map(|v| (*v).to_owned()).collect()),
+            };
+            let r = library()?.set_property(doc, hash()?, key, value)?;
+            done(&mut out, args.json, &r)?;
+        }
         [] => return Err(Failure::Usage("no command".to_owned())),
         [cmd, ..] => {
-            let known = ["list", "read", "outline", "props", "search", "mcp"].contains(&cmd);
+            let known = COMMANDS.contains(&cmd);
             return Err(Failure::Usage(if known {
                 format!("wrong number of arguments for {cmd}")
             } else {
@@ -213,6 +284,21 @@ fn open(dir: PathBuf) -> Result<Library, Failure> {
 fn json(out: &mut impl io::Write, value: &impl Serialize) -> Result<(), Failure> {
     let text = serde_json::to_string_pretty(value)?;
     writeln!(out, "{text}")?;
+    Ok(())
+}
+
+/// The Markdown for an edit, from standard input.
+fn input() -> Result<String, Failure> {
+    let mut text = String::new();
+    io::stdin().lock().read_to_string(&mut text)?;
+    Ok(text)
+}
+
+fn done(out: &mut impl io::Write, as_json: bool, r: &Written) -> Result<(), Failure> {
+    if as_json {
+        return json(out, r);
+    }
+    writeln!(out, "{}", r.hash)?;
     Ok(())
 }
 

@@ -17,9 +17,10 @@ type Got = Result<Value, Box<dyn std::error::Error>>;
 
 impl Client {
     /// Starts the server and does the MCP handshake.
-    fn start(dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+    fn start(dir: &Path, options: &[&str]) -> Result<Self, Box<dyn std::error::Error>> {
         let mut child = cli(dir)
             .arg("mcp")
+            .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -82,7 +83,7 @@ impl Drop for Client {
 #[test]
 fn an_agent_can_find_and_read_documents_but_only_in_the_library() -> Res {
     let dir = setup()?;
-    let mut c = Client::start(dir.path())?;
+    let mut c = Client::start(dir.path(), &[])?;
 
     let tools = c.request("tools/list", json!({}))?;
     let tools = tools["tools"].as_array().ok_or("no tools")?.clone();
@@ -90,6 +91,15 @@ fn an_agent_can_find_and_read_documents_but_only_in_the_library() -> Res {
     for t in &tools {
         assert_eq!(t["annotations"]["readOnlyHint"], true, "{}", t["name"]);
     }
+
+    // Without --allow-write, asking for an edit anyway changes nothing.
+    let hash =
+        c.call("read_document", json!({"path": "note.md"}))?["structuredContent"]["hash"].clone();
+    let edit = json!({"path": "note.md", "hash": hash, "markdown": "Non."});
+    let refused = c.call("append", edit)?;
+    assert!(refused.is_null() || refused["isError"] == true);
+    let file = dir.path().join("lib/note.md");
+    assert_eq!(std::fs::read_to_string(&file)?, NOTE);
 
     let list = c.call("list_documents", json!({}))?;
     assert_eq!(
@@ -115,6 +125,33 @@ fn an_agent_can_find_and_read_documents_but_only_in_the_library() -> Res {
     // The server ends when the client closes its input.
     c.stdin = None;
     assert!(c.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn with_allow_write_an_agent_edits_the_version_it_read() -> Res {
+    let dir = setup()?;
+    let mut c = Client::start(dir.path(), &["--allow-write"])?;
+    let read = c.call("read_document", json!({"path": "note.md"}))?;
+    let first = read["structuredContent"]["hash"].clone();
+    let edit =
+        json!({"path": "note.md", "hash": first, "start": 0, "count": 1, "markdown": "# Titre"});
+    let done = c.call("replace_blocks", edit.clone())?;
+    let file = dir.path().join("lib/note.md");
+    let text = std::fs::read_to_string(&file)?;
+    assert!(
+        text.contains("# Titre\n") && !text.contains("# Un\n"),
+        "{text}"
+    );
+
+    // The same edit again is for a version that is gone; the hash just returned is the current one.
+    assert_eq!(c.call("replace_blocks", edit)?["isError"], true);
+    assert_eq!(std::fs::read_to_string(&file)?, text);
+    let hash = &done["structuredContent"]["hash"];
+    let tags = json!({"path": "note.md", "hash": hash, "key": "tags", "value": ["sol"]});
+    let done = c.call("set_property", tags)?;
+    assert_ne!(done["isError"], true, "{done}");
+    assert!(std::fs::read_to_string(&file)?.contains("tags: [sol]\n"));
     Ok(())
 }
 

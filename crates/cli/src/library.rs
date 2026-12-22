@@ -11,7 +11,7 @@ use feuillet_core::props::{self, Value};
 use feuillet_core::{Block, BlockKind, Document, NewBlock};
 use feuillet_store::{OpenFile, ReadError, is_document, scan};
 use rmcp::schemars::{self, JsonSchema};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Chars shown on each side of a search match.
 const CONTEXT: usize = 60;
@@ -22,6 +22,13 @@ pub enum Error {
     /// difference to find out which files exist elsewhere.
     NotFound(String),
     Read(String, ReadError),
+    /// The folder of a new document doesn't exist in the library (or is outside it).
+    NoFolder(String),
+    /// The file is not the version the edit was made for.
+    Changed(String),
+    Write(String, io::Error),
+    /// The edit makes no sense for this document: the message.
+    Invalid(String),
 }
 
 impl std::fmt::Display for Error {
@@ -29,6 +36,18 @@ impl std::fmt::Display for Error {
         match self {
             Error::NotFound(name) => write!(f, "no document \"{name}\" in the library"),
             Error::Read(name, e) => write!(f, "{name}: {e}"),
+            Error::NoFolder(name) => {
+                write!(
+                    f,
+                    "can't create \"{name}\": its folder is not in the library"
+                )
+            }
+            Error::Changed(name) => write!(
+                f,
+                "{name} has changed since it was read; nothing was written. Read it again first"
+            ),
+            Error::Write(name, e) => write!(f, "{name}: {e}"),
+            Error::Invalid(message) => f.write_str(message),
         }
     }
 }
@@ -104,7 +123,7 @@ pub struct Property {
     pub value: Option<PropertyValue>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum PropertyValue {
     Text(String),
@@ -128,6 +147,14 @@ pub struct Hit {
     pub block: usize,
     /// The text around the block's first match, on one line.
     pub text: String,
+}
+
+/// A document read from its file.
+pub(crate) struct Loaded {
+    pub file: OpenFile,
+    pub name: String,
+    pub text: String,
+    pub doc: Document,
 }
 
 #[derive(Debug)]
@@ -158,15 +185,26 @@ impl Library {
     /// The real path of a document, links followed, if that is still a visible document of the library.
     fn real_document(&self, path: &Path) -> Option<PathBuf> {
         let real = path.canonicalize().ok()?;
-        let inside = real.strip_prefix(&self.root).ok()?;
-        let hidden = inside
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
-        (!hidden && is_document(&real) && real.is_file()).then_some(real)
+        (self.is_visible(&real) && is_document(&real) && real.is_file()).then_some(real)
+    }
+
+    /// The real path of a visible folder of the library, named relative to it.
+    pub(crate) fn real_folder(&self, folder: &Path) -> Option<PathBuf> {
+        let real = self.root.join(folder).canonicalize().ok()?;
+        (self.is_visible(&real) && real.is_dir()).then_some(real)
+    }
+
+    /// Whether a real path is inside the library, and neither hidden nor in a hidden folder.
+    fn is_visible(&self, real: &Path) -> bool {
+        real.strip_prefix(&self.root).is_ok_and(|inside| {
+            !inside
+                .components()
+                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        })
     }
 
     /// A path as documents are named: relative to the library, with `/` on every system.
-    fn name_of(&self, path: &Path) -> String {
+    pub(crate) fn name_of(&self, path: &Path) -> String {
         path.strip_prefix(&self.root)
             .unwrap_or(path)
             .components()
@@ -178,12 +216,17 @@ impl Library {
             .join("/")
     }
 
-    fn load(&self, name: &str) -> Result<(String, String, Document), Error> {
+    pub(crate) fn load(&self, name: &str) -> Result<Loaded, Error> {
         let path = self.resolve(name)?;
         let name = self.name_of(&path);
-        let (_, text) = OpenFile::open(&path).map_err(|e| Error::Read(name.clone(), e))?;
+        let (file, text) = OpenFile::open(&path).map_err(|e| Error::Read(name.clone(), e))?;
         let doc = feuillet_md::read(&text);
-        Ok((name, text, doc))
+        Ok(Loaded {
+            file,
+            name,
+            text,
+            doc,
+        })
     }
 
     pub fn list(&self) -> Listing {
@@ -197,7 +240,12 @@ impl Library {
 
     /// Reads a document, or some of its blocks: as Markdown, or block by block for `as_blocks`.
     pub fn read(&self, name: &str, range: Range, as_blocks: bool) -> Result<Content, Error> {
-        let (path, text, doc) = self.load(name)?;
+        let Loaded {
+            name: path,
+            text,
+            doc,
+            ..
+        } = self.load(name)?;
         let hash = content_hash(&text);
         let block_count = doc.len();
         let start = range.start.unwrap_or(0).min(block_count);
@@ -228,7 +276,9 @@ impl Library {
     }
 
     pub fn outline(&self, name: &str) -> Result<Outline, Error> {
-        let (path, _, doc) = self.load(name)?;
+        let Loaded {
+            name: path, doc, ..
+        } = self.load(name)?;
         let headings = doc
             .blocks()
             .iter()
@@ -246,7 +296,9 @@ impl Library {
     }
 
     pub fn properties(&self, name: &str) -> Result<Properties, Error> {
-        let (path, _, doc) = self.load(name)?;
+        let Loaded {
+            name: path, doc, ..
+        } = self.load(name)?;
         let properties = props::properties(doc.front_matter.as_deref())
             .into_iter()
             .map(|p| Property {
@@ -269,7 +321,7 @@ impl Library {
             unreadable: Vec::new(),
         };
         for path in self.list().documents {
-            let Ok((_, _, doc)) = self.load(&path) else {
+            let Ok(Loaded { doc, .. }) = self.load(&path) else {
                 found.unreadable.push(path);
                 continue;
             };
@@ -298,7 +350,7 @@ impl Library {
 }
 
 /// A short fingerprint of a file's text. It tells versions of a file apart; it is not a security feature.
-fn content_hash(text: &str) -> String {
+pub(crate) fn content_hash(text: &str) -> String {
     let mut h = DefaultHasher::new();
     text.hash(&mut h);
     format!("{:016x}", h.finish())
@@ -315,18 +367,17 @@ fn kind_name(kind: &BlockKind) -> &'static str {
     }
 }
 
+pub(crate) fn new_block(b: &Block) -> NewBlock {
+    NewBlock::new(b.kind.clone(), b.text.clone())
+        .spans(b.spans.clone())
+        .indent(b.indent)
+}
+
 fn markdown_of(blocks: &[Block]) -> String {
     if blocks.is_empty() {
         return String::new();
     }
-    let blocks: Vec<NewBlock> = blocks
-        .iter()
-        .map(|b| {
-            NewBlock::new(b.kind.clone(), b.text.clone())
-                .spans(b.spans.clone())
-                .indent(b.indent)
-        })
-        .collect();
+    let blocks: Vec<NewBlock> = blocks.iter().map(new_block).collect();
     feuillet_md::write_blocks(None, &blocks)
 }
 

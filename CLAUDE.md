@@ -171,8 +171,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   properties (`core::props`, `gui/src/properties.rs`). M4 started: DOCX export and import (`crates/interop`, craft-libs at one
   pinned commit; `gui/src/interop.rs` for the dialogs, `Ctrl+E`); PDF export with typst
   (`interop/src/pdf.rs`, design §5.6); ODT, HTML and LaTeX export.
-  AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads a library from the shell and serves it
-  over MCP, read-only so far.
+  AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads and edits a library from the shell and
+  serves it over MCP, where editing needs `--allow-write`. Not built: export from it.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
   `core`, `md`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the others of design §5.2 come with their

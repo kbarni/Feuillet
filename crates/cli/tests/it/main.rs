@@ -2,6 +2,7 @@
 
 mod commands;
 mod mcp;
+mod write;
 
 use std::error::Error;
 use std::fs;

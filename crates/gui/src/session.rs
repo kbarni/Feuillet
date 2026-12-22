@@ -1,10 +1,10 @@
 //! The open document's file: autosave 500 ms after the last edit, and a check for changes by other
-//! programs about once a second (design §2.4). With no local edits a change on disk is loaded silently;
-//! with local edits nothing is written until the user chooses which version to keep.
+//! programs about once a second (design §2.4). With no local edits a change on disk is loaded silently,
+//! as one undo step; with local edits nothing is written until the user chooses which version to keep.
 
 use std::path::Path;
 
-use feuillet_core::{Document, Editor, Pos, Selection};
+use feuillet_core::{Document, Editor};
 use feuillet_store::{DiskState, OpenFile, ReadError, Saved};
 
 use crate::editor::EditorView;
@@ -112,7 +112,7 @@ impl Session {
         }
         if now - self.last_check >= CHECK_INTERVAL {
             self.last_check = now;
-            self.check(view);
+            self.check(view, now);
         }
         let mut next = CHECK_INTERVAL - (now - self.last_check);
         if self.wants_save(view) {
@@ -158,7 +158,7 @@ impl Session {
         }
     }
 
-    fn check(&mut self, view: &mut EditorView) {
+    fn check(&mut self, view: &mut EditorView, now: f64) {
         if self.missing && self.path().exists() {
             self.missing = false;
         }
@@ -166,7 +166,7 @@ impl Session {
             None => {}
             Some(DiskState::Changed(text)) => {
                 if view.editor.doc().revision() == self.saved_rev {
-                    self.reload(view, &text);
+                    self.reload(view, &text, now);
                 } else {
                     self.conflict = Some(text);
                 }
@@ -176,17 +176,14 @@ impl Session {
         }
     }
 
-    /// Replaces the document with `text` from disk, keeping the caret near where it was.
-    fn reload(&mut self, view: &mut EditorView, text: &str) {
-        let old = view.editor.selection().head;
-        let at = view.editor.doc().index_of(old.block).unwrap_or(0);
-        let mut fresh = EditorView::new(Editor::new(feuillet_md::read(text)));
-        let doc = fresh.editor.doc();
-        if let Some(b) = doc.blocks().get(at.min(doc.len().saturating_sub(1))) {
-            let pos = Pos::new(b.id, old.offset.min(b.char_len()));
-            fresh.editor.set_selection(Selection::caret(pos));
-        }
-        *view = fresh;
+    /// Replaces the document with `text` from disk, as one undo step: undoing it brings the earlier text
+    /// back, and the autosave then writes it.
+    fn reload(&mut self, view: &mut EditorView, text: &str, now: f64) {
+        let blank = Editor::new(Document::new());
+        let mut editor = std::mem::replace(&mut view.editor, blank);
+        editor.replace_document(&feuillet_md::read(text), now);
+        // A new view: open menus and popovers may point at text that is gone.
+        *view = EditorView::new(editor);
         self.file.accept(text);
         self.saved_rev = view.editor.doc().revision();
         self.seen_rev = self.saved_rev;
@@ -208,10 +205,10 @@ impl Session {
         }
     }
 
-    /// Resolves a conflict by loading the version on disk; local edits are dropped.
-    pub fn use_disk(&mut self, view: &mut EditorView) {
+    /// Resolves a conflict by loading the version on disk; undo brings the local edits back.
+    pub fn use_disk(&mut self, view: &mut EditorView, now: f64) {
         if let Some(text) = self.conflict.take() {
-            self.reload(view, &text);
+            self.reload(view, &text, now);
         }
     }
 }

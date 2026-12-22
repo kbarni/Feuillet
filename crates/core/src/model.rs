@@ -68,6 +68,16 @@ impl Block {
     pub fn char_len(&self) -> usize {
         char_len(&self.text)
     }
+
+    /// The block's content, without its id.
+    pub(crate) fn to_new(&self) -> NewBlock {
+        NewBlock {
+            kind: self.kind.clone(),
+            text: self.text.clone(),
+            spans: self.spans.clone(),
+            indent: self.indent,
+        }
+    }
 }
 
 /// A block to build a document from.

@@ -479,7 +479,7 @@ impl App {
         ui.data_mut(|d| d.remove::<bool>(id));
         match (b, &mut self.session) {
             ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
-            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view),
+            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view, Self::now(ui)),
             _ => self.notice = None,
         }
         self.view.focus();

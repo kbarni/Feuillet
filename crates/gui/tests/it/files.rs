@@ -124,6 +124,52 @@ fn the_version_on_disk_can_replace_local_edits() -> Res {
 }
 
 #[test]
+fn undo_reverts_a_change_loaded_from_disk_and_then_earlier_edits() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "début\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "mon ");
+    h.run_steps(4);
+    assert_eq!(fs::read_to_string(&path)?, "mon début\n");
+    external_write(&path, "réécrit ailleurs\n")?;
+    h.run_steps(6);
+    assert_eq!(first_text(&h), "réécrit ailleurs");
+
+    let undo = |h: &mut Harness<'_, App>| {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run_steps(6);
+    };
+    undo(&mut h);
+    assert_eq!(first_text(&h), "mon début");
+    assert_eq!(
+        fs::read_to_string(&path)?,
+        "mon début\n",
+        "the undo is saved"
+    );
+    undo(&mut h);
+    assert_eq!(first_text(&h), "début");
+    Ok(())
+}
+
+#[test]
+fn undo_brings_back_local_edits_given_up_for_the_version_on_disk() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "début\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "mon ");
+    external_write(&path, "la leur\n")?;
+    h.run_steps(8);
+    h.get_by_label("Use the version on disk").click();
+    h.run_steps(4);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(4);
+    assert_eq!(first_text(&h), "mon début");
+    Ok(())
+}
+
+#[test]
 fn the_sidebar_opens_documents_and_creates_new_ones() -> Res {
     let dir = tempfile::tempdir()?;
     fs::write(dir.path().join("premier.md"), "un\n")?;

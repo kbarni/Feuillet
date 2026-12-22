@@ -1257,6 +1257,80 @@ impl Editor {
         });
     }
 
+    // ---- replacing the document ------------------------------------------------------------------------
+
+    /// Makes the document's content that of `new` (read again after another program changed the file), as
+    /// one undo step. Unchanged blocks keep their ids, and the selection stays on the text it was on;
+    /// where that block is gone, it goes to the block now in its place. Returns whether anything changed.
+    pub fn replace_document(&mut self, new: &Document, now: f64) -> bool {
+        let old_index = |p: Pos| (self.doc.index_of(p.block).unwrap_or(0), p);
+        let (anchor, head) = (old_index(self.sel.anchor), old_index(self.sel.head));
+        let changed = self.edit(EditKind::Other, now, |ed| {
+            if ed.doc.front_matter != new.front_matter {
+                ed.run(Op::SetFrontMatter {
+                    from: ed.doc.front_matter.clone(),
+                    to: new.front_matter.clone(),
+                })?;
+            }
+            let pairs = crate::diff::match_blocks(ed.doc.blocks(), new.blocks());
+            let old_ids: Vec<BlockId> = ed.doc.blocks().iter().map(|b| b.id).collect();
+            let kept: std::collections::HashSet<usize> = pairs.iter().flatten().copied().collect();
+            // At least one block is kept, so the document never becomes empty.
+            for (at, id) in old_ids.iter().enumerate().rev() {
+                if !kept.contains(&at) {
+                    let block = ed.block(*id)?.to_new();
+                    ed.run(Op::RemoveBlock { at, id: *id, block })?;
+                }
+            }
+            let mut sel = [anchor.1, head.1];
+            for (at, (b, old)) in new.blocks().iter().zip(&pairs).enumerate() {
+                let Some(id) = old.and_then(|i| old_ids.get(i).copied()) else {
+                    let id = ed.doc.new_id();
+                    let block = b.to_new();
+                    ed.run(Op::InsertBlock { at, id, block })?;
+                    continue;
+                };
+                let (from, old_end, new_end) =
+                    crate::diff::changed_range(&ed.block(id)?.text, &b.text);
+                ed.delete_text(id, from, old_end)?;
+                if from < new_end {
+                    let text = b.text
+                        [text::byte_of(&b.text, from)..text::byte_of(&b.text, new_end)]
+                        .to_owned();
+                    ed.run(Op::InsertText {
+                        block: id,
+                        at: from,
+                        text,
+                        spans: spans::extract(&b.spans, from, new_end),
+                    })?;
+                }
+                ed.set_spans_op(id, b.spans.clone())?;
+                ed.set_kind_op(id, b.kind.clone())?;
+                ed.set_indent_op(id, b.indent)?;
+                for p in sel.iter_mut().filter(|p| p.block == id) {
+                    if p.offset >= old_end {
+                        p.offset = p.offset - old_end + new_end;
+                    } else {
+                        p.offset = p.offset.min(new_end);
+                    }
+                }
+            }
+            let place = |ed: &Self, p: Pos, was: usize| {
+                if ed.doc.get(p.block).is_some() {
+                    return ed.clamp(p);
+                }
+                let at = was.min(ed.doc.len() - 1);
+                Pos::new(ed.doc.blocks()[at].id, 0)
+            };
+            Ok(Selection {
+                anchor: place(ed, sel[0], anchor.0),
+                head: place(ed, sel[1], head.0),
+            })
+        });
+        self.typing_marks = None;
+        changed
+    }
+
     // ---- Markdown shortcuts ---------------------------------------------------------------------------
 
     fn apply_input_rules(&mut self, now: f64) {

@@ -1,7 +1,7 @@
 //! Random edit sequences: the selection stays valid after each step, undoing everything gives back the
 //! original document, and redoing everything gives back the edited one.
 
-use feuillet_core::{BlockKind, Document, Editor, Mark, Motion, Pos, Selection};
+use feuillet_core::{BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection, Span};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug)]
@@ -31,6 +31,7 @@ enum Cmd {
     DeleteBlocks,
     Duplicate,
     FrontMatter(Option<String>),
+    Reload(Document),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -57,7 +58,40 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::DeleteBlocks),
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
+        disk_doc().prop_map(Cmd::Reload),
     ]
+}
+
+/// A version of the document another program could have written: few letters, so some blocks match.
+fn disk_doc() -> impl Strategy<Value = Document> {
+    let block = ("[ab]{0,3}", 0u8..4, any::<bool>()).prop_map(|(text, kind, bold)| {
+        let (kind, indent) = match kind {
+            0 => (BlockKind::Heading(1), 0),
+            1 => (
+                BlockKind::ListItem {
+                    ordered: true,
+                    checked: None,
+                },
+                1,
+            ),
+            _ => (BlockKind::Paragraph, 0),
+        };
+        let spans = if bold {
+            vec![Span::new(0, 2, Mark::Bold)]
+        } else {
+            Vec::new()
+        };
+        NewBlock::new(kind, text).spans(spans).indent(indent)
+    });
+    (
+        prop::collection::vec(block, 1..6),
+        proptest::option::of("[a-z: ]{0,6}"),
+    )
+        .prop_map(|(blocks, fm)| {
+            let mut doc = Document::from_blocks(blocks);
+            doc.front_matter = fm;
+            doc
+        })
 }
 
 fn start_doc() -> impl Strategy<Value = Document> {
@@ -70,6 +104,16 @@ fn pick(ed: &Editor, (b, o): (usize, usize)) -> Pos {
     let blocks = ed.doc().blocks();
     let blk = &blocks[b % blocks.len()];
     Pos::new(blk.id, o.min(blk.char_len()))
+}
+
+/// Everything in the document except block ids, which differ between two reads of a file.
+fn content(doc: &Document) -> impl PartialEq + std::fmt::Debug {
+    let blocks: Vec<_> = doc
+        .blocks()
+        .iter()
+        .map(|b| (b.kind.clone(), b.text.clone(), b.spans.clone(), b.indent))
+        .collect();
+    (doc.front_matter.clone(), blocks)
 }
 
 fn run(ed: &mut Editor, c: &Cmd, t: f64) {
@@ -137,6 +181,10 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::DeleteBlocks => ed.delete_blocks(t),
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
+        Cmd::Reload(disk) => {
+            ed.replace_document(disk, t);
+            assert_eq!(content(ed.doc()), content(disk));
+        }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);

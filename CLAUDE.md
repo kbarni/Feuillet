@@ -38,13 +38,18 @@ from a SHOULD, say so and why in your summary or PR.
 
 ## Architecture rules
 
-11. Crates live in `crates/`: `core`, `md`, `math`, `interop`, `proof`, `store`, `gui`, later `tui` (layout in
-    design §5.2). Dependencies point down only:
+11. Crates live in `crates/`: `core`, `md`, `math`, `interop`, `proof`, `store`, `gui`, later `cli`, `ai` and
+    `tui` (layout in design §5.2). Dependencies point down only:
     - `core` has no I/O, no UI, no egui, no file system and no clock beyond what the caller passes in. It SHOULD
       build for `wasm32-unknown-unknown`.
     - Only `gui` depends on `egui`/`eframe`; only `tui` on `ratatui`.
     - Only `interop` depends on craft-libs crates, all at one pinned `rev`; moving that `rev` is its own change.
     - `md` depends on `core`, never on `gui` or `store`.
+    - `cli` (commands and the MCP server for AI agents) MUST NOT depend on `gui` or `ai`, and makes no network
+      request. MCP runs over stdio only, opens no port, is read-only unless started with `--allow-write`, and
+      reads and writes only inside the library folder it was given.
+    - Only `ai` (the writing assistant's client) depends on an HTTP client for the assistant; only `gui`
+      depends on `ai`.
 12. Edits are operations on the model (`core::ops`), composed into commands (`core::commands`). The GUI MUST
     NOT edit Markdown strings or reach into the model directly: it sends commands, so undo, the palette, the
     TUI and tests all see the same behaviour.
@@ -68,12 +73,20 @@ from a SHOULD, say so and why in your summary or PR.
 The app is offline and private (design §1.4). These rules keep it that way.
 
 21. **No telemetry, no analytics, no crash upload.** Feuillet MUST NOT send document content, file names, paths,
-    front matter, search queries, dictionary words or logs anywhere.
+    front matter, search queries, dictionary words or logs anywhere. The one exception is the writing
+    assistant (rule 22a), for document text only.
 22. **The only network request** the app makes on its own is the update check, which is **off by default**,
     goes over HTTPS and sends nothing but a normal request. Remote images in documents are not loaded until
     the user clicks them. Any other request (language packs, citation styles) MUST be triggered by an
     explicit user action and say what it fetches. Adding a network request of any kind needs the person's
     approval first.
+    - **22a. The writing assistant** (design §2.6) is **off by default** and makes no request until the user has
+      set up a server. It then sends a request only when the user runs one of its commands, only to that
+      server, and only the text the command needs and its language: never file names, paths, front matter or
+      other documents. The UI shows the server's host, and sending a whole document asks once per server.
+      HTTPS is required except on localhost. The API key is kept in the system keyring or read from an
+      environment variable, never in preferences or logs. A result changes the document only after the user
+      accepts it, as one undo step, and the model is given no tools.
 23. **Local data is limited and documented.** The app keeps only: preferences and recent/favourite paths in the
     config directory; the UI-state cache, search/link index and snapshots in the cache or data directory (from
     `directories::ProjectDirs::from("", "", "Feuillet")`, so the paths match `PRIVACY.md`; snapshots and the

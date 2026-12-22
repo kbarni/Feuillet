@@ -9,6 +9,7 @@ use feuillet_core::inline::{self, Token};
 use feuillet_core::numbering::{Numbers, Target};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
+use super::links::{Links, Targets};
 use super::parts::{Atom, Map, Part};
 use crate::fonts::Faces;
 use crate::i18n::tr;
@@ -64,6 +65,8 @@ pub struct Env<'a> {
     pub preedit: Option<(Pos, &'a str)>,
     /// The inline element the caret is on, by its start: it shows its source.
     pub active: Option<Pos>,
+    /// Which links lead somewhere.
+    pub links: &'a Links,
 }
 
 /// A block placed in the document, in document coordinates (origin at the text column's top-left).
@@ -109,8 +112,16 @@ impl Placed {
 }
 
 /// What a layout was computed from: document revision, width bits, preedit, the style (see [`Style`]),
-/// the element shown as source, and the folds.
-type Inputs = (u64, u32, Option<(Pos, String)>, Style, Option<Pos>, u64);
+/// the element shown as source, the folds, and the library.
+type Inputs = (
+    u64,
+    u32,
+    Option<(Pos, String)>,
+    Style,
+    Option<Pos>,
+    u64,
+    u64,
+);
 
 /// What every galley depends on: text colour, font faces and pixels per point. Galleys refer to fonts by
 /// index, so a galley laid out before the fonts changed draws the wrong glyphs: any change lays out all.
@@ -164,7 +175,9 @@ impl Layout {
             (tokens.text, tokens.faces, ctx.pixels_per_point().to_bits()),
             env.active,
             env.folds.rev,
+            env.links.rev(),
         );
+        let targets = Targets::new(env.links, doc);
         if self.inputs.as_ref() == Some(&inputs) {
             return 0;
         }
@@ -220,7 +233,9 @@ impl Layout {
                     && !p.has_preedit
                     && pre.is_none()
                     && p.active == active
-                    && p.refs.iter().all(|(t, s)| *s == shown(t, &self.numbers))
+                    && p.refs
+                        .iter()
+                        .all(|(t, s)| *s == look(t, &self.numbers, &targets))
             };
             let reused = if same_shape {
                 self.blocks.get(i).filter(|p| fresh(p)).is_some()
@@ -241,6 +256,7 @@ impl Layout {
                     block: b,
                     tokens,
                     numbers: &self.numbers,
+                    targets: &targets,
                     preedit: pre.map(|(p, s)| (p.offset, s)),
                     active,
                 };
@@ -248,8 +264,11 @@ impl Layout {
                 let refs = parts
                     .iter()
                     .flat_map(|p| p.map.atoms())
-                    .filter(|a| matches!(a.token, Token::Ref { .. } | Token::Footnote { .. }))
-                    .map(|a| (a.token.clone(), shown(&a.token, &self.numbers)))
+                    .filter(|a| {
+                        use Token::{Footnote, Ref, Wiki};
+                        matches!(a.token, Ref { .. } | Footnote { .. } | Wiki(_))
+                    })
+                    .map(|a| (a.token.clone(), look(&a.token, &self.numbers, &targets)))
                     .collect();
                 let placed = Placed {
                     id: b.id,
@@ -340,6 +359,7 @@ pub struct BlockText<'a> {
     pub block: &'a Block,
     pub tokens: &'a Tokens,
     pub numbers: &'a Numbers,
+    pub targets: &'a Targets<'a>,
     /// Text being composed in this block, and at which offset.
     pub preedit: Option<(usize, &'a str)>,
     /// The start of the inline element shown as source.
@@ -440,7 +460,11 @@ impl BlockText<'_> {
                 if a == f.start {
                     let text = shown(&f.token, self.numbers);
                     let count = text.chars().count();
-                    job.append(&text, 0.0, tokens.atom_format(&b.kind, &marks, &f.token));
+                    let mut format = tokens.atom_format(&b.kind, &marks, &f.token);
+                    if matches!(&f.token, Token::Wiki(w) if self.targets.missing(w)) {
+                        tokens.missing_link(&mut format);
+                    }
+                    job.append(&text, 0.0, format);
                     atoms.push(Atom {
                         start: f.start,
                         end: f.end,
@@ -470,8 +494,16 @@ impl BlockText<'_> {
     }
 }
 
+/// What an inline element's look depends on besides its source.
+fn look(token: &Token, numbers: &Numbers, targets: &Targets<'_>) -> String {
+    match token {
+        Token::Wiki(w) => targets.missing(w).to_string(),
+        _ => shown(token, numbers),
+    }
+}
+
 /// The text an inline element is drawn as.
-fn shown(token: &Token, numbers: &Numbers) -> String {
+pub(super) fn shown(token: &Token, numbers: &Numbers) -> String {
     match token {
         Token::Math { tex, .. } => tex.clone(),
         Token::Footnote { label } => numbers
@@ -486,6 +518,6 @@ fn shown(token: &Token, numbers: &Numbers) -> String {
             Some(Target::Section(title)) => title.clone(),
             None => format!("@{label}"),
         },
-        Token::Attrs(_) => String::new(),
+        Token::Attrs(_) | Token::BlockId(_) => String::new(),
     }
 }

@@ -145,6 +145,8 @@ pub fn export(
     format: Format,
     load: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Exported, Error> {
+    // Block ids (` ^id`) name blocks for links between Markdown files; a reader never sees them.
+    let doc = &feuillet_core::anchors::without_block_ids(doc);
     let built = flow::build(doc, load);
     let bytes = write(doc, &built, format)?;
     Ok(Exported {

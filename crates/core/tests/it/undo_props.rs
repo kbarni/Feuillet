@@ -35,6 +35,8 @@ enum Cmd {
     Duplicate,
     FrontMatter(Option<String>),
     Insert(u8),
+    LinkAnchor,
+    Complete((usize, usize)),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -62,6 +64,8 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
         (0u8..6).prop_map(Cmd::Insert),
+        Just(Cmd::LinkAnchor),
+        (0usize..8, 0usize..12).prop_map(Cmd::Complete),
     ]
 }
 
@@ -207,6 +211,25 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
+        Cmd::LinkAnchor => {
+            ed.link_anchor(ed.selection().head.block, t);
+        }
+        Cmd::Complete(at) => {
+            let to = pick(ed, *at);
+            let from = Pos::new(to.block, to.offset.saturating_sub(3));
+            // Links are completed where text is typed, inside one cell of a table.
+            let one_text = ed.doc().get(to.block).is_some_and(|b| {
+                let typed = b
+                    .text
+                    .chars()
+                    .skip(from.offset)
+                    .take(to.offset - from.offset);
+                b.kind.is_text() && !typed.into_iter().any(table::is_sep)
+            });
+            if one_text {
+                ed.complete_typed(from, to, "[[N]]", true, t);
+            }
+        }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);

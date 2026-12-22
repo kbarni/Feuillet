@@ -12,8 +12,9 @@ usage statistics or crash reports.
 
 Each document is a single `.md` file in a folder you chose. Everything that belongs to the document, including
 its properties (front matter such as title, tags, language and bibliography), is written in that file.
-Images you paste or drop into a document are copied into an `attachments/` folder next to it. Feuillet
-writes nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
+Images you paste or drop into a document are copied into an `attachments/` folder next to it. A
+link to a block adds a short name (` ^abc123`) at the end of that block, in the document. Feuillet writes
+nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
 after you edit it, half a second after your last keystroke. Each save first writes a hidden temporary file
 (`.name.md.feuillet-….tmp`) in the same folder and then renames it over the document, so a crash never leaves
 half a file; the temporary file exists only for that moment. If another program changes a document while
@@ -53,7 +54,6 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Preferences | Settings, library folders, recent and favourite documents (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary | config |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
-| Library index | Titles, links, backlinks, tasks and a search index of your documents' text | cache |
 | Snapshot history | Earlier versions of your documents, taken every few minutes while you edit | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |
 
@@ -69,16 +69,18 @@ On Linux, the `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` variables 
 Flatpak or other sandbox keeps them inside the sandbox's own folder (for Flatpak,
 `~/.var/app/<app id>/`).
 
-**Snapshots and the library index contain the text of your documents.** They are stored only on your
-computer, with permissions that only your user account can read, but anyone who can read your user folder can
-read them too.
+**Snapshots contain the text of your documents.** They are stored only on your computer, with permissions
+that only your user account can read, but anyone who can read your user folder can read them too.
+
+**Links, backlinks and search** use an index of your library: the titles, headings, links and text of its
+documents. Feuillet reads the documents when it starts, and again when they change, and keeps the index in
+memory only: it is never written to disk and is gone when you quit. What you search for is not kept either.
 
 ## Deleting Feuillet's data
 
 Quit Feuillet first.
 
-- **View state and library index:** delete the cache folder. Feuillet rebuilds the index from your documents
-  at the next start. You lose only scroll positions and folded blocks.
+- **View state:** delete the cache folder. You lose only scroll positions and folded blocks.
 - **Snapshot history:** delete the `history` folder inside the data folder. This removes every earlier
   version of every document. Deleting a document does not delete its snapshots; deleting the history does.
 - **Logs:** delete the `logs` folder inside the data folder.

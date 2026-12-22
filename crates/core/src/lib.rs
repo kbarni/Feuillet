@@ -4,6 +4,7 @@
 //! This crate does no I/O and knows nothing about the UI (see `CLAUDE.md`, rule 11). Time is passed in by
 //! the caller, in seconds, so undo grouping stays testable.
 
+pub mod anchors;
 pub mod attrs;
 pub mod editor;
 pub mod find;

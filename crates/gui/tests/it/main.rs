@@ -7,6 +7,7 @@ mod find;
 mod formatting;
 mod icon;
 mod interop;
+mod links;
 mod outline;
 mod palette;
 mod parts;

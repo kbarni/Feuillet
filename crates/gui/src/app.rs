@@ -11,6 +11,7 @@ use crate::commands::{self, Command};
 use crate::editor::{EditorView, HtmlClipboard};
 use crate::fonts::Faces;
 use crate::i18n::tr;
+use crate::links::Links;
 use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
 use crate::properties::{Change, Properties};
@@ -34,6 +35,8 @@ pub struct App {
     outline_open: bool,
     properties: Properties,
     properties_open: bool,
+    /// The library's index, and what uses it (links, backlinks, search).
+    pub(crate) links: Links,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     title: String,
@@ -60,6 +63,7 @@ impl App {
             outline_open: false,
             properties: Properties::default(),
             properties_open: false,
+            links: Links::default(),
             notice: None,
             title: String::new(),
             words: 0,
@@ -115,12 +119,30 @@ impl App {
         ui.input(|i| i.time)
     }
 
-    /// Opens a document, after saving the current one.
-    pub fn open(&mut self, path: &Path) {
+    /// Opens a document, after saving the current one; "Go back" returns to it. False when it can't be
+    /// opened: the current document stays.
+    pub fn open(&mut self, path: &Path) -> bool {
+        let here = self.visit();
+        let opened = self.load(path);
+        if opened {
+            self.links.left(here);
+        }
+        opened
+    }
+
+    /// The saved revision of the open document's file, to notice saves.
+    pub(crate) fn saved_state(&self) -> Option<(PathBuf, u64)> {
+        let s = self.session.as_ref()?;
+        Some((s.path().to_path_buf(), s.saved_rev()))
+    }
+
+    /// Opens a document in place of the current one, which is saved.
+    pub(crate) fn load(&mut self, path: &Path) -> bool {
         self.flush(0.0);
         match Session::open(path) {
             Ok((session, view)) => {
                 self.view = view;
+                self.view.scroll_to(0.0);
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;
@@ -128,9 +150,11 @@ impl App {
                     p.opened(path);
                     let _ = p.save(prefs_path);
                 }
+                true
             }
             Err(e) => {
                 self.notice = Some(format!("{} {}: {e}", tr("Can't open"), path.display()));
+                false
             }
         }
     }
@@ -142,6 +166,7 @@ impl App {
         };
         let path = feuillet_store::free_name(&lib.root, tr("Untitled"));
         lib.refresh();
+        self.leave_place();
         self.flush(0.0);
         match Session::create(&path) {
             Ok((session, view)) => {
@@ -224,6 +249,7 @@ impl App {
             self.flush(now);
         }
         self.update_title(ui);
+        self.update_links(ui, now);
 
         self.status_bar(ui);
         if let Some(lib) = &mut self.library {
@@ -280,6 +306,7 @@ impl App {
                 None => {}
             }
         }
+        self.link_panel(ui, &tokens);
         self.banner(ui);
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
@@ -287,6 +314,7 @@ impl App {
                 if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
                     self.view.show(ui, &tokens);
+                    self.handle_link_request();
                     if let Some(notice) = self.view.notice.take() {
                         self.set_notice(notice);
                     }
@@ -333,6 +361,10 @@ impl App {
             Command::ExportHtml => self.export_dialog(feuillet_interop::Format::Html),
             Command::ExportLatex => self.export_dialog(feuillet_interop::Format::Latex),
             Command::Import => self.import_dialog(),
+            Command::SearchLibrary
+            | Command::ToggleBacklinks
+            | Command::GoBack
+            | Command::GoForward => self.run_link_command(cmd),
             Command::ToggleProperties => {
                 self.properties_open = !self.properties_open;
                 if self.properties_open {
@@ -453,6 +485,7 @@ impl App {
     /// or an error opening a file. Its first button takes keyboard focus when it appears.
     fn banner(&mut self, ui: &mut Ui) {
         let status = self.session.as_ref().map(|s| s.status(&self.view));
+        let offer = self.links.offer();
         let (text, buttons): (String, &[&str]) = match (&status, &self.notice) {
             (Some(Status::Conflict), _) => (
                 tr("This document was changed by another program while you were editing it.")
@@ -464,6 +497,7 @@ impl App {
                 &["Save it again here"],
             ),
             (_, Some(n)) => (n.clone(), &["OK"]),
+            (_, None) if let Some(text) = offer => (text, &["Create it", "Cancel"]),
             _ => return,
         };
         let id = ui.make_persistent_id("feuillet-banner");
@@ -488,6 +522,8 @@ impl App {
         match (b, &mut self.session) {
             ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
             ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view),
+            ("Create it", _) => self.answer_offer(true),
+            ("Cancel", _) => self.answer_offer(false),
             _ => self.notice = None,
         }
         self.view.focus();

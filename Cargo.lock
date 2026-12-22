@@ -1926,6 +1926,8 @@ name = "feuillet-store"
 version = "0.0.1"
 dependencies = [
  "directories",
+ "feuillet-core",
+ "feuillet-md",
  "tempfile",
 ]
 

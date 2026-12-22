@@ -1,15 +1,19 @@
 //! Feuillet's egui front end.
 
 pub mod app;
+pub mod backlinks;
 pub mod commands;
 pub mod editor;
 pub mod fonts;
+pub mod hits;
 pub mod i18n;
 mod interop;
+pub mod links;
 pub mod outline;
 pub mod palette;
 pub mod properties;
 pub mod sample;
+pub mod search;
 pub mod session;
 pub mod sidebar;
 pub mod theme;

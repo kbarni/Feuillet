@@ -81,6 +81,11 @@ impl Session {
         self.file.path()
     }
 
+    /// The document revision the file holds.
+    pub fn saved_rev(&self) -> u64 {
+        self.saved_rev
+    }
+
     /// The document's name: its file name without `.md`.
     pub fn name(&self) -> String {
         self.path()

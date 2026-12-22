@@ -270,9 +270,18 @@ impl Writer<'_> {
                 let _ = writeln!(self.out, "#quote(block: true)[{body}]\n");
             }
             Kind::Normal | Kind::Code => {
-                if p.align == Some(craft_wordmodel::Align::Center) {
-                    // A figure and its caption.
-                    let _ = writeln!(self.out, "#align(center)[{body}]\n");
+                let align = match p.align {
+                    Some(craft_wordmodel::Align::Center) => Some("center"),
+                    Some(craft_wordmodel::Align::Right) => Some("right"),
+                    _ => None,
+                };
+                if let Some(align) = align {
+                    // A figure and its caption, on the same page.
+                    let sticky = if p.keep_next { ", sticky: true" } else { "" };
+                    let _ = writeln!(
+                        self.out,
+                        "#block(width: 100%{sticky}, align({align})[{body}])\n"
+                    );
                 } else if !body.is_empty() {
                     let _ = writeln!(self.out, "#[{body}]\n");
                 }
@@ -326,7 +335,8 @@ impl Writer<'_> {
                             FBlock::Table(_) => None,
                         })
                         .collect();
-                    let _ = write!(out, "#footnote[{}]", body.join(" "));
+                    // A blank line between paragraphs: a paragraph break in typst markup.
+                    let _ = write!(out, "#footnote[{}]", body.join("\n\n"));
                 }
                 _ => {}
             }

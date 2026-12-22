@@ -13,6 +13,7 @@ mod images;
 mod latex;
 mod math;
 mod pdf;
+mod refs;
 
 use feuillet_core::Document;
 
@@ -139,8 +140,8 @@ pub enum Problem {
     UnknownCitations(Vec<String>),
     /// Formulas that use something Feuillet can't read, left as their source.
     Formulas(usize),
-    /// No OpenType math font is installed, so the formulas are left as their source.
-    NoMathFont,
+    /// Cross-references (`@fig:x`) and footnotes (`[^x]`) to nothing in the document, left as written.
+    UnknownReferences(Vec<String>),
 }
 
 /// Writes the document in `format`. `load` gives the bytes of a file the document refers to (an image,
@@ -150,17 +151,12 @@ pub fn export(
     format: Format,
     load: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Exported, Error> {
+    // Block ids (` ^id`) name blocks for links between Markdown files; a reader never sees them.
+    let doc = &feuillet_core::anchors::without_block_ids(doc);
     let mut built = flow::build(doc, load);
     // LaTeX gets every formula as written.
     if format != Format::Latex {
         built.problems.extend(math::refused(&built.formulas));
-    }
-    if format == Format::Pdf
-        && !built.formulas.is_empty()
-        && feuillet_math::math_families().is_empty()
-    {
-        built.formulas = math::as_source(built.formulas);
-        built.problems.push(Problem::NoMathFont);
     }
     let bytes = write(doc, &built, format)?;
     Ok(Exported {

@@ -174,6 +174,23 @@ fn a_note_style_writes_footnotes_and_keeps_the_author_in_prose() -> Res {
 }
 
 #[test]
+fn a_citation_in_a_footnote_is_written_in_that_note() -> Res {
+    let md = doc(
+        "bibliography: refs.bib\ncsl: chicago-notes\n",
+        "Vu[^a].\n\n[^a]: Selon [@doe2019].\n",
+    );
+    let docx = export(&feuillet_md::read(&md), Format::Docx, &files)?.bytes;
+    let mut pkg = craft_odf::Package::open(&docx, &craft_odf::Limits::default())?;
+    let xml = String::from_utf8(pkg.read("word/footnotes.xml")?.ok_or("no footnotes")?)?;
+    assert!(xml.contains("Vineyard Water Relations"), "{xml}");
+    assert!(
+        !xml.contains("<w:footnoteReference "),
+        "no note in a note: {xml}"
+    );
+    Ok(())
+}
+
+#[test]
 fn footnotes_written_by_a_note_style_come_back_as_markdown_footnotes() -> Res {
     let md = doc(
         "bibliography: refs.bib\ncsl: chicago-notes\n",

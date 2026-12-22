@@ -4,21 +4,27 @@
 //! This crate does no I/O and knows nothing about the UI (see `CLAUDE.md`, rule 11). Time is passed in by
 //! the caller, in seconds, so undo grouping stays testable.
 
+pub mod anchors;
 pub mod attrs;
+pub mod diff;
 pub mod editor;
+pub mod figure;
 pub mod find;
 pub mod history;
 pub mod id;
 pub mod inline;
+pub mod labels;
 pub mod math;
 pub mod model;
 pub mod numbering;
 pub mod ops;
 pub mod props;
+pub mod replace;
 pub mod selection;
 pub mod slash;
 pub mod spans;
 pub mod table;
+pub mod table_edit;
 pub mod text;
 
 pub use attrs::Attrs;
@@ -28,3 +34,4 @@ pub use model::{Block, BlockKind, Document, NewBlock};
 pub use selection::{Pos, Selection};
 pub use spans::{Mark, Span};
 pub use table::{Align, Table};
+pub use table_edit::{CaptionError, TableAction};

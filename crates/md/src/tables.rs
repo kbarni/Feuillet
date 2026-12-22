@@ -94,10 +94,12 @@ fn read_cell<'a>(cell: &'a AstNode<'a>, src: &Source<'_>) -> (String, Vec<Span>)
 /// The caption line under a table: `: Caption {#tbl:x}`.
 pub fn read_caption(source: &str) -> Option<(String, Attrs)> {
     let t = source.strip_prefix(':')?;
-    if !t.starts_with([' ', '\t']) || t.trim().is_empty() || t.contains(['\n', '\\']) {
+    if !t.starts_with([' ', '\t']) || t.trim().is_empty() || t.contains('\n') {
         return None;
     }
-    Some(match Attrs::split_trailing(t.trim()) {
+    // A backslash is kept as written, as in the formula `$\mu$`; just before braces it escapes them.
+    let split = Attrs::split_trailing(t.trim()).filter(|(text, _)| !text.ends_with('\\'));
+    Some(match split {
         Some((text, attrs)) => (text.to_owned(), attrs),
         None => (t.trim().to_owned(), Attrs::default()),
     })

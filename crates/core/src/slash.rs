@@ -1,8 +1,10 @@
 //! The `/` menu: its entries and how a typed query picks them. Entry names are English keys; the front end
 //! translates them and matches the query against both.
 
+use crate::attrs::Attrs;
 use crate::editor::BlockAction;
-use crate::model::BlockKind;
+use crate::model::{BlockKind, NewBlock};
+use crate::table_edit::new_table;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SlashEntry {
@@ -69,6 +71,23 @@ pub fn entries() -> Vec<SlashEntry> {
             "Formula",
             &["math", "equation", "latex", "formule", "équation"],
             BlockAction::Insert(crate::math::formula()),
+        ),
+        e(
+            "Image",
+            &["picture", "photo", "figure", "img"],
+            // No file yet: the front end asks for one.
+            BlockAction::Insert(NewBlock::new(
+                BlockKind::Image {
+                    url: String::new(),
+                    attrs: Attrs::default(),
+                },
+                "",
+            )),
+        ),
+        e(
+            "Table",
+            &["tableau", "grid", "grille"],
+            BlockAction::Insert(new_table(3, 3)),
         ),
     ]
 }

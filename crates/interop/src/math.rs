@@ -64,7 +64,7 @@ fn block(b: &Block, numbers: &Numbers, formulas: &mut Vec<Formula>) -> NewBlock 
         format!("{OPEN}{}{CLOSE}", formulas.len() - 1)
     };
     if let BlockKind::Math { .. } = &b.kind {
-        out.kind = BlockKind::Paragraph;
+        // Still a formula block, so equations keep their numbers.
         out.text = if b.text.trim().is_empty() {
             String::new()
         } else {
@@ -72,8 +72,30 @@ fn block(b: &Block, numbers: &Numbers, formulas: &mut Vec<Formula>) -> NewBlock 
         };
         return out;
     }
+    if let BlockKind::Table(t) = &mut out.kind {
+        // The caption is Markdown of its own.
+        let read = feuillet_md::read(&t.caption);
+        if let [p] = read.blocks()
+            && p.kind == BlockKind::Paragraph
+            && t.caption.contains('$')
+        {
+            let p = inlines(NewBlock::from(p), &mut add);
+            t.caption = feuillet_md::write_blocks(None, &[p]).trim_end().to_owned();
+        }
+    }
+    inlines(out, &mut add)
+}
+
+/// Replaces the formulas in a block's text by what `add` gives for them.
+fn inlines(
+    mut out: NewBlock,
+    add: &mut dyn FnMut(&str, bool, Option<String>) -> String,
+) -> NewBlock {
     // From the end, so positions before stay right.
-    for f in inline::tokens(b).into_iter().rev() {
+    for f in inline::tokens_in(&out.kind, &out.text, &out.spans)
+        .into_iter()
+        .rev()
+    {
         let Token::Math { tex, display } = &f.token else {
             continue;
         };
@@ -127,8 +149,14 @@ pub fn place(flow: &mut Flow, formulas: &[Formula]) {
         return;
     }
     replace(&mut flow.blocks, &mut |i| {
-        let Inline::Text(text, fmt) = i else {
-            return vec![i];
+        let (text, fmt) = match i {
+            Inline::Text(text, fmt) => (text, fmt),
+            Inline::Image(mut img) => {
+                // A picture's description is plain text: the LaTeX itself.
+                img.alt = as_text(&img.alt, formulas);
+                return vec![Inline::Image(img)];
+            }
+            i => return vec![i],
         };
         let mut out = Vec::new();
         let mut rest = text.as_str();
@@ -153,6 +181,21 @@ pub fn place(flow: &mut Flow, formulas: &[Formula]) {
         }
         out
     });
+}
+
+/// Text with the source of the formulas instead of their markers.
+fn as_text(text: &str, formulas: &[Formula]) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(OPEN) {
+        out.push_str(before);
+        let Some((marker, after)) = after.split_once(CLOSE) else {
+            break;
+        };
+        out.push_str(of(marker, formulas).map_or("", |f| &f.source));
+        rest = after;
+    }
+    out + rest
 }
 
 fn of<'a>(marker: &str, formulas: &'a [Formula]) -> Option<&'a Formula> {
@@ -247,30 +290,10 @@ pub fn typst(marker: &str, formulas: &[Formula]) -> String {
     format!("#math.equation(block: true, alt: {alt}, numbering: {number}, ${markup}$)")
 }
 
-/// The rule that sets formulas in a math font of the system.
+/// The rule that sets formulas in the math font that comes with the app.
 pub fn typst_fonts() -> String {
-    let fonts: Vec<String> = feuillet_math::math_families()
-        .iter()
-        .map(|f| feuillet_math::literal(f))
-        .collect();
-    format!(
-        "#show math.equation: set text(font: ({},))\n",
-        fonts.join(", ")
-    )
-}
-
-/// The formulas as their source: when there is no font to set them with.
-pub fn as_source(formulas: Vec<Formula>) -> Vec<Formula> {
-    formulas
-        .into_iter()
-        .map(|f| Formula {
-            translated: Err(MathError {
-                kind: ErrorKind::TooComplex,
-                range: 0..0,
-            }),
-            ..f
-        })
-        .collect()
+    let font = feuillet_math::literal(feuillet_math::MATH_FONT);
+    format!("#show math.equation: set text(font: {font})\n")
 }
 
 // ---- LaTeX -----------------------------------------------------------------------------------------

@@ -16,14 +16,14 @@ const HANDLE_GAP: f32 = 10.0;
 
 impl EditorView {
     /// The block a document-space y falls in (blocks own the gap above them).
-    fn block_at_y(&self, y: f32) -> Option<usize> {
+    pub(super) fn block_at_y(&self, y: f32) -> Option<usize> {
         let blocks = self.layout.blocks();
         let i = blocks.partition_point(|b| b.top + b.height < y);
         (i..blocks.len()).find(|&i| !blocks[i].hidden)
     }
 
     /// Where a dragged block would land: the index of the block it goes before (`len`: the end).
-    fn drop_gap(&self, y: f32) -> usize {
+    pub(super) fn drop_gap(&self, y: f32) -> usize {
         self.layout
             .blocks()
             .iter()
@@ -174,6 +174,7 @@ impl EditorView {
                         Command::DeleteBlocks,
                         Command::MoveUp,
                         Command::MoveDown,
+                        Command::CopyBlockLink,
                     ] {
                         if menu_entry(ui, cmd).clicked() {
                             run = Some(cmd);

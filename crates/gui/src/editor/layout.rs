@@ -6,12 +6,15 @@ use std::collections::HashMap;
 use egui::text::LayoutJob;
 use egui::{Color32, Context, Stroke, Vec2};
 use feuillet_core::inline::{self, Token};
-use feuillet_core::numbering::{Numbers, Target};
+use feuillet_core::numbering::Numbers;
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
+use super::image::{self, Picture};
+use super::links::{Links, Targets};
 use super::parts::{Atom, Map, Part};
+use super::pictures::Pictures;
+use super::table::{TableLayout, table_parts};
 use crate::fonts::Faces;
-use crate::i18n::tr;
 use crate::theme::Tokens;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,10 +63,13 @@ impl Folds {
 pub struct Env<'a> {
     pub tokens: &'a Tokens,
     pub folds: &'a Folds,
+    pub pictures: &'a Pictures,
     /// Text being composed, and where.
     pub preedit: Option<(Pos, &'a str)>,
     /// The inline element the caret is on, by its start: it shows its source.
     pub active: Option<Pos>,
+    /// Which links lead somewhere.
+    pub links: &'a Links,
 }
 
 /// A block placed in the document, in document coordinates (origin at the text column's top-left).
@@ -78,7 +84,11 @@ pub struct Placed {
     pub indent: f32,
     /// The text; never empty.
     pub parts: Vec<Part>,
+    /// A table's grid and caption.
+    pub table: Option<TableLayout>,
     pub marker: Marker,
+    /// The picture above the text.
+    pub picture: Option<Picture>,
     /// Inside a folded callout: takes no room and is not drawn.
     pub hidden: bool,
     /// The galley shows the input method's preedit text at the caret.
@@ -109,8 +119,16 @@ impl Placed {
 }
 
 /// What a layout was computed from: document revision, width bits, preedit, the style (see [`Style`]),
-/// the element shown as source, and the folds.
-type Inputs = (u64, u32, Option<(Pos, String)>, Style, Option<Pos>, u64);
+/// the element shown as source, the folds, the pictures, and the library.
+type Inputs = (
+    u64,
+    u32,
+    Option<(Pos, String)>,
+    Style,
+    Option<Pos>,
+    (u64, u64),
+    u64,
+);
 
 /// What every galley depends on: text colour, font faces and pixels per point. Galleys refer to fonts by
 /// index, so a galley laid out before the fonts changed draws the wrong glyphs: any change lays out all.
@@ -163,8 +181,10 @@ impl Layout {
             preedit.map(|(p, s)| (p, s.to_owned())),
             (tokens.text, tokens.faces, ctx.pixels_per_point().to_bits()),
             env.active,
-            env.folds.rev,
+            (env.folds.rev, env.pictures.rev()),
+            env.links.rev(),
         );
+        let targets = Targets::new(env.links, doc);
         if self.inputs.as_ref() == Some(&inputs) {
             return 0;
         }
@@ -214,13 +234,17 @@ impl Layout {
             let indent = tokens.indent(&b.kind, 0);
             let text_w = (width - x).max(40.0);
             let pre = preedit.filter(|(p, _)| p.block == b.id);
+            let picture = image::picture(b, text_w, env.pictures, &self.numbers);
             let fresh = |p: &Placed| {
                 p.rev == b.rev
                     && p.width_bits == text_w.to_bits()
                     && !p.has_preedit
                     && pre.is_none()
                     && p.active == active
-                    && p.refs.iter().all(|(t, s)| *s == shown(t, &self.numbers))
+                    && p.picture == picture
+                    && p.refs
+                        .iter()
+                        .all(|(t, s)| *s == look(t, &self.numbers, &targets))
             };
             let reused = if same_shape {
                 self.blocks.get(i).filter(|p| fresh(p)).is_some()
@@ -236,20 +260,36 @@ impl Layout {
             if !reused {
                 laid_out += 1;
                 let line_h = tokens.body_size * tokens.line_height;
+                let old_table = if same_shape {
+                    self.blocks.get_mut(i).and_then(|p| p.table.take())
+                } else {
+                    None
+                };
                 let text = BlockText {
                     ctx,
                     block: b,
                     tokens,
                     numbers: &self.numbers,
+                    targets: &targets,
                     preedit: pre.map(|(p, s)| (p.offset, s)),
                     active,
                 };
-                let (parts, height) = block_parts(&text, text_w);
+                let (parts, height, table) = match &picture {
+                    Some(p) => {
+                        let (parts, height) = image::parts(&text, text_w, p);
+                        (parts, height, None)
+                    }
+                    None => block_parts(&text, text_w, old_table),
+                };
                 let refs = parts
                     .iter()
                     .flat_map(|p| p.map.atoms())
-                    .filter(|a| matches!(a.token, Token::Ref { .. } | Token::Footnote { .. }))
-                    .map(|a| (a.token.clone(), shown(&a.token, &self.numbers)))
+                    .filter(|a| {
+                        use Token::{Footnote, Ref, Wiki};
+                        matches!(a.token, Ref { .. } | Footnote { .. } | Wiki(_))
+                    })
+                    .map(|a| (a.token.clone(), look(&a.token, &self.numbers, &targets)))
+                    .chain(table.iter().flat_map(|t| t.refs.iter().cloned()))
                     .collect();
                 let placed = Placed {
                     id: b.id,
@@ -258,7 +298,9 @@ impl Layout {
                     x,
                     indent,
                     parts,
+                    table,
                     marker: Marker::None,
+                    picture,
                     hidden: false,
                     has_preedit: pre.is_some(),
                     rev: b.rev,
@@ -340,65 +382,61 @@ pub struct BlockText<'a> {
     pub block: &'a Block,
     pub tokens: &'a Tokens,
     pub numbers: &'a Numbers,
+    pub targets: &'a Targets<'a>,
     /// Text being composed in this block, and at which offset.
     pub preedit: Option<(usize, &'a str)>,
     /// The start of the inline element shown as source.
     pub active: Option<usize>,
 }
 
-/// Lays out a block's text in `width`: its parts and the height they take.
-fn block_parts(text: &BlockText<'_>, width: f32) -> (Vec<Part>, f32) {
+/// Lays out a block's text in `width`: its parts, the height they take, and a table's grid. `old` is the
+/// table's last layout.
+fn block_parts(
+    text: &BlockText<'_>,
+    width: f32,
+    old: Option<TableLayout>,
+) -> (Vec<Part>, f32, Option<TableLayout>) {
     let len = text.block.char_len();
     match &text.block.kind {
-        BlockKind::Table(_) => table_parts(text, width),
+        BlockKind::Table(t) => {
+            let (parts, height, table) = table_parts(text, t, width, old);
+            (parts, height, Some(table))
+        }
         _ => {
             let part = text.part(0, len, width, Vec2::ZERO);
             let height = part.galley.size().y;
-            (vec![part], height)
+            (vec![part], height, None)
         }
     }
-}
-
-/// A table's cells in columns of the same width.
-fn table_parts(text: &BlockText<'_>, width: f32) -> (Vec<Part>, f32) {
-    let rows = table::grid(&text.block.text);
-    let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
-    let pad = text.tokens.cell_pad;
-    let col_w = width / cols as f32;
-    let mut parts = Vec::new();
-    let mut y = 0.0;
-    for row in rows {
-        let from = parts.len();
-        let mut height = 0.0_f32;
-        for (c, cell) in row.into_iter().enumerate() {
-            let at = Vec2::new(col_w * c as f32 + pad, y + pad);
-            let part = text.part(cell.start, cell.end, col_w - 2.0 * pad, at);
-            height = height.max(part.galley.size().y + 2.0 * pad);
-            parts.push(part);
-        }
-        for (c, p) in parts[from..].iter_mut().enumerate() {
-            p.area = egui::Rect::from_min_size(
-                egui::pos2(col_w * c as f32, y),
-                Vec2::new(col_w, height),
-            );
-        }
-        y += height;
-    }
-    (parts, y)
 }
 
 impl BlockText<'_> {
     /// Lays out chars `start..end` of the text in `width`, at `at` in the block.
     pub fn part(&self, start: usize, end: usize, width: f32, at: Vec2) -> Part {
+        self.part_aligned(start, end, width, at, egui::Align::LEFT)
+    }
+
+    /// [`BlockText::part`] with its lines aligned on `at`: their left edge, their middle or their right edge.
+    pub fn part_aligned(
+        &self,
+        start: usize,
+        end: usize,
+        width: f32,
+        at: Vec2,
+        align: egui::Align,
+    ) -> Part {
         let (mut job, map) = self.job(start, end);
         job.wrap.max_width = width.max(20.0);
+        job.halign = align;
+        // So the caret moves when a space is typed at the end of a line that isn't left-aligned.
+        job.keep_trailing_whitespace = align != egui::Align::LEFT;
         let galley = self.ctx.fonts_mut(|f| f.layout_job(job));
         Part::new(start, end, at, galley, map)
     }
 
     /// The layout job for chars `start..end`: the text in sections by marks, inline elements in their
     /// final form (except the active one), and the input method's preedit text, underlined.
-    fn job(&self, start: usize, end: usize) -> (LayoutJob, Map) {
+    pub(super) fn job(&self, start: usize, end: usize) -> (LayoutJob, Map) {
         let (b, tokens) = (self.block, self.tokens);
         let chars: Vec<char> = b.text.chars().collect();
         let end = end.min(chars.len());
@@ -440,7 +478,11 @@ impl BlockText<'_> {
                 if a == f.start {
                     let text = shown(&f.token, self.numbers);
                     let count = text.chars().count();
-                    job.append(&text, 0.0, tokens.atom_format(&b.kind, &marks, &f.token));
+                    let mut format = tokens.atom_format(&b.kind, &marks, &f.token);
+                    if matches!(&f.token, Token::Wiki(w) if self.targets.missing(w)) {
+                        tokens.missing_link(&mut format);
+                    }
+                    job.append(&text, 0.0, format);
                     atoms.push(Atom {
                         start: f.start,
                         end: f.end,
@@ -470,8 +512,16 @@ impl BlockText<'_> {
     }
 }
 
+/// What an inline element's look depends on besides its source.
+fn look(token: &Token, numbers: &Numbers, targets: &Targets<'_>) -> String {
+    match token {
+        Token::Wiki(w) => targets.missing(w).to_string(),
+        _ => shown(token, numbers),
+    }
+}
+
 /// The text an inline element is drawn as.
-fn shown(token: &Token, numbers: &Numbers) -> String {
+pub fn shown(token: &Token, numbers: &Numbers) -> String {
     match token {
         Token::Math { tex, .. } => tex.clone(),
         Token::Footnote { label } => numbers
@@ -479,13 +529,7 @@ fn shown(token: &Token, numbers: &Numbers) -> String {
             .map_or_else(|| label.clone(), |n| n.to_string()),
         Token::Wiki(w) => w.shown(),
         Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
-        Token::Ref { label } => match numbers.target(label) {
-            Some(Target::Figure(n)) => format!("{} {n}", tr("Fig.")),
-            Some(Target::Table(n)) => format!("{} {n}", tr("Table")),
-            Some(Target::Equation(n)) => format!("{} {n}", tr("Eq.")),
-            Some(Target::Section(title)) => title.clone(),
-            None => format!("@{label}"),
-        },
-        Token::Attrs(_) => String::new(),
+        Token::Ref { label } => numbers.shown(label).unwrap_or_else(|| format!("@{label}")),
+        Token::Attrs(_) | Token::BlockId(_) => String::new(),
     }
 }

@@ -1,4 +1,4 @@
-//! A formula as a bitmap: laid out by typst in a closed world (one source we wrote, the system's fonts, no
+//! A formula as a bitmap: laid out by typst in a closed world (one source we wrote, fonts, no
 //! files, packages, network or clock), then its outlines filled at the exact pixel size asked for.
 
 use std::sync::OnceLock;
@@ -13,9 +13,10 @@ use typst::text::{Font, FontBook, TextItem};
 use typst::utils::LazyHash;
 use typst::visualize::{CurveItem, Geometry, Shape};
 use typst::{Library, LibraryExt as _, World};
+use typst_kit::fonts::FontStore;
 use typst_layout::PagedDocument;
 
-use crate::fonts::{fonts, math_families};
+use crate::fonts::{MATH_FONT, fonts, own};
 use crate::translate::{MathError, literal, translate};
 
 /// The widest and highest bitmap, in pixels: what every graphics card takes as a texture.
@@ -36,8 +37,6 @@ pub struct Bitmap {
 pub enum RenderError {
     /// The formula uses something that isn't supported.
     Math(MathError),
-    /// The system has no OpenType math font.
-    NoMathFont,
     /// The result would be larger than a texture can be.
     TooLarge,
     /// typst refused the formula.
@@ -48,7 +47,6 @@ impl std::fmt::Display for RenderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             RenderError::Math(e) => e.fmt(f),
-            RenderError::NoMathFont => write!(f, "no math font is installed"),
             RenderError::TooLarge => write!(f, "the formula is too large"),
             RenderError::Layout(e) => write!(f, "the formula can't be laid out: {e}"),
         }
@@ -65,13 +63,10 @@ impl From<MathError> for RenderError {
 
 /// Draws a formula at `size` points, `scale` pixels per point; `display` for one on its own line.
 ///
-/// The first call finds the system's fonts, which takes a while.
+/// One with characters the math font lacks uses the system's fonts for them: finding those takes a while,
+/// once.
 pub fn render(tex: &str, display: bool, size: f32, scale: f32) -> Result<Bitmap, RenderError> {
     let markup = translate(tex)?.markup;
-    if math_families().is_empty() {
-        return Err(RenderError::NoMathFont);
-    }
-    let families: Vec<String> = math_families().iter().map(|f| literal(f)).collect();
     let body = match (markup.is_empty(), display) {
         (true, _) => "\"\"".to_owned(),
         (false, true) => format!("display({markup})"),
@@ -79,14 +74,29 @@ pub fn render(tex: &str, display: bool, size: f32, scale: f32) -> Result<Bitmap,
     };
     let size = size.clamp(1.0, 500.0);
     let scale = scale.clamp(0.1, 16.0);
+    let font = literal(MATH_FONT);
     // The letter in front marks the baseline and where the formula starts; it isn't drawn.
     let source = format!(
-        "#set page(width:auto,height:auto,margin:0pt)\n#set text(font:({},),size:{size}pt)\n#show math.equation:set text(font:({},))\n\\u{{78}}${body}$",
-        families.join(","),
-        families.join(","),
+        "#set page(width:auto,height:auto,margin:0pt)\n#set text(font:{font},size:{size}pt)\n#show math.equation:set text(font:{font})\n\\u{{78}}${body}$",
     );
+    let out = outlines(source.clone(), own(), scale)?;
+    let out = if out.missing {
+        outlines(source, fonts(), scale)?
+    } else {
+        out
+    };
+    draw(&out)
+}
+
+/// Lays a typst source out: its outlines in pixels.
+fn outlines(
+    source: String,
+    fonts: &'static FontStore,
+    scale: f32,
+) -> Result<Outlines, RenderError> {
     let world = Closed {
         main: Source::new(main_id()?, source),
+        fonts,
     };
     let result = typst::compile::<PagedDocument>(&world);
     // Nothing is laid out twice (the caller keeps the bitmap): don't let typst's cache grow.
@@ -102,7 +112,12 @@ pub fn render(tex: &str, display: bool, size: f32, scale: f32) -> Result<Bitmap,
         .pages()
         .first()
         .ok_or_else(|| RenderError::Layout("no page".to_owned()))?;
-    draw(&page.frame, scale)
+    let mut out = Outlines {
+        width: px(page.frame.width().to_pt()) * scale,
+        ..Outlines::default()
+    };
+    out.frame(&page.frame, Transform::from_scale(scale, scale));
+    Ok(out)
 }
 
 // ---- the world -------------------------------------------------------------------------------------
@@ -115,6 +130,7 @@ fn main_id() -> Result<FileId, RenderError> {
 
 struct Closed {
     main: Source,
+    fonts: &'static FontStore,
 }
 
 impl World for Closed {
@@ -124,7 +140,7 @@ impl World for Closed {
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
-        fonts().book()
+        self.fonts.book()
     }
 
     fn main(&self) -> FileId {
@@ -144,7 +160,7 @@ impl World for Closed {
     }
 
     fn font(&self, index: usize) -> Option<Font> {
-        fonts().font(index)
+        self.fonts.font(index)
     }
 
     fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
@@ -160,13 +176,14 @@ struct Outlines {
     paths: Vec<Path>,
     /// Where the marker letter ends, on the baseline.
     origin: Option<(f32, f32)>,
+    width: f32,
+    /// A character no font has.
+    missing: bool,
 }
 
-fn draw(frame: &Frame, scale: f32) -> Result<Bitmap, RenderError> {
-    let mut out = Outlines::default();
-    out.frame(frame, Transform::from_scale(scale, scale));
+fn draw(out: &Outlines) -> Result<Bitmap, RenderError> {
     let (x0, baseline) = out.origin.unwrap_or_default();
-    let advance = px(frame.width().to_pt()) * scale - x0;
+    let advance = out.width - x0;
     // The room the formula takes, and any ink outside of it.
     let (mut left, mut right) = (x0, x0 + advance.max(1.0));
     let (mut top, mut bottom) = (baseline - 1.0, baseline);
@@ -238,6 +255,7 @@ impl Outlines {
         let k = px(t.size.to_pt() / t.font.units_per_em());
         let (mut x, mut y) = (0.0, 0.0);
         for g in &t.glyphs {
+            self.missing |= g.id == 0;
             let dx = x + g.x_offset.at(t.size).to_pt();
             let dy = y + g.y_offset.at(t.size).to_pt();
             let mut b = Builder(PathBuilder::new());

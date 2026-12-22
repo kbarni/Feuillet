@@ -188,7 +188,7 @@ impl Editor {
 
     /// Replaces the chars `from..to` of the caret's block (a command being typed) with `with`, and puts the
     /// caret `caret` chars into it. A line break becomes a space where a block can't hold one.
-    pub fn complete_typed(&mut self, from: usize, to: usize, with: &str, caret: usize, now: f64) {
+    pub fn complete_command(&mut self, from: usize, to: usize, with: &str, caret: usize, now: f64) {
         let block = self.sel.head.block;
         self.edit(EditKind::Other, now, |ed| {
             let b = ed.block(block)?;

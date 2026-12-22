@@ -65,7 +65,7 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
     Some((m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()))
 }
 
-fn read_text(path: &Path) -> Result<String, ReadError> {
+pub(crate) fn read_text(path: &Path) -> Result<String, ReadError> {
     let bytes = fs::read(path).map_err(ReadError::Io)?;
     String::from_utf8(bytes).map_err(|_| ReadError::NotText)
 }
@@ -103,6 +103,11 @@ impl OpenFile {
     /// Whether `text` is what the file held when we last read or wrote it.
     pub fn is_known(&self, text: &str) -> bool {
         self.known == text.as_bytes()
+    }
+
+    /// The text the file held when we last read or wrote it.
+    pub fn known_text(&self) -> Option<&str> {
+        std::str::from_utf8(&self.known).ok()
     }
 
     /// Looks for changes made by other programs since the last check. `None` when there is nothing new.

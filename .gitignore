@@ -11,3 +11,6 @@
 /plan/
 /notes/
 /attachments/
+
+# Built packages
+/dist/

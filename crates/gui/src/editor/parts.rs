@@ -25,11 +25,31 @@ pub struct Map {
     /// Offset in the block of the part's first char.
     start: usize,
     atoms: Vec<Atom>,
+    /// Chars of the galley before the text that aren't in the document ("Fig. 2 — ").
+    lead: usize,
 }
 
 impl Map {
     pub fn new(start: usize, atoms: Vec<Atom>) -> Self {
-        Self { start, atoms }
+        Self {
+            start,
+            atoms,
+            lead: 0,
+        }
+    }
+
+    /// The same text after `lead` chars that aren't in the document.
+    pub fn after(self, lead: usize) -> Self {
+        Self { lead, ..self }
+    }
+
+    /// Moves the part's place in the block by `by` chars.
+    fn shift(&mut self, by: usize) {
+        self.start += by;
+        for a in &mut self.atoms {
+            a.start += by;
+            a.end += by;
+        }
     }
 
     pub fn atoms(&self) -> &[Atom] {
@@ -38,6 +58,10 @@ impl Map {
 
     /// The galley char for a document offset; inside an atom, the atom's start.
     pub fn shown(&self, offset: usize) -> usize {
+        self.lead + self.shown_in_text(offset)
+    }
+
+    fn shown_in_text(&self, offset: usize) -> usize {
         match self.atoms.iter().rev().find(|a| a.start < offset) {
             Some(a) if offset < a.end => a.at,
             Some(a) => a.at + a.shown + (offset - a.end),
@@ -47,6 +71,7 @@ impl Map {
 
     /// The document offset for a galley char; inside an atom, its nearer end.
     pub fn offset(&self, shown: usize) -> usize {
+        let shown = shown.saturating_sub(self.lead);
         match self.atoms.iter().rev().find(|a| a.at < shown) {
             Some(a) if shown < a.at + a.shown => {
                 if (shown - a.at) * 2 < a.shown {
@@ -87,6 +112,13 @@ impl Part {
             galley,
             map,
         }
+    }
+
+    /// Moves the part `by` chars further in the block's text.
+    pub fn shift(&mut self, by: usize) {
+        self.start += by;
+        self.end += by;
+        self.map.shift(by);
     }
 
     /// Horizontal distance from `x` to the part.
@@ -191,6 +223,13 @@ mod tests {
         }
         // An offset inside the source is shown at the element.
         assert_eq!(map.shown(14), 2);
+    }
+
+    #[test]
+    fn text_after_a_number_starts_after_it() {
+        let map = Map::new(0, Vec::new()).after(9);
+        assert_eq!((map.shown(0), map.shown(4)), (9, 13));
+        assert_eq!((map.offset(3), map.offset(9), map.offset(13)), (0, 0, 4));
     }
 
     #[test]

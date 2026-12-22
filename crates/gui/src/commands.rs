@@ -2,7 +2,7 @@
 //! M2) the palette all read this one table, so a shortcut shown is the shortcut that works.
 
 use egui::{Key, KeyboardShortcut, Modifiers};
-use feuillet_core::{BlockKind, Editor, Mark};
+use feuillet_core::{Align, BlockKind, Editor, Mark, TableAction, table_edit};
 
 use crate::i18n::tr;
 
@@ -26,6 +26,15 @@ pub enum Command {
     Checklist,
     Quote,
     Divider,
+    /// Asks for picture files; handled by the view.
+    InsertImage,
+    /// Opens the popover of the caret's picture; handled by the view.
+    ImageProperties,
+    InsertTable,
+    /// Works on the table the caret is in.
+    Table(TableAction),
+    /// Opens the table menu; handled by the view.
+    TableMenu,
     ToggleChecked,
     Indent,
     Outdent,
@@ -43,12 +52,21 @@ pub enum Command {
     Replace,
     FindNext,
     FindPrevious,
+    /// Follow the link at the caret, copy a link to its block; handled by the view.
+    FollowLink,
+    CopyBlockLink,
     /// App commands, handled by the app.
+    SearchLibrary,
+    ToggleBacklinks,
+    GoBack,
+    GoForward,
     Palette,
     NewDocument,
     FocusLibrary,
     ToggleOutline,
     ToggleProperties,
+    History,
+    DeleteHistory,
     Export,
     ExportPdf,
     ExportOdt,
@@ -58,9 +76,17 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 46] = [
+pub const ALL: [Command; 76] = [
+    Command::SearchLibrary,
+    Command::ToggleBacklinks,
+    Command::GoBack,
+    Command::GoForward,
+    Command::FollowLink,
+    Command::CopyBlockLink,
     Command::ToggleOutline,
     Command::ToggleProperties,
+    Command::History,
+    Command::DeleteHistory,
     Command::Export,
     Command::ExportPdf,
     Command::ExportOdt,
@@ -94,6 +120,8 @@ pub const ALL: [Command; 46] = [
     Command::Checklist,
     Command::Quote,
     Command::Divider,
+    Command::InsertImage,
+    Command::ImageProperties,
     Command::MoveUp,
     Command::MoveDown,
     Command::MoveSectionUp,
@@ -105,6 +133,27 @@ pub const ALL: [Command; 46] = [
     Command::Outdent,
     Command::LineBreak,
     Command::PastePlain,
+    Command::InsertTable,
+    Command::TableMenu,
+    // After Indent and Outdent, which Tab finds first and which do the same in a table.
+    Command::Table(TableAction::NextCell),
+    Command::Table(TableAction::PreviousCell),
+    Command::Table(TableAction::RowAbove),
+    Command::Table(TableAction::RowBelow),
+    Command::Table(TableAction::DeleteRow),
+    Command::Table(TableAction::MoveRowUp),
+    Command::Table(TableAction::MoveRowDown),
+    Command::Table(TableAction::ColumnLeft),
+    Command::Table(TableAction::ColumnRight),
+    Command::Table(TableAction::DeleteColumn),
+    Command::Table(TableAction::MoveColumnLeft),
+    Command::Table(TableAction::MoveColumnRight),
+    Command::Table(TableAction::SortAscending),
+    Command::Table(TableAction::SortDescending),
+    Command::Table(TableAction::Align(Align::None)),
+    Command::Table(TableAction::Align(Align::Left)),
+    Command::Table(TableAction::Align(Align::Center)),
+    Command::Table(TableAction::Align(Align::Right)),
 ];
 
 /// Extra keys for a command, besides its main shortcut (not shown).
@@ -135,6 +184,30 @@ impl Command {
             Command::Checklist => tr("Turn into checklist"),
             Command::Quote => tr("Turn into quote"),
             Command::Divider => tr("Insert divider"),
+            Command::InsertImage => tr("Insert image…"),
+            Command::ImageProperties => tr("Image properties…"),
+            Command::InsertTable => tr("Insert table"),
+            Command::TableMenu => tr("Table options…"),
+            Command::Table(action) => match action {
+                TableAction::NextCell => tr("Go to next cell"),
+                TableAction::PreviousCell => tr("Go to previous cell"),
+                TableAction::RowAbove => tr("Insert row above"),
+                TableAction::RowBelow => tr("Insert row below"),
+                TableAction::ColumnLeft => tr("Insert column left"),
+                TableAction::ColumnRight => tr("Insert column right"),
+                TableAction::DeleteRow => tr("Delete row"),
+                TableAction::DeleteColumn => tr("Delete column"),
+                TableAction::MoveRowUp => tr("Move row up"),
+                TableAction::MoveRowDown => tr("Move row down"),
+                TableAction::MoveColumnLeft => tr("Move column left"),
+                TableAction::MoveColumnRight => tr("Move column right"),
+                TableAction::SortAscending => tr("Sort table by this column, ascending"),
+                TableAction::SortDescending => tr("Sort table by this column, descending"),
+                TableAction::Align(Align::None) => tr("Default column alignment"),
+                TableAction::Align(Align::Left) => tr("Align column left"),
+                TableAction::Align(Align::Center) => tr("Center column"),
+                TableAction::Align(Align::Right) => tr("Align column right"),
+            },
             Command::ToggleChecked => tr("Check or uncheck"),
             Command::Indent => tr("Indent"),
             Command::Outdent => tr("Outdent"),
@@ -150,11 +223,19 @@ impl Command {
             Command::Replace => tr("Find and replace"),
             Command::FindNext => tr("Next match"),
             Command::FindPrevious => tr("Previous match"),
+            Command::FollowLink => tr("Follow link"),
+            Command::CopyBlockLink => tr("Copy link to this block"),
+            Command::SearchLibrary => tr("Search the library"),
+            Command::ToggleBacklinks => tr("Show or hide the documents that link here"),
+            Command::GoBack => tr("Go back"),
+            Command::GoForward => tr("Go forward"),
             Command::Palette => tr("Search commands and documents"),
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Go to the library"),
             Command::ToggleOutline => tr("Show or hide the outline"),
             Command::ToggleProperties => tr("Show or hide the properties"),
+            Command::History => tr("Version history"),
+            Command::DeleteHistory => tr("Delete this document's history…"),
             Command::Export => tr("Export as Word document (.docx)…"),
             Command::ExportPdf => tr("Export as PDF…"),
             Command::ExportOdt => tr("Export as OpenDocument text (.odt)…"),
@@ -189,7 +270,20 @@ impl Command {
             Command::NumberedList => k(ctrl_shift, Key::Num7),
             Command::Checklist => k(ctrl_shift, Key::Num9),
             Command::Quote => k(ctrl_shift, Key::Period),
-            Command::Divider => return None,
+            Command::Divider
+            | Command::InsertImage
+            | Command::ImageProperties
+            | Command::InsertTable
+            | Command::TableMenu => return None,
+            Command::Table(action) => match action {
+                TableAction::NextCell => k(Modifiers::NONE, Key::Tab),
+                TableAction::PreviousCell => k(Modifiers::SHIFT, Key::Tab),
+                TableAction::MoveColumnLeft => k(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft),
+                TableAction::MoveColumnRight => {
+                    k(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowRight)
+                }
+                _ => return None,
+            },
             Command::ToggleChecked => k(ctrl, Key::Enter),
             Command::Indent => k(Modifiers::NONE, Key::Tab),
             Command::Outdent => k(Modifiers::SHIFT, Key::Tab),
@@ -205,13 +299,24 @@ impl Command {
             Command::Replace => k(ctrl, Key::H),
             Command::FindNext => k(Modifiers::NONE, Key::F3),
             Command::FindPrevious => k(Modifiers::SHIFT, Key::F3),
+            Command::FollowLink => k(Modifiers::ALT, Key::Enter),
+            Command::CopyBlockLink => return None,
+            Command::SearchLibrary => k(ctrl_shift, Key::F),
+            Command::ToggleBacklinks => k(ctrl_shift, Key::L),
+            // On macOS, Option+arrow moves by words.
+            Command::GoBack if cfg!(target_os = "macos") => k(ctrl, Key::OpenBracket),
+            Command::GoForward if cfg!(target_os = "macos") => k(ctrl, Key::CloseBracket),
+            Command::GoBack => k(Modifiers::ALT, Key::ArrowLeft),
+            Command::GoForward => k(Modifiers::ALT, Key::ArrowRight),
             Command::Palette => k(ctrl, Key::P),
             Command::NewDocument => k(ctrl, Key::N),
             Command::FocusLibrary => k(ctrl_shift, Key::E),
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
+            Command::History => k(ctrl_shift, Key::Y),
             Command::Export => k(ctrl, Key::E),
             Command::Import
+            | Command::DeleteHistory
             | Command::ExportPdf
             | Command::ExportOdt
             | Command::ExportEpub
@@ -260,10 +365,16 @@ impl Command {
         matches!(
             self,
             Command::Palette
+                | Command::SearchLibrary
+                | Command::ToggleBacklinks
+                | Command::GoBack
+                | Command::GoForward
                 | Command::NewDocument
                 | Command::FocusLibrary
                 | Command::ToggleOutline
                 | Command::ToggleProperties
+                | Command::History
+                | Command::DeleteHistory
                 | Command::Export
                 | Command::ExportPdf
                 | Command::ExportOdt
@@ -300,8 +411,19 @@ impl Command {
             Command::DuplicateBlocks => ed.duplicate_blocks(now),
             Command::DeleteBlocks => ed.delete_blocks(now),
             Command::ToggleChecked => ed.toggle_checked(now),
-            Command::Indent => ed.indent(1, now),
-            Command::Outdent => ed.indent(-1, now),
+            Command::InsertTable => ed.insert_block(table_edit::new_table(3, 3), now),
+            Command::Table(action) => return ed.table_action(action, now),
+            // In a table, Tab goes through the cells.
+            Command::Indent => {
+                if !ed.table_action(TableAction::NextCell, now) {
+                    ed.indent(1, now);
+                }
+            }
+            Command::Outdent => {
+                if !ed.table_action(TableAction::PreviousCell, now) {
+                    ed.indent(-1, now);
+                }
+            }
             Command::LineBreak => ed.line_break(now),
             _ => return false,
         }

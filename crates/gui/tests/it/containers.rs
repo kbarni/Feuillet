@@ -260,3 +260,25 @@ fn a_reference_leads_to_its_note_and_back() {
     assert!(h.query_by_label("Done").is_some());
     assert_eq!(blocks(&h).len(), 3);
 }
+
+#[test]
+fn replacing_the_document_closes_an_open_note() {
+    let md = "Un mot[^a].\n\n[^a]: La note.\n";
+    let mut h = harness(md);
+    caret(&mut h, 0, 7);
+    run(&mut h, Command::EditFootnote);
+    assert!(h.query_by_label("Done").is_some());
+    let new = feuillet_md::read(md);
+    let new = new.blocks().iter().map(feuillet_core::NewBlock::from);
+    h.state_mut()
+        .view
+        .replace_document(new.collect(), None, 0.0);
+    h.run();
+    assert!(h.query_by_label("Done").is_none());
+    type_str(&mut h, "é");
+    assert_eq!(blocks(&h)[1].text, "La note.");
+    assert!(
+        blocks(&h)[0].text.contains('é'),
+        "the page has the keyboard"
+    );
+}

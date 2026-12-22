@@ -31,6 +31,9 @@ typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-layout = "0.15.1"
 typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fonts"] }
+# Highlighting of code blocks: what typst uses for the PDF (same versions and grammars, no C library).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 # Citations: the engine typst itself uses, with its bundled CSL styles and locales.
 hayagriva = "0.10.1"
 # Dates (CLAUDE.md rule 16): the modification time an EPUB must carry.

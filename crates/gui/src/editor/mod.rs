@@ -2,10 +2,16 @@
 //! selection for the whole document, so a selection can span blocks. Edits go through
 //! [`feuillet_core::Editor`] commands only (CLAUDE.md, rule 12).
 
+mod callout;
+mod code;
 mod find;
+mod footnote;
 mod handles;
+pub mod highlight;
 mod layout;
 mod parts;
+mod picker;
+mod widgets;
 
 use std::sync::Arc;
 
@@ -23,6 +29,7 @@ use crate::i18n::tr;
 use crate::theme::Tokens;
 use layout::{Env, Folds, Layout, Marker, Placed};
 use parts::Part;
+pub use widgets::new_callout;
 
 /// Two presses closer than this (seconds) and this distance (points) count as a double or triple click.
 const MULTI_CLICK_TIME: f64 = 0.4;
@@ -126,13 +133,14 @@ pub struct EditorView {
     refocus: bool,
     /// The find bar, when open.
     find: Option<find::FindBar>,
-    /// The block whose handle is being dragged, and the gap it would drop into.
-    handle_drag: Option<(BlockId, Option<usize>)>,
+    /// The block whose handle is being dragged, and the gap it would drop into, with the depth it gets.
+    handle_drag: Option<(BlockId, Option<(usize, u8)>)>,
     /// The block menu: the block it acts on, where it opens, and the pass it opened in.
     block_menu: Option<(BlockId, Pos2, u64)>,
     /// Where the block handle was drawn last frame; presses there are the handle's, not the text's.
     handle_rect: Option<Rect>,
     folds: Folds,
+    widgets: widgets::Widgets,
     pub stats: Stats,
 }
 
@@ -166,6 +174,7 @@ impl EditorView {
             block_menu: None,
             handle_rect: None,
             folds: Folds::default(),
+            widgets: widgets::Widgets::default(),
             stats: Stats::default(),
         }
     }
@@ -226,6 +235,7 @@ impl EditorView {
                 self.paint(ui, viewport, tokens);
                 // After the page's own response, so the handle gets the pointer over it.
                 self.block_handles(ui, id, width, tokens);
+                self.block_widgets(ui, id, tokens);
 
                 let caret = self
                     .caret_rect(self.editor.selection().head)
@@ -344,6 +354,7 @@ impl EditorView {
             }
             _ if cmd.is_find() => self.run_find_command(cmd),
             _ if cmd.is_app() => return,
+            _ if self.run_block_command(ctx, cmd, now) => {}
             _ => {
                 cmd.run(&mut self.editor, now);
                 self.after_edit();
@@ -706,6 +717,9 @@ impl EditorView {
                 .convert_typed(menu.at, head, entry.action.clone(), now);
             self.after_edit();
             self.refocus = true;
+            if entry.action == feuillet_core::BlockAction::Footnote {
+                self.open_note(self.editor.selection().head);
+            }
         }
     }
 
@@ -839,6 +853,10 @@ impl EditorView {
             self.run_command(ui.ctx(), cmd, now);
             return;
         }
+        if self.block_key(key, m, now) {
+            ui.ctx().request_repaint();
+            return;
+        }
         let ed = &mut self.editor;
         let word = m.ctrl || m.alt;
         let mut keep_h = false;
@@ -918,7 +936,7 @@ impl EditorView {
 
         // A press on a menu, toolbar or popover above the page belongs to it.
         let on_page = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
-        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos));
+        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos)) || self.widgets.at(pos);
         if pressed && on_page && !on_handle && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
@@ -1210,6 +1228,9 @@ impl EditorView {
                                 Command::NumberedList,
                                 Command::Checklist,
                                 Command::Quote,
+                                Command::Callout,
+                                Command::Toggle,
+                                Command::CodeBlock,
                             ] {
                                 let label = match cmd.shortcut_text(ui.ctx()) {
                                     Some(s) => format!("{}\t{s}", cmd.name()),
@@ -1293,10 +1314,15 @@ impl EditorView {
                 BlockKind::Callout { .. } => Role::Note,
                 BlockKind::FootnoteDef { .. } => Role::DocEndnote,
             };
-            r.widget_info(|| match block.kind {
+            r.widget_info(|| match &block.kind {
                 BlockKind::Divider => WidgetInfo::labeled(role, true, tr("Divider")),
                 BlockKind::Raw => WidgetInfo::labeled(role, true, tr("Markdown source")),
-                BlockKind::Code { .. } => WidgetInfo::labeled(role, true, tr("Code")),
+                BlockKind::Code { info } => WidgetInfo::labeled(role, true, code::label(info)),
+                BlockKind::Callout { .. } => WidgetInfo::labeled(role, true, callout::label(block)),
+                BlockKind::FootnoteDef { label } => {
+                    let number = self.layout.numbers().footnote(label);
+                    WidgetInfo::labeled(role, true, footnote::label(number, label))
+                }
                 BlockKind::Math { .. } => WidgetInfo::labeled(role, true, tr("Formula")),
                 _ => WidgetInfo::new(role),
             });
@@ -1310,6 +1336,7 @@ impl EditorView {
                 } else {
                     egui::accesskit::Toggled::False
                 }),
+                ref k if widgets::is_toggle(k) => n.set_expanded(!self.folds.is_folded(block)),
                 _ => {}
             });
             for (k, part) in p.parts.iter().enumerate() {
@@ -1380,6 +1407,7 @@ impl EditorView {
         let doc = self.editor.doc();
         let origin = self.origin.to_vec2();
         let mut painted = 0;
+        self.paint_callouts(painter, tokens);
         for (i, b) in blocks.iter().enumerate().skip(first) {
             if b.top > bottom {
                 break;

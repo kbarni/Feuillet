@@ -4,6 +4,7 @@
 use egui::{Key, KeyboardShortcut, Modifiers};
 use feuillet_core::{BlockKind, Editor, Mark};
 
+use crate::editor::new_callout;
 use crate::i18n::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +27,21 @@ pub enum Command {
     Checklist,
     Quote,
     Divider,
+    /// Puts the selected blocks in a callout, or takes a callout's content out of it.
+    Callout,
+    Toggle,
+    Unwrap,
+    /// Callouts, code blocks and footnotes: handled by the view (`editor/widgets.rs`).
+    ToggleFold,
+    CalloutKind,
+    ToggleCollapsible,
+    CodeBlock,
+    CodeLanguage,
+    CopyCode,
+    Footnote,
+    EditFootnote,
+    FollowFootnote,
+    DeleteUnusedFootnotes,
     ToggleChecked,
     Indent,
     Outdent,
@@ -58,7 +74,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 46] = [
+pub const ALL: [Command; 59] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
     Command::Export,
@@ -94,6 +110,19 @@ pub const ALL: [Command; 46] = [
     Command::Checklist,
     Command::Quote,
     Command::Divider,
+    Command::Callout,
+    Command::Toggle,
+    Command::Unwrap,
+    Command::ToggleFold,
+    Command::CalloutKind,
+    Command::ToggleCollapsible,
+    Command::CodeBlock,
+    Command::CodeLanguage,
+    Command::CopyCode,
+    Command::Footnote,
+    Command::EditFootnote,
+    Command::FollowFootnote,
+    Command::DeleteUnusedFootnotes,
     Command::MoveUp,
     Command::MoveDown,
     Command::MoveSectionUp,
@@ -135,6 +164,19 @@ impl Command {
             Command::Checklist => tr("Turn into checklist"),
             Command::Quote => tr("Turn into quote"),
             Command::Divider => tr("Insert divider"),
+            Command::Callout => tr("Put in a callout"),
+            Command::Toggle => tr("Put in a toggle"),
+            Command::Unwrap => tr("Take out of the callout"),
+            Command::ToggleFold => tr("Fold or unfold the toggle"),
+            Command::CalloutKind => tr("Change the kind of callout…"),
+            Command::ToggleCollapsible => tr("Make the callout a toggle or not"),
+            Command::CodeBlock => tr("Turn into code block"),
+            Command::CodeLanguage => tr("Change the language of the code…"),
+            Command::CopyCode => tr("Copy the code block"),
+            Command::Footnote => tr("Insert footnote"),
+            Command::EditFootnote => tr("Edit the footnote"),
+            Command::FollowFootnote => tr("Go to the footnote or back to the text"),
+            Command::DeleteUnusedFootnotes => tr("Delete unused footnotes"),
             Command::ToggleChecked => tr("Check or uncheck"),
             Command::Indent => tr("Indent"),
             Command::Outdent => tr("Outdent"),
@@ -189,7 +231,20 @@ impl Command {
             Command::NumberedList => k(ctrl_shift, Key::Num7),
             Command::Checklist => k(ctrl_shift, Key::Num9),
             Command::Quote => k(ctrl_shift, Key::Period),
-            Command::Divider => return None,
+            Command::ToggleFold => k(ctrl_shift, Key::T),
+            Command::Divider
+            | Command::Callout
+            | Command::Toggle
+            | Command::Unwrap
+            | Command::CalloutKind
+            | Command::ToggleCollapsible
+            | Command::CodeBlock
+            | Command::CodeLanguage
+            | Command::CopyCode
+            | Command::Footnote
+            | Command::EditFootnote
+            | Command::FollowFootnote
+            | Command::DeleteUnusedFootnotes => return None,
             Command::ToggleChecked => k(ctrl, Key::Enter),
             Command::Indent => k(Modifiers::NONE, Key::Tab),
             Command::Outdent => k(Modifiers::SHIFT, Key::Tab),
@@ -293,6 +348,10 @@ impl Command {
             Command::Checklist => ed.set_kind(list(false, Some(false)), now),
             Command::Quote => ed.set_kind(BlockKind::Quote, now),
             Command::Divider => ed.insert_divider(now),
+            Command::Callout => ed.wrap_in_callout(new_callout(false), now),
+            Command::Toggle => ed.wrap_in_callout(new_callout(true), now),
+            Command::Unwrap => ed.unwrap_callout(now),
+            Command::CodeBlock => ed.turn_into_code(now),
             Command::MoveUp => ed.move_blocks(true, now),
             Command::MoveDown => ed.move_blocks(false, now),
             Command::MoveSectionUp => ed.move_section(None, true, now),

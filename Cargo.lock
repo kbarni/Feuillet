@@ -1884,7 +1884,9 @@ dependencies = [
  "fontique",
  "nucleo-matcher",
  "rfd",
+ "syntect",
  "tempfile",
+ "two-face",
 ]
 
 [[package]]

@@ -10,7 +10,7 @@ use feuillet_core::numbering::{Numbers, Target, label_of};
 use feuillet_core::{Block, BlockKind, Document, Mark, NewBlock, Span, spans};
 use feuillet_math::{ErrorKind, MathError, Translated};
 
-use crate::Problem;
+use crate::{Format, Problem};
 
 const OPEN: char = '\u{e9a0}';
 const CLOSE: char = '\u{e9a1}';
@@ -202,9 +202,15 @@ fn of<'a>(marker: &str, formulas: &'a [Formula]) -> Option<&'a Formula> {
     formulas.get(marker.parse::<usize>().ok()?)
 }
 
-/// How many formulas our translator refuses: they come out as their source, except in LaTeX.
-pub fn refused(formulas: &[Formula]) -> Option<Problem> {
-    let n = formulas.iter().filter(|f| f.translated.is_err()).count();
+/// The formulas that come out as their source in `format`. LaTeX takes every one as written.
+pub fn refused(formulas: &[Formula], format: Format) -> Option<Problem> {
+    let fails = |f: &&Formula| match (&f.translated, format) {
+        (_, Format::Latex) => false,
+        (Err(_), _) => true,
+        (Ok(_), Format::Pdf) => false,
+        (Ok(t), _) => crate::tex::linear(&f.tex, t.multiline).is_none(),
+    };
+    let n = formulas.iter().filter(fails).count();
     (n > 0).then_some(Problem::Formulas(n))
 }
 
@@ -221,11 +227,11 @@ pub fn office(flow: &Flow, formulas: &[Formula]) -> Flow {
         let Some(f) = of(linear, formulas) else {
             return vec![i];
         };
-        if f.translated.is_err() {
+        let linear = f.translated.as_ref().ok();
+        let linear = linear.and_then(|t| crate::tex::linear(&f.tex, t.multiline));
+        let Some(mut linear) = linear else {
             return vec![Inline::Text(f.source.clone(), Fmt::default())];
-        }
-        let mut linear =
-            craft_math::math::to_linear(&craft_math::math_latex::parse_latex(&bare(&f.tex)));
+        };
         if let Some(n) = &f.number {
             linear.push_str(&format!("#{n}"));
         }
@@ -234,34 +240,6 @@ pub fn office(flow: &Flow, formulas: &[Formula]) -> Flow {
             display: f.display,
         }]
     });
-    out
-}
-
-/// The formula without the commands that only number or name it, and without comments.
-fn bare(tex: &str) -> String {
-    let mut out = String::new();
-    let mut rest = tex;
-    while let Some(i) = rest.find(['\\', '%']) {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        if rest.starts_with('%') {
-            rest = rest.find('\n').map_or("", |e| &rest[e..]);
-            continue;
-        }
-        let dropped = ["\\label", "\\tag*", "\\tag"].iter().find_map(|c| {
-            let after = rest.strip_prefix(c)?.trim_start().strip_prefix('{')?;
-            Some(&after[after.find('}')? + 1..])
-        });
-        if let Some(after) = dropped {
-            rest = after;
-            continue;
-        }
-        // The command char too, so `\%` and `\\` are taken whole.
-        let len = rest.chars().take(2).map(char::len_utf8).sum();
-        out.push_str(&rest[..len]);
-        rest = &rest[len..];
-    }
-    out.push_str(rest);
     out
 }
 

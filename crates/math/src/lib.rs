@@ -9,6 +9,12 @@ mod render;
 mod symbols;
 mod translate;
 
+/// The character a command (without its backslash) stands for: `alpha` gives `α`.
+pub fn symbol(command: &str) -> Option<char> {
+    symbols::symbol(command).map(|(c, _)| c)
+}
+
 pub use fonts::{MATH_FONT, fonts};
 pub use render::{Bitmap, RenderError, render};
+pub use symbols::negated;
 pub use translate::{ErrorKind, MathError, Translated, is_safe, literal, translate};

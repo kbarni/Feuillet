@@ -7,6 +7,7 @@ mod formats;
 mod html;
 mod images;
 mod latex;
+mod math;
 mod notes;
 mod props;
 mod refs;

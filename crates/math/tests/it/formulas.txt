@@ -17,3 +17,5 @@ a \not= b, a \not\in B, 1{,}5 + a/b, |x| - x*y, A \mid B, f\colon X \to Y
 a = b \\ c = d
 E = mc^2 \tag{A} \label{eq:e}
 \prod_{\substack{i<j \\ j<k}} x_{ij} \iint_S \oint_C
+\dfrac{a}{b} \tfrac12 \bigl( x \bigr) \mathbf{x} \cdot \boldsymbol{\beta} \,\mathrm{d}x
+\cancel{x} \overset{a}{b} \begin{Bmatrix} 1 \\ 2 \end{Bmatrix} \left\| x \middle| y \right\|

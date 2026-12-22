@@ -14,6 +14,7 @@ mod latex;
 mod math;
 mod pdf;
 mod refs;
+mod tex;
 
 use feuillet_core::Document;
 
@@ -154,10 +155,9 @@ pub fn export(
     // Block ids (` ^id`) name blocks for links between Markdown files; a reader never sees them.
     let doc = &feuillet_core::anchors::without_block_ids(doc);
     let mut built = flow::build(doc, load);
-    // LaTeX gets every formula as written.
-    if format != Format::Latex {
-        built.problems.extend(math::refused(&built.formulas));
-    }
+    built
+        .problems
+        .extend(math::refused(&built.formulas, format));
     let bytes = write(doc, &built, format)?;
     Ok(Exported {
         bytes,

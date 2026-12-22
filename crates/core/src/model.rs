@@ -5,8 +5,10 @@
 
 use std::collections::HashMap;
 
+use crate::attrs::Attrs;
 use crate::id::BlockId;
 use crate::spans::{Span, normalize};
+use crate::table::Table;
 use crate::text::char_len;
 
 /// What a block is. Its text is stored separately in [`Block::text`].
@@ -22,7 +24,37 @@ pub enum BlockKind {
     },
     Quote,
     Divider,
-    /// Markdown source the editor can't represent (a table, code block, HTML…), kept and written back as
+    /// `> [!kind] Title`: the text is the title; the content is the blocks after it with a greater
+    /// [`Block::depth`].
+    Callout {
+        /// As written in the file (`note`, `WARNING`…).
+        kind: String,
+        /// `Some` for a toggle: whether it starts folded (`-`) or open (`+`). What the reader has folded
+        /// since is UI state, not part of the document.
+        folded: Option<bool>,
+    },
+    /// A fenced code block. Its text is the code and may contain newlines.
+    Code {
+        /// The info string after the fence: the language, and anything written after it.
+        info: String,
+    },
+    /// Display math. Its text is the LaTeX source.
+    Math {
+        attrs: Attrs,
+    },
+    /// See [`crate::table`] for how the cells are kept in the text.
+    Table(Table),
+    /// A picture on its own. Its text is the caption (the alt text in Markdown).
+    Image {
+        url: String,
+        attrs: Attrs,
+    },
+    /// `[^label]: …`: the text is the note's first paragraph; more blocks can follow with a greater
+    /// [`Block::depth`].
+    FootnoteDef {
+        label: String,
+    },
+    /// Markdown source the editor can't represent (HTML, a fenced div…), kept and written back as
     /// is. Its text is the source and may contain newlines.
     Raw,
 }
@@ -40,9 +72,36 @@ impl BlockKind {
         }
     }
 
-    /// Whether the block's text is styled text (as opposed to a divider or raw source).
+    /// Whether the block's text is styled text (as opposed to a divider or source code).
     pub fn is_text(&self) -> bool {
-        !matches!(self, BlockKind::Divider | BlockKind::Raw)
+        !matches!(self, BlockKind::Divider) && !self.is_source()
+    }
+
+    /// Whether the block's text is source, typed as is: no marks, and Enter inserts a newline.
+    pub fn is_source(&self) -> bool {
+        matches!(
+            self,
+            BlockKind::Raw | BlockKind::Code { .. } | BlockKind::Math { .. }
+        )
+    }
+
+    /// Whether "turn into" applies: the block is a run of text that can become a paragraph, a heading…
+    pub fn converts(&self) -> bool {
+        self.is_text() && !self.is_isolated()
+    }
+
+    /// Whether the block keeps its text to itself: Backspace and Delete at its edges don't join it with
+    /// its neighbours.
+    pub fn is_isolated(&self) -> bool {
+        self.is_source() || matches!(self, BlockKind::Table(_) | BlockKind::Image { .. })
+    }
+
+    /// Whether the blocks after it with a greater depth are its content.
+    pub fn is_container(&self) -> bool {
+        matches!(
+            self,
+            BlockKind::Callout { .. } | BlockKind::FootnoteDef { .. }
+        )
     }
 
     /// Whether the block can be indented (nested). Only list items nest for now.
@@ -60,6 +119,8 @@ pub struct Block {
     pub spans: Vec<Span>,
     /// Nesting level, 0 for top level.
     pub indent: u8,
+    /// How many callouts and footnote definitions the block is in (see [`BlockKind::is_container`]).
+    pub depth: u8,
     /// Bumped on every change, so views can cache layout per block. Not part of the content.
     pub rev: u64,
 }
@@ -77,6 +138,7 @@ pub struct NewBlock {
     pub text: String,
     pub spans: Vec<Span>,
     pub indent: u8,
+    pub depth: u8,
 }
 
 impl NewBlock {
@@ -86,6 +148,7 @@ impl NewBlock {
             text: text.into(),
             spans: Vec::new(),
             indent: 0,
+            depth: 0,
         }
     }
 
@@ -97,6 +160,23 @@ impl NewBlock {
     pub fn indent(mut self, indent: u8) -> Self {
         self.indent = indent;
         self
+    }
+
+    pub fn depth(mut self, depth: u8) -> Self {
+        self.depth = depth;
+        self
+    }
+}
+
+impl From<&Block> for NewBlock {
+    fn from(b: &Block) -> Self {
+        NewBlock {
+            kind: b.kind.clone(),
+            text: b.text.clone(),
+            spans: b.spans.clone(),
+            indent: b.indent,
+            depth: b.depth,
+        }
     }
 }
 
@@ -131,7 +211,9 @@ impl Document {
                 text,
                 mut spans,
                 indent,
+                depth,
             } = b.into();
+            let depth = depth.min(doc.blocks.last().map_or(0, max_depth_after));
             let len = char_len(&text);
             spans.iter_mut().for_each(|s| s.end = s.end.min(len));
             normalize(&mut spans);
@@ -143,6 +225,7 @@ impl Document {
                 text,
                 spans,
                 indent,
+                depth,
                 rev,
             });
         }
@@ -154,6 +237,7 @@ impl Document {
                 text: String::new(),
                 spans: Vec::new(),
                 indent: 0,
+                depth: 0,
                 rev: 0,
             });
         }
@@ -211,7 +295,27 @@ impl Document {
                     && a.text == b.text
                     && a.spans == b.spans
                     && a.indent == b.indent
+                    && a.depth == b.depth
             })
+    }
+
+    /// The block at `idx` with its content: the blocks in it, when it is a callout or a footnote
+    /// definition.
+    pub fn group(&self, idx: usize) -> std::ops::Range<usize> {
+        let Some(b) = self.blocks.get(idx) else {
+            return idx..idx;
+        };
+        let inside = self.blocks[idx + 1..]
+            .iter()
+            .take_while(|c| c.depth > b.depth)
+            .count();
+        idx..idx + 1 + inside
+    }
+
+    /// The callout or footnote definition that directly holds the block at `idx`.
+    pub fn container_of(&self, idx: usize) -> Option<usize> {
+        let depth = self.blocks.get(idx)?.depth;
+        (depth > 0).then(|| self.blocks[..idx].iter().rposition(|b| b.depth < depth))?
     }
 
     /// The whole text, blocks separated by newlines.
@@ -272,4 +376,10 @@ impl Document {
             self.index.insert(b.id, i);
         }
     }
+}
+
+/// The greatest depth a block right after `prev` can have.
+pub fn max_depth_after(prev: &Block) -> u8 {
+    prev.depth
+        .saturating_add(u8::from(prev.kind.is_container()))
 }

@@ -1,7 +1,10 @@
 //! Random edit sequences: the selection stays valid after each step, undoing everything gives back the
 //! original document, and redoing everything gives back the edited one.
 
-use feuillet_core::{BlockKind, Document, Editor, Mark, Motion, Pos, Selection};
+use feuillet_core::table::{self, Table};
+use feuillet_core::{
+    Attrs, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection, model,
+};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug)]
@@ -31,6 +34,7 @@ enum Cmd {
     DeleteBlocks,
     Duplicate,
     FrontMatter(Option<String>),
+    Insert(u8),
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -57,13 +61,78 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::DeleteBlocks),
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
+        (0u8..6).prop_map(Cmd::Insert),
     ]
 }
 
+/// One block of each kind that keeps its text to itself or holds other blocks.
+fn special(n: u8) -> NewBlock {
+    match n % 6 {
+        0 => NewBlock::new(
+            BlockKind::Callout {
+                kind: "note".into(),
+                folded: None,
+            },
+            "titre",
+        ),
+        1 => NewBlock::new(
+            BlockKind::Code {
+                info: "rust".into(),
+            },
+            "let a;\nb",
+        ),
+        2 => NewBlock::new(
+            BlockKind::Math {
+                attrs: Attrs::default(),
+            },
+            "x^2",
+        ),
+        3 => NewBlock::new(
+            BlockKind::Table(Table {
+                aligns: vec![Default::default(); 2],
+                ..Table::default()
+            }),
+            "a\tbc\n\té e",
+        ),
+        4 => NewBlock::new(
+            BlockKind::Image {
+                url: "i.png".into(),
+                attrs: Attrs::default(),
+            },
+            "cap",
+        ),
+        _ => NewBlock::new(BlockKind::FootnoteDef { label: "1".into() }, "note"),
+    }
+}
+
 fn start_doc() -> impl Strategy<Value = Document> {
-    prop::collection::vec("[a-zé ]{0,8}", 1..5).prop_map(|lines| {
-        Document::from_blocks(lines.into_iter().map(|l| (BlockKind::Paragraph, l)))
-    })
+    let block = prop_oneof![
+        3 => "[a-zé ]{0,8}".prop_map(|l| NewBlock::new(BlockKind::Paragraph, l)),
+        1 => (0u8..6).prop_map(special),
+    ];
+    prop::collection::vec((block, 0u8..3), 1..6)
+        .prop_map(|blocks| Document::from_blocks(blocks.into_iter().map(|(b, d)| b.depth(d))))
+}
+
+/// What every edit must keep: depths that follow from the blocks above, whole table grids, and no marks
+/// in source.
+fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
+    let mut max = 0;
+    for b in doc.blocks() {
+        prop_assert!(b.depth <= max, "a block deeper than its place allows");
+        max = model::max_depth_after(b);
+        if matches!(b.kind, BlockKind::Table(_)) {
+            let shape: Vec<usize> = table::grid(&b.text).iter().map(Vec::len).collect();
+            prop_assert_eq!(shape, vec![2, 2], "the grid changed: {:?}", &b.text);
+            let marked_sep = b.spans.iter().any(|s| {
+                let mut marked = b.text.chars().skip(s.start).take(s.end - s.start);
+                marked.any(table::is_sep)
+            });
+            prop_assert!(!marked_sep, "a mark over a separator");
+        }
+        prop_assert!(!b.kind.is_source() || b.spans.is_empty());
+    }
+    Ok(())
 }
 
 fn pick(ed: &Editor, (b, o): (usize, usize)) -> Pos {
@@ -137,6 +206,7 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::DeleteBlocks => ed.delete_blocks(t),
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
+        Cmd::Insert(n) => ed.insert_block(special(*n), t),
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
             ed.replace(&found, if *long { "é\nz" } else { "" }, t);
@@ -159,6 +229,7 @@ proptest! {
             run(&mut ed, c, i as f64 * if i % 3 == 0 { 2.0 } else { 0.2 });
             prop_assert!(ed.selection().is_valid(ed.doc()), "invalid selection after {:?}", c);
             prop_assert!(!ed.doc().is_empty());
+            check_structure(ed.doc())?;
         }
         // Trailing undos are part of the sequence: go to the furthest state first.
         while ed.can_redo() {

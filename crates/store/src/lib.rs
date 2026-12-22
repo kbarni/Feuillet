@@ -18,6 +18,6 @@ pub use file::{DiskState, OpenFile, ReadError, Saved};
 pub use history::{History, Version};
 pub use index::{Index, Indexer};
 pub use library::{Entry, free_name, is_document, is_valid_name, rename, scan, suggested_root};
-pub use prefs::Prefs;
+pub use prefs::{Prefs, Theme};
 pub use save::write_atomic;
 pub use trash::move_to_trash;

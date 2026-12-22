@@ -89,6 +89,7 @@ pub enum Command {
     RenameDocument,
     TrashDocument,
     ToggleFavourite,
+    Settings,
     ToggleOutline,
     ToggleProperties,
     History,
@@ -102,7 +103,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 96] = [
+pub const ALL: [Command; 97] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -131,6 +132,7 @@ pub const ALL: [Command; 96] = [
     Command::RenameDocument,
     Command::TrashDocument,
     Command::ToggleFavourite,
+    Command::Settings,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -294,6 +296,7 @@ impl Command {
             Command::Palette => tr("Search commands and documents"),
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Go to the library"),
+            Command::Settings => tr("Settings…"),
             Command::ChooseLibrary => tr("Open another library folder…"),
             Command::RenameDocument => tr("Rename the document…"),
             Command::TrashDocument => tr("Move the document to the trash"),
@@ -393,6 +396,7 @@ impl Command {
             Command::Palette => k(ctrl, Key::P),
             Command::NewDocument => k(ctrl, Key::N),
             Command::FocusLibrary => k(ctrl_shift, Key::E),
+            Command::Settings => k(ctrl, Key::Comma),
             Command::ChooseLibrary => k(ctrl, Key::O),
             Command::RenameDocument => k(Modifiers::NONE, Key::F2),
             Command::TrashDocument | Command::ToggleFavourite => return None,
@@ -460,6 +464,7 @@ impl Command {
                 | Command::RenameDocument
                 | Command::TrashDocument
                 | Command::ToggleFavourite
+                | Command::Settings
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::History

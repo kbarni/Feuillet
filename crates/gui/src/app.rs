@@ -18,6 +18,7 @@ use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
 use crate::properties::{Change, Properties};
 use crate::session::{Session, Status};
+use crate::settings::{Settings, Values};
 use crate::sidebar::{Action, Library, Shelf};
 use crate::theme::Tokens;
 use crate::web::Web;
@@ -33,6 +34,9 @@ pub struct App {
     /// Preferences and where they are kept; `None` keeps nothing (tests, the sample).
     prefs: Option<(PathBuf, Prefs)>,
     palette: Palette,
+    pub(crate) settings: Settings,
+    /// The settings in use.
+    pub(crate) values: Values,
     outline: Outline,
     /// The outline panel is shown.
     outline_open: bool,
@@ -76,6 +80,8 @@ impl App {
             library: None,
             prefs: None,
             palette: Palette::default(),
+            settings: Settings::default(),
+            values: Values::default(),
             outline: Outline::default(),
             outline_open: false,
             properties: Properties::default(),
@@ -109,6 +115,7 @@ impl App {
             String::new(),
         )]));
         app.has_doc = false;
+        app.values.theme = prefs.as_ref().map(|(_, p)| p.theme).unwrap_or_default();
         app.prefs = prefs;
         if let Some(root) = library {
             app.set_library(root);
@@ -312,6 +319,13 @@ impl App {
                 self.run_app_command(cmd);
             }
         }
+        if self.settings.is_open()
+            && !self.palette.is_open()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.settings.close();
+            self.view.focus();
+        }
         // Escape outside the editor (sidebar, banners) gives the editor focus back.
         if !self.palette.is_open()
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
@@ -433,6 +447,7 @@ impl App {
                     self.empty_state(ui);
                 }
             });
+        self.show_settings(ui);
         self.show_palette(ui, now);
         // The status bar is drawn before the editor, so show a changed count on the next frame.
         let counts = (self.view.count(), self.view.selected_count());
@@ -526,6 +541,7 @@ impl App {
     fn run_app_command(&mut self, cmd: Command) {
         match cmd {
             Command::Palette => self.palette.open(),
+            Command::Settings => self.settings.open(),
             Command::NewDocument => self.new_document(),
             Command::FocusLibrary => {
                 if let Some(lib) = &mut self.library {
@@ -649,7 +665,7 @@ impl App {
         }
     }
 
-    fn status_bar(&self, ui: &mut Ui) {
+    fn status_bar(&mut self, ui: &mut Ui) {
         Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let state = match &self.session {
@@ -692,6 +708,8 @@ impl App {
                     ui.separator();
                     ui.label(format!("{}: {:.1} ms", tr("frame"), self.frame_ms));
                 }
+                let right = egui::Layout::right_to_left(egui::Align::Center);
+                ui.with_layout(right, |ui| self.settings_button(ui));
             });
         });
     }

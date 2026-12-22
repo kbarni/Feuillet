@@ -60,6 +60,7 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = app;
             app.set_faces(fonts::install(&cc.egui_ctx));
+            app.apply_theme(&cc.egui_ctx);
             app.html_clipboard = feuillet_gui::editor::HtmlClipboard::System;
             app.desk = feuillet_gui::editor::Desk::System;
             app.trash = feuillet_store::move_to_trash;

@@ -1,6 +1,5 @@
-//! Preferences, in the config folder (PRIVACY.md): the library folders, recently opened documents
-//! and favourites. A
-//! plain `key=value` text file, so it can be read and edited by hand.
+//! Preferences, in the config folder (PRIVACY.md): settings, the library folders, recently opened
+//! documents and favourites. A plain `key=value` text file, so it can be read and edited by hand.
 
 use std::fs;
 use std::io;
@@ -9,8 +8,32 @@ use std::path::{Path, PathBuf};
 const RECENT_MAX: usize = 20;
 const LIBRARIES_MAX: usize = 10;
 
+/// The colours of the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    /// Light or dark, as the system is.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+
+    /// Its name in the file.
+    fn key(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
+    pub theme: Theme,
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
@@ -34,6 +57,10 @@ impl Prefs {
         let mut p = Self::default();
         for line in text.lines() {
             match line.split_once('=') {
+                Some(("theme", v)) => {
+                    let named = Theme::ALL.into_iter().find(|t| t.key() == v.trim());
+                    p.theme = named.unwrap_or_default();
+                }
                 Some(("library", v)) if !v.is_empty() => p.library = Some(PathBuf::from(v)),
                 Some(("recent", v)) if !v.is_empty() && p.recent.len() < RECENT_MAX => {
                     p.recent.push(PathBuf::from(v));
@@ -53,6 +80,9 @@ impl Prefs {
             fs::create_dir_all(dir)?;
         }
         let mut text = String::from("# Feuillet preferences\n");
+        if self.theme != Theme::default() {
+            text.push_str(&format!("theme={}\n", self.theme.key()));
+        }
         let mut line = |key: &str, p: &Path| {
             let v = p.to_string_lossy();
             // A path with a line break can't be written in this format; it is left out.

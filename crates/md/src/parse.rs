@@ -61,7 +61,24 @@ pub fn parse(markdown: &str) -> Parsed {
     // comrak moves footnote definitions to the end; keep the file's order.
     let mut nodes: Vec<_> = root.children().collect();
     nodes.sort_by_key(|n| n.data().sourcepos.start.line);
+    let divs = fenced_divs(&src, &nodes);
+    let mut div = divs.iter().peekable();
+    // The first line of the div already written out.
+    let mut written = None;
     for node in nodes {
+        let line = node.data().sourcepos.start.line;
+        while div.next_if(|d| d.1 < line).is_some() {}
+        if let Some(&&(first, last)) = div.peek()
+            && first <= line
+        {
+            // A Pandoc fenced div, which the model doesn't represent: its lines stay as written.
+            if written != Some(first) {
+                written = Some(first);
+                out.blocks
+                    .push(NewBlock::new(BlockKind::Raw, src.lines(line, last)));
+            }
+            continue;
+        }
         let value = node.data().value.clone();
         match value {
             NodeValue::FrontMatter(fm) => out.front_matter = Some(fm),
@@ -79,6 +96,82 @@ pub fn parse(markdown: &str) -> Parsed {
         }
     }
     out
+}
+
+/// The top-level Pandoc fenced divs (`::: {#refs}` … `:::`, nested ones inside), as line ranges
+/// (1-based, inclusive), each widened to the end of the last node it holds. Lines inside code blocks are
+/// not fences, and an opening fence without a closing one is not a div.
+fn fenced_divs<'a>(src: &Source<'_>, nodes: &[&'a AstNode<'a>]) -> Vec<(usize, usize)> {
+    let lines = src.lines.len();
+    let code: Vec<(usize, usize)> = nodes
+        .iter()
+        .filter(|n| {
+            matches!(
+                n.data().value,
+                NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_)
+            )
+        })
+        .map(|n| (n.data().sourcepos.start.line, n.data().sourcepos.end.line))
+        .collect();
+    let in_code = |l: usize| code.iter().any(|&(a, b)| a <= l && l <= b);
+    let line = |l: usize| src.lines(l, l);
+    let mut divs = Vec::new();
+    let mut l = 1;
+    while l <= lines {
+        if in_code(l) || !opens_div(line(l)) {
+            l += 1;
+            continue;
+        }
+        let mut depth = 1;
+        let close = (l + 1..=lines).find(|&m| {
+            if in_code(m) {
+                return false;
+            }
+            if opens_div(line(m)) {
+                depth += 1;
+            } else if closes_div(line(m)) {
+                depth -= 1;
+            }
+            depth == 0
+        });
+        let Some(close) = close else {
+            l += 1;
+            continue;
+        };
+        // A node that starts inside and runs past the closing fence (no blank line after it).
+        let end = nodes
+            .iter()
+            .map(|n| n.data().sourcepos)
+            .filter(|p| (l..=close).contains(&p.start.line))
+            .map(|p| p.end.line)
+            .fold(close, usize::max);
+        divs.push((l, end));
+        l = end + 1;
+    }
+    divs
+}
+
+/// `::: {attributes}` or `::: class`, optionally followed by more colons.
+fn opens_div(line: &str) -> bool {
+    let rest = line.trim_start_matches(':');
+    if line.len() - rest.len() < 3 {
+        return false;
+    }
+    let attrs = rest.trim().trim_end_matches(':').trim_end();
+    if let Some(inner) = attrs.strip_prefix('{') {
+        inner.ends_with('}')
+    } else {
+        !attrs.is_empty()
+            && attrs
+                .chars()
+                .all(|c| c.is_alphanumeric() || "-_.".contains(c))
+    }
+}
+
+/// A line of only colons (at least three).
+fn closes_div(line: &str) -> bool {
+    let t = line.trim_end();
+    t.len() >= 3 && t.chars().all(|c| c == ':')
 }
 
 /// A paragraph, heading or thematic break; `None` for anything else.

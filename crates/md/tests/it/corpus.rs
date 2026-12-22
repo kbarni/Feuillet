@@ -51,6 +51,11 @@ Voir [[Calibration notes#2026]] et la note[^1], avec $g_s = g_0$.
 
 > [!note] Draft
 > Figures still use the July data.
+
+# References
+
+::: {#refs}
+:::
 ";
 
 #[test]
@@ -72,8 +77,8 @@ fn the_canonical_file_has_the_expected_structure() {
     assert!(kinds.contains(&&BlockKind::Divider));
     let raws = kinds.iter().filter(|k| ***k == BlockKind::Raw).count();
     assert_eq!(
-        raws, 4,
-        "table, code block, footnote definition and callout stay raw"
+        raws, 5,
+        "table, code block, footnote definition, callout and fenced div stay raw"
     );
     let nested: Vec<u8> = doc
         .blocks()
@@ -162,4 +167,32 @@ fn reference_links_and_definitions_are_kept_as_written() {
 fn a_list_starting_at_three_stays_raw_so_its_numbers_survive() {
     let out = write(&read(FOREIGN[1]));
     assert!(out.contains("3. three\n4. four"), "{out}");
+}
+
+#[test]
+fn pandoc_fenced_divs_keep_their_lines() {
+    for src in [
+        // Content inside, a class instead of attributes, colons after the attributes.
+        "::: warning\nTwo lines\nof text.\n\n- and a list\n:::\n",
+        "::::: {.note #n1} :::::\nOuter\n\n::: inner\nInner\n:::\n:::::\n",
+        // A closing fence right after the text, then more text.
+        "Before.\n\n::: {#refs}\n:::\n\nAfter.\n",
+    ] {
+        let once = write(&read(src));
+        assert_eq!(once, src, "{src:?}");
+    }
+    let doc = read("::: {#refs}\n:::\n");
+    assert_eq!(doc.blocks().len(), 1);
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Raw);
+}
+
+#[test]
+fn colons_that_are_not_a_fenced_div_are_read_as_usual() {
+    // Unclosed: an ordinary paragraph. In a code block: code.
+    let doc = read("::: not closed\n\nText.\n");
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    let src = "```\n::: inside code\n:::\n```\n\nText.\n";
+    let doc = read(src);
+    assert_eq!(doc.blocks().len(), 2);
+    assert_eq!(write(&doc), src);
 }

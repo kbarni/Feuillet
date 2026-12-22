@@ -7,6 +7,7 @@ mod formats;
 mod html;
 mod images;
 mod latex;
+mod notes;
 mod props;
 
 /// An image loader for documents without images: every image is missing.

@@ -11,6 +11,7 @@
 //! In: the reverse. Code paragraphs become one fenced code block, tables become Markdown tables (as `Raw`
 //! blocks), and what has no place in a Markdown document is counted in [`Losses`].
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para};
@@ -46,17 +47,40 @@ pub(crate) struct Built {
 }
 
 pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
+    // Footnote definitions are read into blocks of their own (see `footnotes`), so what they hold
+    // (formatting, citations, pictures) is exported like the rest.
+    let (work, owners) = footnotes(doc);
     let mut problems = Vec::new();
-    let cited = cite::cite(doc, load, &mut problems);
+    let cited = cite::cite(&work, load, &mut problems);
     let mut c = Converter {
         load,
         cited,
         sources: Vec::new(),
         missing: 0,
+        notes: HashMap::new(),
     };
+    // The notes first: the references in the text need them.
+    let mut notes: HashMap<String, Vec<FBlock>> = HashMap::new();
+    let mut lists = Lists::default();
+    let mut last = None;
+    for (i, b) in work.blocks().iter().enumerate() {
+        let Some(label) = &owners[i] else {
+            continue;
+        };
+        if last != Some(label) {
+            lists = Lists::default();
+            last = Some(label);
+        }
+        let out = c.block(i, b, &mut lists, true);
+        notes.entry(label.clone()).or_default().extend(out);
+    }
+    c.notes = notes;
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
-    for (i, b) in doc.blocks().iter().enumerate() {
+    for (i, b) in work.blocks().iter().enumerate() {
+        if owners[i].is_some() {
+            continue;
+        }
         if c.cited.refs_at == Some(i) {
             lists.end();
             blocks.extend(
@@ -67,7 +91,7 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
             );
             continue;
         }
-        blocks.extend(c.block(i, b, &mut lists));
+        blocks.extend(c.block(i, b, &mut lists, false));
     }
     if c.cited.refs_at.is_none() && !c.cited.bibliography.is_empty() {
         if let Some(title) = &c.cited.title {
@@ -99,6 +123,63 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
     }
 }
 
+/// The document with each footnote definition (`[^label]: …`, a `Raw` block) read into the blocks it
+/// holds, and for each block the label of the definition it belongs to.
+fn footnotes(doc: &Document) -> (Document, Vec<Option<String>>) {
+    let copy = |b: &feuillet_core::Block| NewBlock {
+        kind: b.kind.clone(),
+        text: b.text.clone(),
+        spans: b.spans.clone(),
+        indent: b.indent,
+    };
+    let mut blocks = Vec::new();
+    let mut owners = Vec::new();
+    for b in doc.blocks() {
+        if b.kind == BlockKind::Raw
+            && let Some((label, body)) = definition(&b.text)
+        {
+            for inner in feuillet_md::read(&body).blocks() {
+                if inner.kind == BlockKind::Paragraph && inner.text.trim().is_empty() {
+                    continue;
+                }
+                blocks.push(copy(inner));
+                owners.push(Some(label.clone()));
+            }
+        } else {
+            blocks.push(copy(b));
+            owners.push(None);
+        }
+    }
+    let mut work = Document::from_blocks(blocks);
+    work.front_matter.clone_from(&doc.front_matter);
+    (work, owners)
+}
+
+/// A footnote definition's label and its Markdown (continuation lines without their indentation).
+fn definition(text: &str) -> Option<(String, String)> {
+    let rest = text.strip_prefix("[^")?;
+    let (label, rest) = rest.split_once("]:")?;
+    if label.is_empty() || label.contains(char::is_whitespace) || label.contains(['[', ']']) {
+        return None;
+    }
+    let mut lines = rest.split('\n');
+    let mut body = lines.next().unwrap_or("").trim_start().to_owned();
+    for line in lines {
+        body.push('\n');
+        let line = line
+            .strip_prefix("    ")
+            .or_else(|| line.strip_prefix('\t'))
+            .unwrap_or(line.trim_start());
+        body.push_str(line);
+    }
+    Some((label.to_owned(), body))
+}
+
+/// A footnote reference: `[^label]`.
+fn reference(raw: &str) -> Option<&str> {
+    raw.strip_prefix("[^")?.strip_suffix(']')
+}
+
 /// Turns the document's blocks into flow blocks.
 struct Converter<'a> {
     load: &'a dyn Fn(&str) -> Option<Vec<u8>>,
@@ -107,11 +188,20 @@ struct Converter<'a> {
     sources: Vec<(Arc<Vec<u8>>, String)>,
     /// Images that couldn't be loaded.
     missing: usize,
+    /// The footnotes, by label, for the references in the text.
+    notes: HashMap<String, Vec<FBlock>>,
 }
 
 impl Converter<'_> {
-    /// The flow blocks of block `i`.
-    fn block(&mut self, i: usize, b: &feuillet_core::Block, lists: &mut Lists) -> Vec<FBlock> {
+    /// The flow blocks of block `i`. In a footnote (`in_note`), a citation that a note style would put in
+    /// a note of its own is written in place.
+    fn block(
+        &mut self,
+        i: usize,
+        b: &feuillet_core::Block,
+        lists: &mut Lists,
+        in_note: bool,
+    ) -> Vec<FBlock> {
         let list_id = match &b.kind {
             BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
             _ => {
@@ -173,14 +263,31 @@ impl Converter<'_> {
             })
             .collect();
         for c in self.cited.cites.remove(&i).unwrap_or_default() {
+            let (runs, note) = match (in_note, c.note) {
+                (true, Some(note)) => (note, None),
+                (_, note) => (c.runs, note),
+            };
             subs.push(Sub {
                 start: c.start,
                 end: c.end,
-                content: Content::Cite {
-                    runs: c.runs,
-                    note: c.note,
-                },
+                content: Content::Cite { runs, note },
             });
+        }
+        // Footnote references, outside notes.
+        if !in_note {
+            let chars: Vec<char> = b.text.chars().collect();
+            for s in b.spans.iter().filter(|s| s.mark == Mark::Raw) {
+                let raw: String = chars[s.start.min(chars.len())..s.end.min(chars.len())]
+                    .iter()
+                    .collect();
+                if let Some(blocks) = reference(&raw).and_then(|l| self.notes.get(l)) {
+                    subs.push(Sub {
+                        start: s.start,
+                        end: s.end,
+                        content: Content::Note(blocks.clone()),
+                    });
+                }
+            }
         }
         push_inlines(&mut p, &b.text, &b.spans, &subs);
         let Some(caption) = caption else {
@@ -242,14 +349,24 @@ pub fn endnotes(flow: &Flow) -> Flow {
         ..Para::default()
     }));
     for (n, blocks) in notes.into_iter().enumerate() {
-        let mut p = Para::default();
-        p.push_text(&format!("{}. ", n + 1), &Fmt::default());
+        // The number before the note's first paragraph; its other blocks follow as they are.
+        let mut number = Some(format!("{}. ", n + 1));
         for b in blocks {
-            if let FBlock::Para(q) = b {
-                p.inlines.extend(q.inlines);
+            match b {
+                FBlock::Para(mut q) => {
+                    if let Some(number) = number.take() {
+                        q.inlines.insert(0, Inline::Text(number, Fmt::default()));
+                    }
+                    out.blocks.push(FBlock::Para(q));
+                }
+                table => out.blocks.push(table),
             }
         }
-        out.blocks.push(FBlock::Para(p));
+        if let Some(number) = number {
+            let mut p = Para::default();
+            p.push_text(&number, &Fmt::default());
+            out.blocks.push(FBlock::Para(p));
+        }
     }
     out
 }
@@ -269,6 +386,8 @@ enum Content {
     },
     /// A citation: text, then a footnote in a note style.
     Cite { runs: Runs, note: Option<Runs> },
+    /// A footnote reference: the note.
+    Note(Vec<FBlock>),
 }
 
 /// A paragraph of formatted runs.
@@ -439,6 +558,14 @@ fn push_inlines(p: &mut Para, text: &str, marks: &[Span], subs: &[Sub]) {
                     p.inlines.push(Inline::Image(img.clone()));
                 }
                 Content::Picture { img: None, alt } => p.push_text(alt, &fmt),
+                Content::Note(blocks) => {
+                    p.inlines.push(Inline::Note {
+                        endnote: false,
+                        custom: String::new(),
+                        blocks: blocks.clone(),
+                        fmt: Fmt::default(),
+                    });
+                }
                 Content::Cite { runs, note } => {
                     for (t, f) in runs {
                         p.push_text(t, &merge(&fmt, f));

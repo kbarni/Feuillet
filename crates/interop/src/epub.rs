@@ -150,7 +150,8 @@ struct Writer {
     /// The chapter being written.
     out: String,
     /// Its footnotes, written at its end.
-    notes: Vec<(usize, String)>,
+    /// The chapter's notes: number, and the XHTML of each paragraph.
+    notes: Vec<(usize, Vec<String>)>,
     note_count: usize,
     heading_count: usize,
     toc: Vec<NavItem>,
@@ -197,9 +198,13 @@ impl Writer {
         if !self.notes.is_empty() {
             self.out.push_str("<hr/>\n");
             for (n, body) in std::mem::take(&mut self.notes) {
+                // The back link before the first paragraph.
+                let mut paras = body.iter();
+                let first = paras.next().map(String::as_str).unwrap_or("");
+                let rest: String = paras.map(|p| format!("<p>{p}</p>")).collect();
                 let _ = writeln!(
                     self.out,
-                    "<aside class=\"footnote\" epub:type=\"footnote\" role=\"doc-footnote\" id=\"fn{n}\"><p><a href=\"#fnref{n}\">{n}.</a> {body}</p></aside>"
+                    "<aside class=\"footnote\" epub:type=\"footnote\" role=\"doc-footnote\" id=\"fn{n}\"><p><a href=\"#fnref{n}\">{n}.</a> {first}</p>{rest}</aside>"
                 );
             }
         }
@@ -356,7 +361,7 @@ impl Writer {
                             FBlock::Table(_) => None,
                         })
                         .collect();
-                    self.notes.push((n, body.join(" ")));
+                    self.notes.push((n, body));
                     let _ = write!(
                         out,
                         "<sup><a epub:type=\"noteref\" role=\"doc-noteref\" id=\"fnref{n}\" href=\"#fn{n}\">{n}</a></sup>"

@@ -161,7 +161,7 @@ impl Command {
             Command::ExportEpub => tr("Export as e-book (.epub)…"),
             Command::ExportHtml => tr("Export as web page (.html)…"),
             Command::ExportLatex => tr("Export as LaTeX (.tex)…"),
-            Command::Import => tr("Import a document (.docx, .html)…"),
+            Command::Import => tr("Import a document (.docx, .odt, .html)…"),
         }
     }
 

@@ -24,7 +24,7 @@ pub enum Format {
     Docx,
     /// PDF, typeset with typst. Export only.
     Pdf,
-    /// OpenDocument text (LibreOffice). Export only for now.
+    /// OpenDocument text (LibreOffice).
     Odt,
     /// A web page.
     Html,
@@ -58,7 +58,7 @@ impl Format {
 
     /// Whether files in this format can be imported.
     pub fn imports(self) -> bool {
-        matches!(self, Format::Docx | Format::Html)
+        matches!(self, Format::Docx | Format::Html | Format::Odt)
     }
 
     /// The format of a file name's extension.
@@ -200,7 +200,11 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             craft_flow::from_doc(&word)
         }
         Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes))),
-        Format::Pdf | Format::Odt | Format::Latex | Format::Epub => {
+        Format::Odt => {
+            craft_flow::begin_import();
+            craft_odf::text::parse(bytes).map_err(Error::Read)?
+        }
+        Format::Pdf | Format::Latex | Format::Epub => {
             return Err(Error::Read(format!(
                 "{} files can't be imported yet",
                 format.extension()

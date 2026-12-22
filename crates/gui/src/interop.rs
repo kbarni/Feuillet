@@ -79,7 +79,10 @@ impl App {
     pub(crate) fn import_dialog(&mut self) {
         let Some(path) = rfd::FileDialog::new()
             .set_title(tr("Import a document"))
-            .add_filter(tr("Word document or web page"), &["docx", "html", "htm"])
+            .add_filter(
+                tr("Word, OpenDocument or web page"),
+                &["docx", "odt", "html", "htm"],
+            )
             .pick_file()
         else {
             return;

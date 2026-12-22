@@ -1,4 +1,4 @@
-//! Documents written to DOCX and read back keep their blocks, marks and properties.
+//! Documents written to DOCX or ODT and read back keep their blocks, marks and properties.
 
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span};
 use feuillet_interop::{Format, export, import};
@@ -75,14 +75,16 @@ fn sample() -> Document {
 }
 
 #[test]
-fn a_document_round_trips_through_docx() -> Result<(), Box<dyn std::error::Error>> {
+fn a_document_round_trips_through_docx_and_odt() -> Result<(), Box<dyn std::error::Error>> {
     let doc = sample();
-    let bytes = export(&doc, Format::Docx, &no_images)?.bytes;
-    assert!(bytes.starts_with(b"PK"), "a zip package");
-    let back = import(&bytes, Format::Docx)?;
-    assert!(back.losses.is_empty(), "{:?}", back.losses);
-    assert_eq!(summary(&back.doc), summary(&doc));
-    assert_eq!(back.doc.front_matter, doc.front_matter);
+    for format in [Format::Docx, Format::Odt] {
+        let bytes = export(&doc, format, &no_images)?.bytes;
+        assert!(bytes.starts_with(b"PK"), "a zip package");
+        let back = import(&bytes, format)?;
+        assert!(back.losses.is_empty(), "{format:?}: {:?}", back.losses);
+        assert_eq!(summary(&back.doc), summary(&doc), "{format:?}");
+        assert_eq!(back.doc.front_matter, doc.front_matter, "{format:?}");
+    }
     Ok(())
 }
 
@@ -94,27 +96,32 @@ fn raw_tables_and_code_become_real_tables_and_code() -> Result<(), Box<dyn std::
         NewBlock::new(BlockKind::Raw, table),
         NewBlock::new(BlockKind::Raw, code),
     ]);
-    let back = import(&export(&doc, Format::Docx, &no_images)?.bytes, Format::Docx)?;
-    let texts: Vec<(BlockKind, String)> = back
-        .doc
-        .blocks()
-        .iter()
-        .map(|b| (b.kind.clone(), b.text.clone()))
-        .collect();
-    assert_eq!(
-        texts,
-        [
-            (BlockKind::Raw, table.to_owned()),
-            (BlockKind::Raw, code.to_owned())
-        ]
-    );
+    for format in [Format::Docx, Format::Odt] {
+        let back = import(&export(&doc, format, &no_images)?.bytes, format)?;
+        let texts: Vec<(BlockKind, String)> = back
+            .doc
+            .blocks()
+            .iter()
+            .map(|b| (b.kind.clone(), b.text.clone()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                (BlockKind::Raw, table.to_owned()),
+                (BlockKind::Raw, code.to_owned())
+            ],
+            "{format:?}"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn a_damaged_file_is_an_error_not_a_crash() {
-    assert!(import(b"PK\x03\x04 not really a zip", Format::Docx).is_err());
-    assert!(import(b"", Format::Docx).is_err());
+    for format in [Format::Docx, Format::Odt] {
+        assert!(import(b"PK\x03\x04 not really a zip", format).is_err());
+        assert!(import(b"", format).is_err());
+    }
 }
 
 #[test]

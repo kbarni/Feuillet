@@ -1,4 +1,4 @@
-//! Random documents survive DOCX export and import unchanged.
+//! Random documents survive DOCX and ODT export and import unchanged.
 
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 use feuillet_interop::{Format, export, import};
@@ -76,12 +76,14 @@ proptest! {
     #[test]
     fn random_documents_round_trip(blocks in prop::collection::vec(block(), 1..12)) {
         let doc = Document::from_blocks(valid(blocks));
-        let bytes = export(&doc, Format::Docx, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let back = import(&bytes, Format::Docx).map_err(|e| TestCaseError::fail(e.to_string()))?;
         let summary = |d: &Document| -> Vec<(BlockKind, String, Vec<Span>, u8)> {
             d.blocks().iter().map(|b| (b.kind.clone(), b.text.clone(), b.spans.clone(), b.indent)).collect()
         };
-        prop_assert_eq!(summary(&back.doc), summary(&expected(&doc)));
+        for format in [Format::Docx, Format::Odt] {
+            let bytes = export(&doc, format, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
+            let back = import(&bytes, format).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
+            prop_assert_eq!(summary(&back.doc), summary(&expected(&doc)), "{:?}", format);
+        }
     }
 
     /// Any document typesets (the generated typst never has a syntax error, whatever the text holds) and
@@ -91,7 +93,7 @@ proptest! {
         let doc = Document::from_blocks(valid(blocks));
         let pdf = export(&doc, Format::Pdf, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert!(pdf.starts_with(b"%PDF-"));
-        for format in [Format::Odt, Format::Html, Format::Latex] {
+        for format in [Format::Odt, Format::Html, Format::Latex, Format::Epub] {
             let out = export(&doc, format, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
             prop_assert!(!out.is_empty());
         }

@@ -568,7 +568,8 @@ impl Reader {
             if fmt.strike {
                 add(Mark::Strike);
             }
-            if fmt.code {
+            // Inline code in Word or OpenDocument is text in a monospace font.
+            if fmt.code || fmt.font.as_deref().is_some_and(monospace) {
                 add(Mark::Code);
             }
             if fmt.background.is_some() {
@@ -645,6 +646,24 @@ impl Reader {
         self.blocks
             .push(NewBlock::new(BlockKind::Raw, out.join("\n")));
     }
+}
+
+/// Whether a font is a monospace one, by its name.
+fn monospace(font: &str) -> bool {
+    let f = font.to_lowercase();
+    [
+        "mono",
+        "courier",
+        "consolas",
+        "menlo",
+        "monaco",
+        "code",
+        "typewriter",
+        "fixed",
+        "lucida console",
+    ]
+    .iter()
+    .any(|m| f.contains(m))
 }
 
 fn shift(marks: Vec<Span>, by: usize) -> Vec<Span> {

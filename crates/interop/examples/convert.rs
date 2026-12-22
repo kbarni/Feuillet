@@ -5,14 +5,14 @@
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let usage = "usage: convert IN.md OUT.(docx|pdf|odt|html|tex|epub) | convert IN.(docx|html)";
+    let usage =
+        "usage: convert IN.md OUT.(docx|pdf|odt|html|tex|epub) | convert IN.(docx|odt|html)";
     let input = args.next().ok_or(usage)?;
-    if input.ends_with(".docx") || input.ends_with(".html") {
-        let format = if input.ends_with(".html") {
-            feuillet_interop::Format::Html
-        } else {
-            feuillet_interop::Format::Docx
-        };
+    let in_format = std::path::Path::new(&input)
+        .extension()
+        .and_then(|e| feuillet_interop::Format::from_extension(&e.to_string_lossy()))
+        .filter(|f| f.imports());
+    if let Some(format) = in_format {
         let imported = feuillet_interop::import(&std::fs::read(&input)?, format)?;
         print!("{}", feuillet_md::write(&imported.doc));
         if !imported.losses.is_empty() {

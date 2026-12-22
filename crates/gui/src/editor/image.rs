@@ -195,10 +195,13 @@ fn length(v: &str, text_width: f32) -> Option<f32> {
 /// The caption under a picture: one part as wide as the text, so a click anywhere beside it lands in it.
 pub fn parts(text: &BlockText<'_>, width: f32, picture: &Picture) -> (Vec<Part>, f32) {
     let len = text.block.char_len();
-    let (mut job, mut map) = match pictures::embed(text.block) {
+    let (mut job, mut map, mut formulas) = match pictures::embed(text.block) {
         // The file's name, unless the caret is on the source.
-        Some(w) if text.active.is_none() && text.preedit.is_none() => file_name(text, w, len),
-        _ => text.job(0, len),
+        Some(w) if text.active.is_none() && text.preedit.is_none() => {
+            let (job, map) = file_name(text, w, len);
+            (job, map, super::math::Inline::default())
+        }
+        _ => text.job(0, len, width),
     };
     if let Some(prefix) = &picture.prefix {
         let mut with = LayoutJob::default();
@@ -208,6 +211,7 @@ pub fn parts(text: &BlockText<'_>, width: f32, picture: &Picture) -> (Vec<Part>,
             with.append(piece, s.leading_space, s.format.clone());
         }
         map = map.after(prefix.chars().count());
+        formulas = formulas.after(prefix.chars().count());
         job = with;
     }
     let align = match &text.block.kind {
@@ -224,8 +228,9 @@ pub fn parts(text: &BlockText<'_>, width: f32, picture: &Picture) -> (Vec<Part>,
         Align::Max => width,
     };
     let top = picture.rect.bottom() + GAP;
-    let height = top + galley.size().y + GAP;
     let mut part = Part::new(0, len, vec2(x, top), galley, map);
+    super::math::place(&mut part, formulas);
+    let height = top + part.galley.size().y + GAP;
     part.area = Rect::from_x_y_ranges(0.0..=width, 0.0..=height);
     (vec![part], height)
 }

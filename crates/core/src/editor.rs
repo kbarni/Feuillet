@@ -42,8 +42,8 @@ pub enum Motion {
 
 #[derive(Debug)]
 pub struct Editor {
-    doc: Document,
-    sel: Selection,
+    pub(crate) doc: Document,
+    pub(crate) sel: Selection,
     history: History,
     /// Ops of the edit in progress, recorded as one transaction.
     pending: Vec<Op>,
@@ -627,7 +627,7 @@ impl Editor {
     /// quote it leaves the list (outdenting a nested item first). At the start of a heading, it pushes the
     /// heading down and leaves an empty paragraph above.
     pub fn newline(&mut self, now: f64) {
-        if self.fence_enter(now) {
+        if self.fence_enter(now) || self.math_fence(now) {
             return;
         }
         if !self.sel.is_caret()
@@ -1412,6 +1412,13 @@ impl Editor {
 
     fn apply_input_rules(&mut self, now: f64) {
         let pos = self.sel.head;
+        let after_space = self
+            .doc
+            .get(pos.block)
+            .is_some_and(|b| b.text.ends_with(' '));
+        if after_space && self.math_fence(now) {
+            return;
+        }
         let Some(b) = self.doc.get(pos.block) else {
             return;
         };

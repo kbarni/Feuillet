@@ -152,6 +152,10 @@ impl App {
 /// Something an export couldn't do as the document asks, in words.
 fn problem_text(p: &Problem) -> String {
     match p {
+        Problem::Formulas(n) => format!(
+            "{} ({n}).",
+            tr("Formulas this format can't take are left as their source")
+        ),
         Problem::MissingImages(n) => format!(
             "{} ({n}).",
             tr("Images that can't be found or loaded are shown as their description")

@@ -302,23 +302,10 @@ impl Writer<'_> {
             }
             BlockKind::Image { .. } => self.image(b, ctx),
             BlockKind::Table(_) => self.table(b, ctx),
-            BlockKind::Math { attrs } => {
-                let mut plain = b.clone();
-                let number = attrs
-                    .id
-                    .as_ref()
-                    .and_then(|id| match self.numbers.target(id) {
-                        Some(feuillet_core::numbering::Target::Equation(n)) => Some(*n),
-                        _ => None,
-                    });
-                plain.kind = BlockKind::Math {
-                    attrs: Default::default(),
-                };
-                let mut p = raw_paragraph(&source(&plain));
-                if let Some(n) = number {
-                    p.text.push_str(&format!("\u{2003}({n})"));
-                }
-                self.push(p, Role::Text, ctx);
+            BlockKind::Math { .. } => {
+                // Its text stands for the formula, number included (see [`crate::math`]).
+                let text = NewBlock::new(BlockKind::Paragraph, b.text.clone());
+                self.push(text, Role::Text, ctx);
             }
             BlockKind::Code { .. } => {
                 let raw = NewBlock::new(BlockKind::Raw, source(b));
@@ -523,12 +510,6 @@ fn source(b: &NewBlock) -> String {
     let mut b = b.clone();
     b.depth = 0;
     write_blocks(None, &[b]).trim_end().to_owned()
-}
-
-/// A paragraph holding only Markdown source.
-fn raw_paragraph(text: &str) -> NewBlock {
-    let len = text.chars().count();
-    NewBlock::new(BlockKind::Paragraph, text).spans(vec![Span::new(0, len, Mark::Raw)])
 }
 
 /// Replaces chars `start..end` of a block's text. Marks over all of it cover the new text; text put

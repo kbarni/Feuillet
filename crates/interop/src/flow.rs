@@ -20,6 +20,7 @@ use feuillet_core::props::{self, Value};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans, table};
 
 use crate::cite::{self, Runs};
+use crate::math::{self, Formula};
 use crate::{Losses, Problem, images, refs};
 
 /// The background a highlight is written with (and any background read back as a highlight).
@@ -35,7 +36,7 @@ const CHECKED: char = '☒';
 /// style, and what couldn't be done as the document asks.
 pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow, Vec<Problem>) {
     let built = build(doc, load);
-    (built.flow, built.problems)
+    (math::office(&built.flow, &built.formulas), built.problems)
 }
 
 /// A document's flow, what couldn't be done, and where each picture in it came from.
@@ -44,11 +45,15 @@ pub(crate) struct Built {
     pub problems: Vec<Problem>,
     /// Each embedded picture's bytes (shared with its `Img`) and the path the document gives it.
     pub sources: Vec<(Arc<Vec<u8>>, String)>,
+    /// The formulas: an equation in the flow holds the index of its own (see [`crate::math`]).
+    pub formulas: Vec<Formula>,
 }
 
 pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
-    // References, captions, footnotes and callouts are resolved first, on the whole document.
-    let mut refs = refs::prepare(doc, load);
+    // Formulas out of the way of the Markdown readers; then references, captions, footnotes and callouts,
+    // resolved on the whole document.
+    let (doc, formulas) = math::extract(doc);
+    let mut refs = refs::prepare(&doc, load);
     let doc = &refs.doc.clone();
     let mut sources = Vec::new();
     let mut blocks = Vec::new();
@@ -175,14 +180,16 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
     if missing > 0 {
         problems.insert(0, Problem::MissingImages(missing));
     }
-    let flow = Flow {
+    let mut flow = Flow {
         blocks,
         meta: meta_of(doc.front_matter.as_deref()),
     };
+    math::place(&mut flow, &formulas);
     Built {
         flow,
         problems,
         sources,
+        formulas,
     }
 }
 

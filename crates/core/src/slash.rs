@@ -69,6 +69,11 @@ pub fn entries() -> Vec<SlashEntry> {
             BlockAction::Divider,
         ),
         e(
+            "Formula",
+            &["math", "equation", "latex", "formule", "équation"],
+            BlockAction::Insert(crate::math::formula()),
+        ),
+        e(
             "Image",
             &["picture", "photo", "figure", "img"],
             // No file yet: the front end asks for one.

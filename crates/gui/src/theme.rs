@@ -34,6 +34,8 @@ pub struct Tokens {
     pub callouts: [Color32; 10],
     /// Code: comments, keywords, strings, constants, types, functions; 4.5:1 on `raw_bg`.
     pub syntax: [Color32; 6],
+    /// What is wrong in a formula, and the line under it.
+    pub error: Color32,
     /// Text added and removed between two versions, on their backgrounds.
     pub diff_added: Color32,
     pub diff_added_bg: Color32,
@@ -108,6 +110,11 @@ impl Tokens {
                 rgb(0xfb, 0xe3, 0xe0),
             )
         };
+        let error = if v.dark_mode {
+            rgb(0xff, 0x9a, 0x90)
+        } else {
+            rgb(0xb3, 0x26, 0x1e)
+        };
         let (page_bg, text, muted, link, code_bg, highlight_bg, raw_bg) = if v.dark_mode {
             (
                 rgb(0x1d, 0x1e, 0x20),
@@ -169,6 +176,7 @@ impl Tokens {
             divider: muted.gamma_multiply(0.6),
             find_match,
             find_current,
+            error,
             diff_added,
             diff_added_bg,
             diff_removed,
@@ -365,8 +373,7 @@ impl Tokens {
             }
             Token::Ref { .. } => f.color = self.link,
             Token::Image { .. } => f.color = self.muted,
-            Token::Math { .. } => f.italics = true,
-            Token::Attrs(_) | Token::BlockId(_) => {}
+            Token::Math { .. } | Token::Attrs(_) | Token::BlockId(_) => {}
         }
         f
     }

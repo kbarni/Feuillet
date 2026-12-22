@@ -11,8 +11,10 @@ mod epub;
 mod flow;
 mod images;
 mod latex;
+mod math;
 mod pdf;
 mod refs;
+mod tex;
 
 use feuillet_core::Document;
 
@@ -137,6 +139,8 @@ pub enum Problem {
     UnknownStyle(String),
     /// Cited keys the bibliography doesn't have; their citations are left as written.
     UnknownCitations(Vec<String>),
+    /// Formulas that use something Feuillet can't read, left as their source.
+    Formulas(usize),
     /// Cross-references (`@fig:x`) and footnotes (`[^x]`) to nothing in the document, left as written.
     UnknownReferences(Vec<String>),
 }
@@ -150,7 +154,10 @@ pub fn export(
 ) -> Result<Exported, Error> {
     // Block ids (` ^id`) name blocks for links between Markdown files; a reader never sees them.
     let doc = &feuillet_core::anchors::without_block_ids(doc);
-    let built = flow::build(doc, load);
+    let mut built = flow::build(doc, load);
+    built
+        .problems
+        .extend(math::refused(&built.formulas, format));
     let bytes = write(doc, &built, format)?;
     Ok(Exported {
         bytes,
@@ -159,14 +166,20 @@ pub fn export(
 }
 
 fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>, Error> {
-    let flow = &built.flow;
+    let office;
+    let flow = if matches!(format, Format::Pdf | Format::Latex) {
+        &built.flow
+    } else {
+        office = math::office(&built.flow, &built.formulas);
+        &office
+    };
     match format {
         Format::Docx => {
             brand::docx();
             let word = craft_flow::to_doc(flow);
             craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => pdf::pdf(flow, lang(doc).as_deref()),
+        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref()),
         Format::Odt => {
             let bytes = craft_odf::text::export(&craft_flow::to_doc(flow)).map_err(Error::Write)?;
             brand::odt(bytes)
@@ -182,9 +195,12 @@ fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>,
             epub::epub(flow, lang(doc).as_deref(), &now)
         }
         Format::Latex => {
-            let (flow, marks) = latex::mark(&flow::endnotes(flow), &built.sources);
+            let mut flow = flow::endnotes(flow);
+            math::mark(&mut flow);
+            let (flow, marks) = latex::mark(&flow, &built.sources);
             let tex = brand::latex(craft_latex::export(&craft_flow::to_doc(&flow)));
-            Ok(latex::finish(tex, &marks, lang(doc).as_deref()).into_bytes())
+            let tex = latex::finish(tex, &marks, lang(doc).as_deref());
+            Ok(math::finish(tex, &built.formulas).into_bytes())
         }
     }
 }

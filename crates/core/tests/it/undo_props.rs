@@ -40,6 +40,10 @@ enum Cmd {
     /// The commands of callouts, code blocks and footnotes.
     Block(u8),
     Drop((usize, usize, u8)),
+    InlineMath,
+    LeaveBlock,
+    EquationLabel(u8),
+    Command(usize),
     ReplaceDocument(Document),
     Image(u8),
     Table(TableAction),
@@ -106,6 +110,10 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
         (0u8..6).prop_map(Cmd::Insert),
+        Just(Cmd::InlineMath),
+        Just(Cmd::LeaveBlock),
+        (0u8..3).prop_map(Cmd::EquationLabel),
+        (0usize..4).prop_map(Cmd::Command),
         start_doc().prop_map(Cmd::ReplaceDocument),
         (0u8..5).prop_map(Cmd::Image),
         // Three of them, to have enough on the few tables there are.
@@ -308,6 +316,25 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
             let from = pick(ed, (*b, 0)).block;
             let before = ed.doc().blocks().get(*to).map(|b| b.id);
             ed.drop_blocks(from, from, before, Some(*depth), t);
+        }
+        Cmd::InlineMath => ed.toggle_inline_math(t),
+        Cmd::LeaveBlock => ed.leave_block(t),
+        Cmd::EquationLabel(n) => {
+            let block = ed.selection().head.block;
+            // Refused labels must leave the document alone: covered by the undo check.
+            let _ = ed.set_equation_label(block, ["", "a", "é b"][*n as usize % 3], t);
+        }
+        // Like a suggestion accepted: not across a table's separators, which it never is asked to be.
+        Cmd::Command(n) => {
+            let head = ed.selection().head;
+            let from = head.offset.saturating_sub(*n);
+            let ok = ed.doc().get(head.block).is_some_and(|b| {
+                let mut typed = b.text.chars().skip(from).take(head.offset - from);
+                b.kind != BlockKind::Divider && !typed.any(table::is_sep)
+            });
+            if ok {
+                ed.complete_command(from, head.offset, "\\frac{}{}", 6, t);
+            }
         }
         Cmd::ReplaceDocument(d) => {
             let blocks = d.blocks().iter().map(NewBlock::from).collect();

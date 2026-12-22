@@ -8,6 +8,8 @@ use egui::text::Galley;
 use egui::{Rect, Vec2, pos2, vec2};
 use feuillet_core::inline::Token;
 
+use super::math::MathPart;
+
 /// An inline element drawn in its final form: chars `start..end` of the document's text take `shown` chars
 /// of the galley, starting at `at`.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +100,8 @@ pub struct Part {
     pub area: Rect,
     pub galley: Arc<Galley>,
     pub map: Map,
+    /// The formulas drawn in it.
+    pub math: MathPart,
 }
 
 impl Part {
@@ -111,6 +115,7 @@ impl Part {
             area,
             galley,
             map,
+            math: MathPart::default(),
         }
     }
 

@@ -3,12 +3,16 @@
 //! canonical Markdown. What the editor can't represent is kept verbatim, so opening and saving a file
 //! never loses content.
 
+mod containers;
+mod lower;
 mod parse;
+mod tables;
 mod write;
 
 use comrak::Options;
 use feuillet_core::{Document, Span, spans};
 
+pub use lower::lower;
 pub use parse::{Parsed, parse};
 pub use write::{collapse_breaks, write, write_blocks};
 
@@ -22,14 +26,16 @@ pub fn read(markdown: &str) -> Document {
 
 /// The comrak options for the dialect. Extensions are on so their syntax is recognised (and kept as is)
 /// rather than misread as plain text that the writer would then escape.
-fn options() -> Options<'static> {
+///
+/// `front` allows front matter; without it (inside a callout or footnote) `---` is a divider.
+fn options(front: bool) -> Options<'static> {
     let mut o = Options::default();
     let e = &mut o.extension;
     e.strikethrough = true;
     e.table = true;
     e.tasklist = true;
     e.footnotes = true;
-    e.front_matter_delimiter = Some("---".to_owned());
+    e.front_matter_delimiter = front.then(|| "---".to_owned());
     e.math_dollars = true;
     e.wikilinks_title_after_pipe = true;
     e.highlight = true;

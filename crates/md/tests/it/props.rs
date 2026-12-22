@@ -1,6 +1,7 @@
 //! Random documents survive write → parse unchanged (after the writer's documented normalizations).
 
-use feuillet_core::{BlockKind, Mark, NewBlock, Span};
+use feuillet_core::table::{CELL_BREAK, Table, is_sep};
+use feuillet_core::{Align, Attrs, BlockKind, Mark, NewBlock, Span};
 use feuillet_md::{canonical_spans, collapse_breaks, parse, write_blocks};
 use proptest::prelude::*;
 
@@ -12,7 +13,26 @@ fn kind() -> impl Strategy<Value = BlockKind> {
             .prop_map(|(ordered, checked)| BlockKind::ListItem { ordered, checked }),
         1 => Just(BlockKind::Quote),
         1 => Just(BlockKind::Divider),
+        1 => ("[a-zA-Z]{1,6}", prop::option::of(any::<bool>()))
+            .prop_map(|(kind, folded)| BlockKind::Callout { kind, folded }),
+        1 => "[a-z0-9-]{1,4}".prop_map(|label| BlockKind::FootnoteDef { label }),
+        1 => "[a-z]{0,4}".prop_map(|info| BlockKind::Code { info }),
+        1 => attrs().prop_map(|attrs| BlockKind::Math { attrs }),
+        1 => ("[a-z/ ()é.]{1,8}", attrs())
+            .prop_map(|(url, attrs)| BlockKind::Image { url: url.trim().to_owned(), attrs }),
     ]
+}
+
+fn attrs() -> impl Strategy<Value = Attrs> {
+    (
+        prop::option::of("(fig|eq|tbl):[a-z]{1,4}"),
+        prop::option::of("[a-z0-9 ,%]{1,5}"),
+    )
+        .prop_map(|(id, width)| Attrs {
+            id,
+            classes: Vec::new(),
+            kv: width.into_iter().map(|w| ("width".to_owned(), w)).collect(),
+        })
 }
 
 fn mark() -> impl Strategy<Value = Mark> {
@@ -31,11 +51,12 @@ fn block() -> impl Strategy<Value = NewBlock> {
     (
         kind(),
         // Letters, accents, spaces, and the punctuation that matters to Markdown.
-        "[a-zéÀ 1-3#*_`=~<>\\[\\]()!&$\\\\.\\-+|^\n]{0,24}",
+        "[a-zéÀ 1-3#*_`=~<>\\[\\]()!&$\\\\.\\-+|^:{}\n]{0,24}",
         prop::collection::vec((0usize..24, 0usize..24, mark()), 0..4),
         0u8..3,
+        0u8..3,
     )
-        .prop_map(|(kind, text, raw_spans, indent)| {
+        .prop_map(|(kind, text, raw_spans, indent, depth)| {
             let text = if kind == BlockKind::Divider {
                 String::new()
             } else {
@@ -46,18 +67,33 @@ fn block() -> impl Strategy<Value = NewBlock> {
                 .into_iter()
                 .map(|(a, b, m)| Span::new(a.min(b).min(len), a.max(b).min(len), m))
                 .collect();
-            NewBlock::new(kind, text).spans(spans).indent(indent)
+            NewBlock::new(kind, text)
+                .spans(spans)
+                .indent(indent)
+                .depth(depth)
         })
 }
 
 /// What the writer is documented to do to a document: drop empty paragraphs, quotes and (non-checklist)
-/// list items, keep list nesting
-/// at most one level deeper than the previous item, put headings on one line, and keep marks canonical.
+/// list items, keep list nesting at most one level deeper than the previous item, put headings, callout
+/// titles and captions on one line, leave blank lines out of formulas, keep depths to what the containers
+/// allow, and keep marks canonical.
 fn expected(blocks: &[NewBlock]) -> Vec<NewBlock> {
     let mut out: Vec<NewBlock> = Vec::new();
-    let mut level: Option<u8> = None;
+    // The list level at each depth, while a list goes on there.
+    let mut levels: Vec<Option<u8>> = Vec::new();
+    // The depth the writer gives the blocks of each open container.
+    let mut open: Vec<u8> = Vec::new();
     for b in blocks {
         let mut b = b.clone();
+        while open.last().is_some_and(|d| b.depth <= *d) {
+            open.pop();
+        }
+        let given = b.depth;
+        b.depth = u8::try_from(open.len()).unwrap_or(0);
+        if b.kind.is_container() {
+            open.push(given);
+        }
         let empty = collapse_breaks(&b.text, &b.spans).0.is_empty();
         let droppable = matches!(
             b.kind,
@@ -66,20 +102,36 @@ fn expected(blocks: &[NewBlock]) -> Vec<NewBlock> {
         if empty && droppable {
             continue;
         }
-        if matches!(b.kind, BlockKind::Heading(_)) {
+        if matches!(
+            b.kind,
+            BlockKind::Heading(_) | BlockKind::Callout { .. } | BlockKind::Image { .. }
+        ) {
             b.text = b.text.replace('\n', " ");
         }
-        if !b.kind.nests() {
+        if b.kind.is_source() {
+            b.spans.clear();
             b.indent = 0;
+            levels.clear();
+            if matches!(b.kind, BlockKind::Math { .. }) {
+                let lines: Vec<&str> = b.text.lines().filter(|l| !l.trim().is_empty()).collect();
+                b.text = lines.join("\n").trim().to_owned();
+                while b.text.contains("$$") {
+                    b.text = b.text.replace("$$", "$ $");
+                }
+            }
+            out.push(b);
+            continue;
         }
+        let d = usize::from(b.depth);
+        levels.resize(d + 1, None);
         if let BlockKind::ListItem { .. } = b.kind {
-            let max = level.map_or(0, |l| l + 1);
+            let max = levels[d].map_or(0, |l| l + 1);
             b.indent = b.indent.min(max);
-            level = Some(b.indent);
+            levels[d] = Some(b.indent);
         } else {
-            level = None;
+            b.indent = 0;
+            levels[d] = None;
         }
-        // Code spans can't hold a newline; a divider has no text.
         let len = b.text.chars().count();
         let mut s = b.spans.clone();
         s.iter_mut().for_each(|x| x.end = x.end.min(len));
@@ -96,6 +148,13 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(600))]
     #[test]
     fn write_then_parse_gives_the_document_back(blocks in prop::collection::vec(block(), 1..8)) {
+        // A second definition of a footnote stays raw: one per label here.
+        let mut blocks = blocks;
+        for (i, b) in blocks.iter_mut().enumerate() {
+            if let BlockKind::FootnoteDef { label } = &mut b.kind {
+                label.push_str(&format!("-{i}"));
+            }
+        }
         let md = write_blocks(None, &blocks);
         let back = parse(&md).blocks;
         let want = expected(&blocks);
@@ -122,5 +181,53 @@ proptest! {
         let parsed = parse(&written);
         prop_assert_eq!(&parsed.front_matter, &fm);
         prop_assert_eq!(props::properties(parsed.front_matter.as_deref()), props::properties(fm.as_deref()));
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(600))]
+    /// Any text and marks in the cells of a table come back, with the caption and the alignment.
+    #[test]
+    fn tables_survive_write_and_parse(
+        cells in prop::collection::vec(
+            ("[a-zé 1#*_`=~<>\\[\\]()!&$\\\\|^:-]{0,10}", prop::option::of((0usize..10, 0usize..10, mark()))),
+            6,
+        ),
+        cols in 1usize..4,
+        br in any::<bool>(),
+        caption in "[a-zé]{0,6}",
+        attrs in attrs(),
+    ) {
+        let mut text = String::new();
+        let mut spans = Vec::new();
+        for (i, (cell, mark)) in cells.iter().take(6 / cols * cols).enumerate() {
+            if i > 0 {
+                text.push(if i % cols == 0 { '\n' } else { '\t' });
+            }
+            let start = text.chars().count();
+            text.push_str(cell.trim());
+            let end = text.chars().count();
+            // Code can't hold a backslash before a pipe in a GFM table.
+            let unwritable = |m: &Mark| *m == Mark::Code && cell.contains("\\|");
+            if let Some((a, b, m)) = mark.as_ref().filter(|(_, _, m)| !unwritable(m)) {
+                let at = |x: usize| (start + x).min(end);
+                spans.push(Span::new(at(*a.min(b)), at(*a.max(b)), m.clone()));
+            }
+            if br && i == 0 {
+                text.push(CELL_BREAK);
+                text.push('x');
+            }
+        }
+        spans.retain(|s| s.start < s.end);
+        let kind = BlockKind::Table(Table { aligns: vec![Align::Right; cols], caption, attrs });
+        let block = NewBlock::new(kind, text).spans(canonical_spans("", spans));
+        let md = write_blocks(None, std::slice::from_ref(&block));
+        let back = parse(&md).blocks;
+        prop_assert_eq!(&back, &vec![block], "markdown was:\n{}", &md);
+        prop_assert_eq!(write_blocks(None, &back), md);
+        prop_assert!(!back[0].spans.iter().any(|s| {
+            let mut marked = back[0].text.chars().skip(s.start).take(s.end - s.start);
+            marked.any(is_sep)
+        }), "a mark over a separator");
     }
 }

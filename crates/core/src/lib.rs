@@ -11,6 +11,7 @@ pub mod history;
 pub mod id;
 pub mod inline;
 pub mod model;
+pub mod numbering;
 pub mod ops;
 pub mod props;
 pub mod selection;

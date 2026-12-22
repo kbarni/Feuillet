@@ -5,21 +5,24 @@
 mod find;
 mod handles;
 mod layout;
+mod parts;
 
 use std::sync::Arc;
 
-use egui::text::{CCursor, CharIndex, Galley};
+use egui::text::{CCursor, CharIndex};
 use egui::{
     Area, Event, EventFilter, Frame, ImeEvent, Key, Modifiers, Order, Pos2, Rect, RichText, Role,
     ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
+use feuillet_core::inline;
 use feuillet_core::slash::{self, SlashEntry};
 use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
 use crate::commands::Command;
 use crate::i18n::tr;
 use crate::theme::Tokens;
-use layout::{Layout, Marker, Placed};
+use layout::{Env, Folds, Layout, Marker, Placed};
+use parts::Part;
 
 /// Two presses closer than this (seconds) and this distance (points) count as a double or triple click.
 const MULTI_CLICK_TIME: f64 = 0.4;
@@ -129,6 +132,7 @@ pub struct EditorView {
     block_menu: Option<(BlockId, Pos2, u64)>,
     /// Where the block handle was drawn last frame; presses there are the handle's, not the text's.
     handle_rect: Option<Rect>,
+    folds: Folds,
     pub stats: Stats,
 }
 
@@ -161,6 +165,7 @@ impl EditorView {
             handle_drag: None,
             block_menu: None,
             handle_rect: None,
+            folds: Folds::default(),
             stats: Stats::default(),
         }
     }
@@ -294,13 +299,38 @@ impl EditorView {
     }
 
     fn relayout(&mut self, ui: &Ui, width: f32, tokens: &Tokens) {
-        let preedit = self
-            .preedit
-            .as_deref()
-            .map(|p| (self.editor.selection().head, p));
-        self.stats.laid_out =
-            self.layout
-                .update(ui.ctx(), self.editor.doc(), width, tokens, preedit);
+        self.reveal_caret();
+        let head = self.editor.selection().head;
+        let env = Env {
+            tokens,
+            folds: &self.folds,
+            preedit: self.preedit.as_deref().map(|p| (head, p)),
+            active: self.active_token(),
+        };
+        self.stats.laid_out = self.layout.update(ui.ctx(), self.editor.doc(), width, &env);
+    }
+
+    /// The inline element the caret is on, by its start: it shows its source, to be edited.
+    fn active_token(&self) -> Option<Pos> {
+        let head = self.editor.selection().head;
+        let b = self.editor.doc().get(head.block)?;
+        inline::tokens(b)
+            .iter()
+            .find(|f| f.start <= head.offset && head.offset <= f.end)
+            .map(|f| Pos::new(b.id, f.start))
+    }
+
+    /// Opens the folded callouts the caret is in: the caret is never hidden.
+    fn reveal_caret(&mut self) {
+        let doc = self.editor.doc();
+        let mut at = doc.index_of(self.editor.selection().head.block);
+        while let Some(i) = at.and_then(|i| doc.container_of(i)) {
+            let b = &doc.blocks()[i];
+            if self.folds.is_folded(b) {
+                self.folds.set(b.id, false);
+            }
+            at = Some(i);
+        }
     }
 
     /// Runs an editor command (from a shortcut, the toolbar or the palette). App commands
@@ -340,6 +370,11 @@ impl EditorView {
         self.refocus = true;
     }
 
+    /// The numbers of the document's figures, tables, equations and footnotes.
+    pub fn numbers(&self) -> &feuillet_core::numbering::Numbers {
+        self.layout.numbers()
+    }
+
     /// Words in the document, kept up to date by the layout pass.
     pub fn word_count(&self) -> usize {
         self.layout.words()
@@ -359,25 +394,32 @@ impl EditorView {
         self.layout.blocks().get(i).map(|p| (i, p))
     }
 
-    /// The caret rectangle for `pos`, in document coordinates.
-    fn caret_rect(&self, pos: Pos) -> Option<Rect> {
-        let (_, p) = self.placed(pos)?;
-        let mut offset = pos.offset;
-        if p.has_preedit
-            && let Some(pre) = &self.preedit
-        {
-            offset += text::char_len(pre);
-        }
-        let mut cc = self.cc(pos);
-        cc.index = CharIndex(offset);
-        let r = p.galley.pos_from_cursor(cc);
-        Some(r.translate(vec2(p.x, p.top)))
+    /// The part of its block that shows `pos`, and the block's place.
+    fn part(&self, pos: Pos) -> Option<(usize, &Placed, &Part)> {
+        let (i, b) = self.placed(pos)?;
+        let p = b.parts.get(parts::part_of(&b.parts, pos.offset))?;
+        Some((i, b, p))
     }
 
-    /// The galley cursor for a position, with its row affinity (see [`EditorView::end_of_row`]).
-    fn cc(&self, pos: Pos) -> CCursor {
+    /// The caret rectangle for `pos`, in document coordinates.
+    fn caret_rect(&self, pos: Pos) -> Option<Rect> {
+        let (_, b, p) = self.part(pos)?;
+        let mut cc = self.cc(p, pos);
+        if b.has_preedit
+            && pos == self.editor.selection().head
+            && let Some(pre) = &self.preedit
+        {
+            cc.index = CharIndex(cc.index.0 + text::char_len(pre));
+        }
+        let r = p.galley.pos_from_cursor(cc);
+        Some(r.translate(vec2(b.x, b.top) + p.at))
+    }
+
+    /// The galley cursor for a position in part `p`, with its row affinity (see
+    /// [`EditorView::end_of_row`]).
+    fn cc(&self, p: &Part, pos: Pos) -> CCursor {
         CCursor {
-            index: CharIndex(pos.offset),
+            index: CharIndex(p.map.shown(pos.offset)),
             prefer_next_row: self.end_of_row != Some(pos),
         }
     }
@@ -396,59 +438,74 @@ impl EditorView {
     /// Like [`EditorView::hit`], also returning the row affinity of the hit.
     fn hit_affine(&self, local: Pos2) -> (Pos, bool) {
         let blocks = self.layout.blocks();
-        let i = blocks
-            .partition_point(|b| b.top + b.height < local.y)
-            .min(blocks.len().saturating_sub(1));
-        match blocks.get(i) {
-            Some(b) => {
-                let c = b
-                    .galley
-                    .cursor_from_pos(vec2(local.x - b.x, local.y - b.top));
-                (Pos::new(b.id, c.index.0), c.prefer_next_row)
-            }
-            None => (self.editor.selection().head, true),
-        }
+        let i = blocks.partition_point(|b| b.top + b.height < local.y);
+        let shown = (i..blocks.len())
+            .chain((0..i.min(blocks.len())).rev())
+            .find(|&i| !blocks[i].hidden);
+        let Some(b) = shown.map(|i| &blocks[i]) else {
+            return (self.editor.selection().head, true);
+        };
+        let at = local - pos2(b.x, b.top);
+        let p = &b.parts[parts::nearest(&b.parts, at)];
+        self.cursor_in(b, p, at - p.at)
     }
 
-    /// Up or down one visual line, crossing into the next block at the same x.
+    /// The document position (and row affinity) nearest to a point of a part's galley.
+    fn cursor_in(&self, b: &Placed, p: &Part, at: Vec2) -> (Pos, bool) {
+        let c = p.galley.cursor_from_pos(at);
+        let offset = p.map.offset(c.index.0).clamp(p.start, p.end);
+        (Pos::new(b.id, offset), c.prefer_next_row)
+    }
+
+    /// Up or down one visual line, crossing into the next cell row or block at the same x.
     fn vertical(&self, pos: Pos, down: bool) -> (Pos, Option<f32>, bool) {
-        let Some((i, p)) = self.placed(pos) else {
+        let Some((i, b, p)) = self.part(pos) else {
             return (pos, None, true);
         };
-        let cc = self.cc(pos);
+        let cc = self.cc(p, pos);
         let row = p.galley.layout_from_cursor(cc).row;
         let x = self
             .h_pos
-            .unwrap_or_else(|| p.x + p.galley.pos_from_cursor(cc).center().x);
-        let blocks = self.layout.blocks();
+            .unwrap_or_else(|| b.x + p.at.x + p.galley.pos_from_cursor(cc).center().x);
         let inside = if down {
             row + 1 < p.galley.rows.len()
         } else {
             row > 0
         };
-        if inside {
-            let (nc, _) = if down {
-                p.galley.cursor_down_one_row(&cc, Some(x - p.x))
-            } else {
-                p.galley.cursor_up_one_row(&cc, Some(x - p.x))
-            };
-            return (Pos::new(p.id, nc.index.0), Some(x), nc.prefer_next_row);
-        }
-        let next = if down {
-            blocks.get(i + 1)
-        } else {
-            i.checked_sub(1).and_then(|j| blocks.get(j))
+        let row_y = |p: &Part, row: usize| {
+            let r = p.galley.rows.get(row);
+            r.map_or(0.0, |r| (r.min_y() + r.max_y()) / 2.0)
         };
-        match next {
-            Some(n) => {
-                let r = if down {
-                    n.galley.rows.first()
+        if inside {
+            let next = if down { row + 1 } else { row - 1 };
+            let at = vec2(x - b.x - p.at.x, row_y(p, next));
+            let (pos, next_row) = self.cursor_in(b, p, at);
+            return (pos, Some(x), next_row);
+        }
+        // The next row of cells in this block, or the first or last one of the next block shown.
+        let here = parts::part_of(&b.parts, pos.offset);
+        let blocks = self.layout.blocks();
+        let next = parts::vertical(&b.parts, Some(here), down, x - b.x)
+            .map(|k| (b, k))
+            .or_else(|| {
+                let n = if down {
+                    blocks[i + 1..].iter().find(|n| !n.hidden)
                 } else {
-                    n.galley.rows.last()
+                    blocks[..i].iter().rev().find(|n| !n.hidden)
+                }?;
+                Some((n, parts::vertical(&n.parts, None, down, x - n.x)?))
+            });
+        match next {
+            Some((n, k)) => {
+                let p = &n.parts[k];
+                let row = if down {
+                    0
+                } else {
+                    p.galley.rows.len().saturating_sub(1)
                 };
-                let y = r.map_or(0.0, |r| (r.min_y() + r.max_y()) / 2.0);
-                let nc = n.galley.cursor_from_pos(vec2(x - n.x, y));
-                (Pos::new(n.id, nc.index.0), Some(x), nc.prefer_next_row)
+                let at = vec2(x - n.x - p.at.x, row_y(p, row));
+                let (pos, next_row) = self.cursor_in(n, p, at);
+                (pos, Some(x), next_row)
             }
             // Past the first or last line: go to the start or end of the document.
             None => {
@@ -464,20 +521,25 @@ impl EditorView {
 
     /// Start or end of the visual line (wrapped row) the position is on.
     fn line_edge(&self, pos: Pos, end: bool) -> Pos {
-        let Some((_, p)) = self.placed(pos) else {
+        let Some((_, b, p)) = self.part(pos) else {
             return pos;
         };
-        let row = p.galley.layout_from_cursor(self.cc(pos)).row;
+        let row = p.galley.layout_from_cursor(self.cc(p, pos)).row;
         let start: usize = p.galley.rows[..row]
             .iter()
             .map(|r| r.char_count_including_newline().0)
             .sum();
-        let offset = if end {
+        let shown = if end {
             start + p.galley.rows[row].char_count_excluding_newline().0
         } else {
             start
         };
-        Pos::new(p.id, offset)
+        let mut offset = p.map.offset(shown).clamp(p.start, p.end);
+        // Past an element drawn as nothing at the end of the text.
+        if end && row + 1 == p.galley.rows.len() {
+            offset = p.end;
+        }
+        Pos::new(b.id, offset)
     }
 
     fn page(&self, pos: Pos, down: bool) -> Pos {
@@ -682,16 +744,7 @@ impl EditorView {
                 .iter()
                 .all(|b| b.kind == BlockKind::Paragraph && b.spans.is_empty());
             if doc.front_matter.is_none() && !doc.is_empty() && !simple {
-                let blocks: Vec<NewBlock> = doc
-                    .blocks()
-                    .iter()
-                    .map(|b| NewBlock {
-                        kind: b.kind.clone(),
-                        text: b.text.clone(),
-                        spans: b.spans.clone(),
-                        indent: b.indent,
-                    })
-                    .collect();
+                let blocks: Vec<NewBlock> = doc.blocks().iter().map(NewBlock::from).collect();
                 self.editor.insert_fragment(&blocks, now);
                 return;
             }
@@ -703,7 +756,8 @@ impl EditorView {
     /// holds only plain paragraphs: the text is pasted instead, as typed.
     fn paste_html(&mut self, html: &str, now: f64) -> bool {
         let imported = feuillet_interop::import_html(html);
-        let doc = &imported.doc;
+        // Tables and code come as Markdown source: read them into blocks.
+        let doc = &feuillet_md::read(&feuillet_md::write(&imported.doc));
         let simple = doc
             .blocks()
             .iter()
@@ -715,12 +769,7 @@ impl EditorView {
             .blocks()
             .iter()
             .filter(|b| !(b.kind == BlockKind::Paragraph && b.text.is_empty()))
-            .map(|b| NewBlock {
-                kind: b.kind.clone(),
-                text: b.text.clone(),
-                spans: b.spans.clone(),
-                indent: b.indent,
-            })
+            .map(NewBlock::from)
             .collect();
         if !blocks.is_empty() {
             self.editor.insert_fragment(&blocks, now);
@@ -982,7 +1031,8 @@ impl EditorView {
         let tokens_size = self.layout.check_side();
         for b in self.layout.blocks() {
             let at = pos2(b.x, b.top) + origin;
-            if matches!(b.marker, Marker::Check(_))
+            if !b.hidden
+                && matches!(b.marker, Marker::Check(_))
                 && check_rect(b, at, tokens_size).expand(3.0).contains(pos)
             {
                 let id = b.id;
@@ -1209,7 +1259,7 @@ impl EditorView {
         shown.sort_unstable();
         shown.dedup();
 
-        let a11y = ui.new_child(
+        let mut a11y = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(ui.max_rect())
                 .accessibility_parent(id),
@@ -1219,24 +1269,35 @@ impl EditorView {
             let (Some(p), Some(block)) = (blocks.get(i), doc.blocks().get(i)) else {
                 continue;
             };
+            if p.hidden {
+                continue;
+            }
             let at = pos2(p.x, p.top) + origin;
             let node = block_node_id(id, p.id);
-            let r = a11y.interact(
-                Rect::from_min_size(at, p.galley.size()),
-                node,
-                Sense::hover(),
-            );
+            let size = p
+                .parts
+                .iter()
+                .fold(Rect::NOTHING, |r, part| r.union(part.area))
+                .size();
+            let r = a11y.interact(Rect::from_min_size(at, size), node, Sense::hover());
             let role = match block.kind {
                 BlockKind::Paragraph => Role::Paragraph,
                 BlockKind::Heading(_) => Role::Heading,
                 BlockKind::ListItem { .. } => Role::ListItem,
                 BlockKind::Quote => Role::Blockquote,
                 BlockKind::Divider => Role::Splitter,
-                BlockKind::Raw => Role::Code,
+                BlockKind::Code { .. } | BlockKind::Raw => Role::Code,
+                BlockKind::Math { .. } => Role::Math,
+                BlockKind::Table(_) => Role::Table,
+                BlockKind::Image { .. } => Role::Figure,
+                BlockKind::Callout { .. } => Role::Note,
+                BlockKind::FootnoteDef { .. } => Role::DocEndnote,
             };
             r.widget_info(|| match block.kind {
                 BlockKind::Divider => WidgetInfo::labeled(role, true, tr("Divider")),
                 BlockKind::Raw => WidgetInfo::labeled(role, true, tr("Markdown source")),
+                BlockKind::Code { .. } => WidgetInfo::labeled(role, true, tr("Code")),
+                BlockKind::Math { .. } => WidgetInfo::labeled(role, true, tr("Formula")),
                 _ => WidgetInfo::new(role),
             });
             ctx.accesskit_node_builder(node, |n| match block.kind {
@@ -1251,13 +1312,26 @@ impl EditorView {
                 }),
                 _ => {}
             });
-            egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
-                &ctx,
-                node,
-                None,
-                egui::emath::TSTransform::from_translation(at.to_vec2()),
-                &p.galley,
-            );
+            for (k, part) in p.parts.iter().enumerate() {
+                let node = part_node_id(node, k);
+                if p.parts.len() > 1 {
+                    // A table's cells, inside the table's node.
+                    let cells = a11y.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(a11y.max_rect())
+                            .accessibility_parent(block_node_id(id, p.id)),
+                    );
+                    let r = cells.interact(part.area.translate(at.to_vec2()), node, Sense::hover());
+                    r.widget_info(|| WidgetInfo::new(Role::Cell));
+                }
+                egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
+                    &ctx,
+                    node,
+                    None,
+                    egui::emath::TSTransform::from_translation(at.to_vec2() + part.at),
+                    &part.galley,
+                );
+            }
         }
         let anchor = self.text_position(id, sel.anchor);
         let focus = self.text_position(id, sel.head);
@@ -1272,8 +1346,8 @@ impl EditorView {
     /// it, as egui splits long rows) and the char index in it.
     fn text_position(&self, editor: egui::Id, pos: Pos) -> Option<egui::accesskit::TextPosition> {
         const RUN: usize = 255; // egui's MAX_CHARS_PER_TEXT_RUN
-        let (_, p) = self.placed(pos)?;
-        let lc = p.galley.layout_from_cursor(self.cc(pos));
+        let (_, b, p) = self.part(pos)?;
+        let lc = p.galley.layout_from_cursor(self.cc(p, pos));
         let col = lc.column.0;
         let chunk = if col > 0 && col.is_multiple_of(RUN) {
             col / RUN - 1
@@ -1281,10 +1355,13 @@ impl EditorView {
             col / RUN
         };
         Some(egui::accesskit::TextPosition {
-            node: block_node_id(editor, p.id)
-                .with(lc.row)
-                .with(chunk)
-                .accesskit_id(),
+            node: part_node_id(
+                block_node_id(editor, b.id),
+                parts::part_of(&b.parts, pos.offset),
+            )
+            .with(lc.row)
+            .with(chunk)
+            .accesskit_id(),
             character_index: col - chunk * RUN,
         })
     }
@@ -1307,10 +1384,13 @@ impl EditorView {
             if b.top > bottom {
                 break;
             }
+            if b.hidden {
+                continue;
+            }
             painted += 1;
             let at = pos2(b.x, b.top) + origin;
             if b.marker == Marker::Raw {
-                let w = b.galley.job.wrap.max_width.max(b.galley.size().x);
+                let w = b.width();
                 let r = Rect::from_min_size(at, vec2(w, b.height)).expand2(vec2(8.0, 4.0));
                 painter.rect_filled(r, 4.0, tokens.raw_bg);
             }
@@ -1321,65 +1401,46 @@ impl EditorView {
                     } else {
                         tokens.find_match
                     };
-                    for r in selection_rects(&b.galley, from, to, false, 0.0) {
-                        painter.rect_filled(r.translate(at.to_vec2()), 2.0, color);
+                    for p in b.parts.iter().filter(|p| p.start <= from && to <= p.end) {
+                        for r in parts::selection_rects(p, from, to, None) {
+                            painter.rect_filled(r.translate(at.to_vec2()), 2.0, color);
+                        }
                     }
                 }
             }
             if let Some((from, to, nl)) = sel.range_in_block(doc, i) {
-                for r in selection_rects(&b.galley, from, to, nl, tokens.body_size * 0.35) {
-                    painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
+                let nl = (nl && b.parts.len() == 1).then_some(tokens.body_size * 0.35);
+                for p in &b.parts {
+                    for r in parts::selection_rects(p, from, to, nl) {
+                        painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
+                    }
                 }
             }
             paint_marker(painter, b, at, tokens);
-            painter.galley(at, Arc::clone(&b.galley), tokens.text);
+            for p in &b.parts {
+                if b.parts.len() > 1 {
+                    painter.rect_stroke(
+                        p.area.translate(at.to_vec2()),
+                        0.0,
+                        Stroke::new(1.0, tokens.divider),
+                        egui::StrokeKind::Middle,
+                    );
+                }
+                painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
+            }
         }
         self.stats.painted = painted;
     }
 }
 
-/// Selection rectangles for chars `from..to` of a galley, in galley coordinates. `newline` adds a sliver
-/// after the last row to show that the block break is selected too.
-fn selection_rects(
-    galley: &Galley,
-    from: usize,
-    to: usize,
-    newline: bool,
-    nl_width: f32,
-) -> Vec<Rect> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let last = galley.rows.len().saturating_sub(1);
-    for (ri, row) in galley.rows.iter().enumerate() {
-        let len = row.char_count_excluding_newline().0;
-        let end = start + len;
-        let (a, b) = (from.max(start), to.min(end));
-        let extra = if newline && ri == last { nl_width } else { 0.0 };
-        if a < b || (a == b && extra > 0.0 && b == end) {
-            let x0 = row.pos.x + row.x_offset(CharIndex(a - start));
-            let x1 = row.pos.x + row.x_offset(CharIndex(b - start)) + extra;
-            out.push(Rect::from_x_y_ranges(x0..=x1, row.min_y()..=row.max_y()));
-        }
-        start += row.char_count_including_newline().0;
-    }
-    out
-}
-
 /// Where a checklist box is drawn, for painting and clicks.
 fn check_rect(b: &Placed, at: Pos2, side: f32) -> Rect {
-    let mid_y = at.y + first_row_height(b, side) / 2.0;
+    let mid_y = at.y + b.first_row_height(side) / 2.0;
     Rect::from_center_size(pos2(at.x - b.indent * 0.58, mid_y), Vec2::splat(side))
 }
 
-fn first_row_height(b: &Placed, fallback: f32) -> f32 {
-    b.galley
-        .rows
-        .first()
-        .map_or(fallback, |r| r.max_y() - r.min_y())
-}
-
 fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) {
-    let mid_y = at.y + first_row_height(b, tokens.body_size) / 2.0;
+    let mid_y = at.y + b.first_row_height(tokens.body_size) / 2.0;
     let x = at.x - b.indent;
     match &b.marker {
         Marker::None | Marker::Raw => {}
@@ -1427,7 +1488,7 @@ fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) 
             painter.rect_filled(r, 1.5, tokens.quote_bar);
         }
         Marker::Divider => {
-            let w = b.galley.job.wrap.max_width;
+            let w = b.width();
             let y = at.y + b.height / 2.0;
             painter.hline(at.x..=at.x + w, y, Stroke::new(1.0, tokens.divider));
         }
@@ -1458,6 +1519,11 @@ fn clipboard_text(blocks: &[NewBlock]) -> String {
             md.strip_suffix('\n').map(str::to_owned).unwrap_or(md)
         }
     }
+}
+
+/// The accessibility node id of a part of a block: the block's own for text in one piece.
+fn part_node_id(block: egui::Id, part: usize) -> egui::Id {
+    if part == 0 { block } else { block.with(part) }
 }
 
 /// The accessibility node id of a block inside the editor.

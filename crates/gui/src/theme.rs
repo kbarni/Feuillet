@@ -2,6 +2,7 @@
 
 use egui::text::TextFormat;
 use egui::{Color32, FontFamily, FontId, Stroke, Visuals};
+use feuillet_core::inline::Token;
 use feuillet_core::{BlockKind, Mark};
 
 use crate::fonts::{self, Faces};
@@ -33,6 +34,10 @@ pub struct Tokens {
     /// Indent per list nesting level, and room for the bullet.
     pub list_indent: f32,
     pub quote_indent: f32,
+    /// Indent per callout or footnote a block is in.
+    pub container_indent: f32,
+    /// Room between a table cell's edges and its text.
+    pub cell_pad: f32,
     pub caret_width: f32,
     /// Caret blinking, from egui's text cursor settings; durations in seconds.
     pub caret_blink: bool,
@@ -100,6 +105,8 @@ impl Tokens {
             heading_gap: 14.0,
             list_indent: 26.0,
             quote_indent: 18.0,
+            container_indent: 18.0,
+            cell_pad: 6.0,
             caret_width: 2.0,
             caret_blink: v.text_cursor.blink,
             caret_on: v.text_cursor.on_duration,
@@ -118,7 +125,8 @@ impl Tokens {
                 let i = usize::from(level.saturating_sub(1)).min(5);
                 self.heading_sizes[i]
             }
-            BlockKind::Raw => self.body_size * self.mono_scale,
+            k if k.is_source() => self.body_size * self.mono_scale,
+            BlockKind::Image { .. } | BlockKind::FootnoteDef { .. } => self.body_size * 0.9,
             _ => self.body_size,
         }
     }
@@ -133,6 +141,7 @@ impl Tokens {
         let own = match kind {
             BlockKind::ListItem { .. } => self.list_indent,
             BlockKind::Quote => self.quote_indent,
+            BlockKind::Callout { .. } | BlockKind::FootnoteDef { .. } => self.container_indent,
             _ => 0.0,
         };
         own + f32::from(level) * self.list_indent
@@ -147,9 +156,10 @@ impl Tokens {
             color: self.text,
             ..TextFormat::default()
         };
-        let bold = has(&Mark::Bold) || matches!(kind, BlockKind::Heading(_));
+        let bold =
+            has(&Mark::Bold) || matches!(kind, BlockKind::Heading(_) | BlockKind::Callout { .. });
         let italic = has(&Mark::Italic);
-        let mono = has(&Mark::Code) || has(&Mark::Raw) || *kind == BlockKind::Raw;
+        let mono = has(&Mark::Code) || has(&Mark::Raw) || kind.is_source();
         let family = if mono {
             FontFamily::Monospace
         } else {
@@ -164,7 +174,7 @@ impl Tokens {
         };
         let real_italic = matches!(&family, FontFamily::Name(n) if [fonts::ITALIC, fonts::BOLD_ITALIC].contains(&&**n));
         f.italics = italic && !real_italic;
-        let mono_size = if mono && *kind != BlockKind::Raw {
+        let mono_size = if mono && !kind.is_source() {
             size * self.mono_scale
         } else {
             size
@@ -175,7 +185,8 @@ impl Tokens {
                 checked: Some(true),
                 ..
             }
-            | BlockKind::Quote => f.color = self.muted,
+            | BlockKind::Quote
+            | BlockKind::Image { .. } => f.color = self.muted,
             BlockKind::Raw => f.color = self.raw_text,
             _ => {}
         }
@@ -205,6 +216,29 @@ impl Tokens {
         );
         if has(&Mark::Strike) || checked {
             f.strikethrough = Stroke::new(1.0, f.color);
+        }
+        f
+    }
+
+    /// The text format of an inline element drawn in its final form.
+    pub fn atom_format(&self, kind: &BlockKind, marks: &[Mark], token: &Token) -> TextFormat {
+        // The source's own style doesn't apply to what it stands for.
+        let marks: Vec<Mark> = marks.iter().filter(|m| **m != Mark::Raw).cloned().collect();
+        let mut f = self.format(kind, &marks);
+        match token {
+            Token::Footnote { .. } => {
+                f.font_id.size *= 0.75;
+                f.valign = egui::Align::TOP;
+                f.color = self.link;
+            }
+            Token::Wiki(_) => {
+                f.color = self.link;
+                f.underline = Stroke::new(1.0, self.link);
+            }
+            Token::Ref { .. } => f.color = self.link,
+            Token::Image { .. } => f.color = self.muted,
+            Token::Math { .. } => f.italics = true,
+            Token::Attrs(_) => {}
         }
         f
     }

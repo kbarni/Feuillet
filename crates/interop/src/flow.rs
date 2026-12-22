@@ -46,6 +46,8 @@ pub(crate) struct Built {
 }
 
 pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Built {
+    // Tables, code, math, callouts, pictures and footnotes are read from their Markdown.
+    let doc = &feuillet_md::lower(doc);
     let mut sources = Vec::new();
     let mut blocks = Vec::new();
     let mut lists = Lists::default();

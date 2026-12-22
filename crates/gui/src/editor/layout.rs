@@ -2,13 +2,16 @@
 //! blocks that changed are laid out again, and the whole pass is skipped when nothing changed.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use egui::text::{Galley, LayoutJob};
-use egui::{Color32, Context, Stroke};
-use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans};
+use egui::text::LayoutJob;
+use egui::{Color32, Context, Stroke, Vec2};
+use feuillet_core::inline::{self, Token};
+use feuillet_core::numbering::{Numbers, Target};
+use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
+use super::parts::{Atom, Map, Part};
 use crate::fonts::Faces;
+use crate::i18n::tr;
 use crate::theme::Tokens;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,8 +23,47 @@ pub enum Marker {
     Check(bool),
     QuoteBar,
     Divider,
-    /// Raw Markdown source, drawn on a tinted background.
+    /// Source (code, a formula, raw Markdown), drawn on a tinted background.
     Raw,
+}
+
+/// Which callouts are folded: what the reader folded or opened since the file was read, over the state
+/// written in the file. UI state, never saved in the document.
+#[derive(Clone, Debug, Default)]
+pub struct Folds {
+    changed: HashMap<BlockId, bool>,
+    /// Counts changes, so the layout knows when to run again.
+    rev: u64,
+}
+
+impl Folds {
+    /// Whether the block is a folded callout.
+    pub fn is_folded(&self, b: &Block) -> bool {
+        match b.kind {
+            BlockKind::Callout { folded: file, .. } => self
+                .changed
+                .get(&b.id)
+                .copied()
+                .unwrap_or(file == Some(true)),
+            _ => false,
+        }
+    }
+
+    pub fn set(&mut self, id: BlockId, folded: bool) {
+        self.changed.insert(id, folded);
+        self.rev += 1;
+    }
+}
+
+/// What a layout pass reads besides the document.
+#[derive(Debug)]
+pub struct Env<'a> {
+    pub tokens: &'a Tokens,
+    pub folds: &'a Folds,
+    /// Text being composed, and where.
+    pub preedit: Option<(Pos, &'a str)>,
+    /// The inline element the caret is on, by its start: it shows its source.
+    pub active: Option<Pos>,
 }
 
 /// A block placed in the document, in document coordinates (origin at the text column's top-left).
@@ -34,18 +76,41 @@ pub struct Placed {
     pub x: f32,
     /// The room for the marker (bullet, quote bar) left of the text.
     pub indent: f32,
-    pub galley: Arc<Galley>,
+    /// The text; never empty.
+    pub parts: Vec<Part>,
     pub marker: Marker,
+    /// Inside a folded callout: takes no room and is not drawn.
+    pub hidden: bool,
     /// The galley shows the input method's preedit text at the caret.
     pub has_preedit: bool,
     /// Block revision and text width the galley was laid out for.
     rev: u64,
     width_bits: u32,
+    /// The inline element shown as source.
+    active: Option<usize>,
+    /// What the references in the text were laid out with, to lay them out again when a number changes.
+    refs: Vec<(Token, String)>,
     words: usize,
 }
 
-/// What a layout was computed from: document revision, width bits, preedit, and the style (see [`Style`]).
-type Inputs = (u64, u32, Option<(Pos, String)>, Style);
+impl Placed {
+    /// The height of the first row of text.
+    pub fn first_row_height(&self, fallback: f32) -> f32 {
+        self.parts
+            .first()
+            .and_then(|p| p.galley.rows.first())
+            .map_or(fallback, |r| r.max_y() - r.min_y())
+    }
+
+    /// The width the text was laid out for.
+    pub fn width(&self) -> f32 {
+        f32::from_bits(self.width_bits)
+    }
+}
+
+/// What a layout was computed from: document revision, width bits, preedit, the style (see [`Style`]),
+/// the element shown as source, and the folds.
+type Inputs = (u64, u32, Option<(Pos, String)>, Style, Option<Pos>, u64);
 
 /// What every galley depends on: text colour, font faces and pixels per point. Galleys refer to fonts by
 /// index, so a galley laid out before the fonts changed draws the wrong glyphs: any change lays out all.
@@ -61,6 +126,8 @@ pub struct Layout {
     words: usize,
     check_side: f32,
     inputs: Option<Inputs>,
+    numbers: Numbers,
+    numbers_rev: Option<u64>,
 }
 
 impl Layout {
@@ -70,6 +137,11 @@ impl Layout {
 
     pub fn height(&self) -> f32 {
         self.height
+    }
+
+    /// The numbers of figures, tables, equations and footnotes, as of the last update.
+    pub fn numbers(&self) -> &Numbers {
+        &self.numbers
     }
 
     /// The side of a checklist box, as of the last update.
@@ -83,19 +155,15 @@ impl Layout {
     }
 
     /// Lays out what changed. Returns how many blocks were laid out (0 when nothing changed).
-    pub fn update(
-        &mut self,
-        ctx: &Context,
-        doc: &Document,
-        width: f32,
-        tokens: &Tokens,
-        preedit: Option<(Pos, &str)>,
-    ) -> usize {
+    pub fn update(&mut self, ctx: &Context, doc: &Document, width: f32, env: &Env<'_>) -> usize {
+        let (tokens, preedit) = (env.tokens, env.preedit);
         let inputs: Inputs = (
             doc.revision(),
             width.to_bits(),
             preedit.map(|(p, s)| (p, s.to_owned())),
             (tokens.text, tokens.faces, ctx.pixels_per_point().to_bits()),
+            env.active,
+            env.folds.rev,
         );
         if self.inputs.as_ref() == Some(&inputs) {
             return 0;
@@ -103,6 +171,10 @@ impl Layout {
         // A colour change (theme switch) invalidates every galley.
         let restyle = self.inputs.as_ref().is_some_and(|old| old.3 != inputs.3);
         self.inputs = Some(inputs);
+        if self.numbers_rev != Some(doc.revision()) {
+            self.numbers = Numbers::of(doc);
+            self.numbers_rev = Some(doc.revision());
+        }
 
         let same_shape = !restyle
             && self.blocks.len() == doc.len()
@@ -126,8 +198,19 @@ impl Layout {
         // Numbering per nesting level: `Some(n)` while an ordered list runs at that level.
         let mut numbers: Vec<Option<usize>> = Vec::new();
         let mut prev_kind: Option<&BlockKind> = None;
+        let mut prev_depth = 0;
+        // Blocks deeper than this are inside a folded callout.
+        let mut fold: Option<u8> = None;
         for (i, b) in doc.blocks().iter().enumerate() {
-            let x = tokens.indent(&b.kind, b.indent);
+            if fold.is_some_and(|d| b.depth <= d) {
+                fold = None;
+            }
+            let hidden = fold.is_some();
+            if !hidden && env.folds.is_folded(b) {
+                fold = Some(b.depth);
+            }
+            let active = env.active.filter(|p| p.block == b.id).map(|p| p.offset);
+            let x = tokens.indent(&b.kind, b.indent) + tokens.container_indent * f32::from(b.depth);
             let indent = tokens.indent(&b.kind, 0);
             let text_w = (width - x).max(40.0);
             let pre = preedit.filter(|(p, _)| p.block == b.id);
@@ -136,6 +219,8 @@ impl Layout {
                     && p.width_bits == text_w.to_bits()
                     && !p.has_preedit
                     && pre.is_none()
+                    && p.active == active
+                    && p.refs.iter().all(|(t, s)| *s == shown(t, &self.numbers))
             };
             let reused = if same_shape {
                 self.blocks.get(i).filter(|p| fresh(p)).is_some()
@@ -151,20 +236,35 @@ impl Layout {
             if !reused {
                 laid_out += 1;
                 let line_h = tokens.body_size * tokens.line_height;
-                let mut job = block_job(b, tokens, pre.map(|(p, s)| (p.offset, s)));
-                job.wrap.max_width = text_w;
-                let galley = ctx.fonts_mut(|f| f.layout_job(job));
+                let text = BlockText {
+                    ctx,
+                    block: b,
+                    tokens,
+                    numbers: &self.numbers,
+                    preedit: pre.map(|(p, s)| (p.offset, s)),
+                    active,
+                };
+                let (parts, height) = block_parts(&text, text_w);
+                let refs = parts
+                    .iter()
+                    .flat_map(|p| p.map.atoms())
+                    .filter(|a| matches!(a.token, Token::Ref { .. } | Token::Footnote { .. }))
+                    .map(|a| (a.token.clone(), shown(&a.token, &self.numbers)))
+                    .collect();
                 let placed = Placed {
                     id: b.id,
                     top: 0.0,
-                    height: galley.size().y.max(line_h),
+                    height: height.max(line_h),
                     x,
                     indent,
-                    galley,
+                    parts,
                     marker: Marker::None,
+                    hidden: false,
                     has_preedit: pre.is_some(),
                     rev: b.rev,
                     width_bits: text_w.to_bits(),
+                    active,
+                    refs,
                     words: b.text.split_whitespace().count(),
                 };
                 if same_shape {
@@ -174,6 +274,10 @@ impl Layout {
                 }
             }
 
+            // A list doesn't go on across the edge of a callout.
+            if std::mem::replace(&mut prev_depth, b.depth) != b.depth {
+                numbers.clear();
+            }
             let level = usize::from(b.indent);
             let marker = match &b.kind {
                 BlockKind::ListItem { ordered, checked } => {
@@ -196,7 +300,7 @@ impl Layout {
                     match other {
                         BlockKind::Quote => Marker::QuoteBar,
                         BlockKind::Divider => Marker::Divider,
-                        BlockKind::Raw => Marker::Raw,
+                        k if k.is_source() => Marker::Raw,
                         _ => Marker::None,
                     }
                 }
@@ -209,12 +313,17 @@ impl Layout {
                 }
                 _ => tokens.block_gap,
             };
-            y += gap;
             let p = &mut self.blocks[i];
-            p.top = y;
-            p.marker = marker;
-            y += p.height;
             words += p.words;
+            p.marker = marker;
+            p.hidden = hidden;
+            if hidden {
+                p.top = y;
+                continue;
+            }
+            y += gap;
+            p.top = y;
+            y += p.height;
             prev_kind = Some(&b.kind);
         }
         self.height = y;
@@ -224,45 +333,159 @@ impl Layout {
     }
 }
 
-/// The layout job for a block: its text in sections by marks, with the input method's preedit text (if
-/// any) inserted at its offset and underlined.
-fn block_job(b: &Block, tokens: &Tokens, preedit: Option<(usize, &str)>) -> LayoutJob {
-    let mut job = LayoutJob::default();
-    let chars: Vec<char> = b.text.chars().collect();
-    let mut cuts: Vec<usize> = vec![0, chars.len()];
-    for s in &b.spans {
-        cuts.push(s.start.min(chars.len()));
-        cuts.push(s.end.min(chars.len()));
-    }
-    if let Some((at, _)) = preedit {
-        cuts.push(at.min(chars.len()));
-    }
-    cuts.sort_unstable();
-    cuts.dedup();
-    let pre_at = preedit.map(|(at, s)| (at.min(chars.len()), s));
-    let push_preedit = |job: &mut LayoutJob, at: usize, marks: &[Mark]| {
-        if let Some((p, s)) = pre_at
-            && p == at
-        {
-            let mut f = tokens.format(&b.kind, marks);
-            f.underline = Stroke::new(1.0, tokens.preedit_underline);
-            job.append(s, 0.0, f);
+/// A block to lay out, with what its text depends on.
+#[derive(Debug)]
+pub struct BlockText<'a> {
+    pub ctx: &'a Context,
+    pub block: &'a Block,
+    pub tokens: &'a Tokens,
+    pub numbers: &'a Numbers,
+    /// Text being composed in this block, and at which offset.
+    pub preedit: Option<(usize, &'a str)>,
+    /// The start of the inline element shown as source.
+    pub active: Option<usize>,
+}
+
+/// Lays out a block's text in `width`: its parts and the height they take.
+fn block_parts(text: &BlockText<'_>, width: f32) -> (Vec<Part>, f32) {
+    let len = text.block.char_len();
+    match &text.block.kind {
+        BlockKind::Table(_) => table_parts(text, width),
+        _ => {
+            let part = text.part(0, len, width, Vec2::ZERO);
+            let height = part.galley.size().y;
+            (vec![part], height)
         }
-    };
-    for w in cuts.windows(2) {
-        let (a, z) = (w[0], w[1]);
-        let marks = spans::marks_at(&b.spans, a);
-        push_preedit(&mut job, a, &marks);
-        if a < z {
-            let text: String = chars[a..z].iter().collect();
+    }
+}
+
+/// A table's cells in columns of the same width.
+fn table_parts(text: &BlockText<'_>, width: f32) -> (Vec<Part>, f32) {
+    let rows = table::grid(&text.block.text);
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    let pad = text.tokens.cell_pad;
+    let col_w = width / cols as f32;
+    let mut parts = Vec::new();
+    let mut y = 0.0;
+    for row in rows {
+        let from = parts.len();
+        let mut height = 0.0_f32;
+        for (c, cell) in row.into_iter().enumerate() {
+            let at = Vec2::new(col_w * c as f32 + pad, y + pad);
+            let part = text.part(cell.start, cell.end, col_w - 2.0 * pad, at);
+            height = height.max(part.galley.size().y + 2.0 * pad);
+            parts.push(part);
+        }
+        for (c, p) in parts[from..].iter_mut().enumerate() {
+            p.area = egui::Rect::from_min_size(
+                egui::pos2(col_w * c as f32, y),
+                Vec2::new(col_w, height),
+            );
+        }
+        y += height;
+    }
+    (parts, y)
+}
+
+impl BlockText<'_> {
+    /// Lays out chars `start..end` of the text in `width`, at `at` in the block.
+    pub fn part(&self, start: usize, end: usize, width: f32, at: Vec2) -> Part {
+        let (mut job, map) = self.job(start, end);
+        job.wrap.max_width = width.max(20.0);
+        let galley = self.ctx.fonts_mut(|f| f.layout_job(job));
+        Part::new(start, end, at, galley, map)
+    }
+
+    /// The layout job for chars `start..end`: the text in sections by marks, inline elements in their
+    /// final form (except the active one), and the input method's preedit text, underlined.
+    fn job(&self, start: usize, end: usize) -> (LayoutJob, Map) {
+        let (b, tokens) = (self.block, self.tokens);
+        let chars: Vec<char> = b.text.chars().collect();
+        let end = end.min(chars.len());
+        let found: Vec<inline::Found> = inline::tokens(b)
+            .into_iter()
+            .filter(|f| f.start >= start && f.end <= end && self.active != Some(f.start))
+            .collect();
+        let preedit = self.preedit.filter(|(p, _)| (start..=end).contains(p));
+        let mut cuts: Vec<usize> = vec![start, end];
+        for s in &b.spans {
+            cuts.extend([s.start, s.end]);
+        }
+        for f in &found {
+            cuts.extend([f.start, f.end]);
+        }
+        cuts.extend(preedit.map(|(p, _)| p));
+        cuts.retain(|c| (start..=end).contains(c));
+        cuts.sort_unstable();
+        cuts.dedup();
+
+        let mut job = LayoutJob::default();
+        let mut atoms: Vec<Atom> = Vec::new();
+        // Chars in the job so far, without the preedit text.
+        let mut n = 0;
+        let push_preedit = |job: &mut LayoutJob, at: usize, marks: &[Mark]| {
+            if let Some((p, s)) = preedit
+                && p == at
+            {
+                let mut f = tokens.format(&b.kind, marks);
+                f.underline = Stroke::new(1.0, tokens.preedit_underline);
+                job.append(s, 0.0, f);
+            }
+        };
+        for w in cuts.windows(2) {
+            let (a, z) = (w[0], w[1]);
+            let marks = spans::marks_at(&b.spans, a);
+            push_preedit(&mut job, a, &marks);
+            if let Some(f) = found.iter().find(|f| f.start <= a && z <= f.end) {
+                if a == f.start {
+                    let text = shown(&f.token, self.numbers);
+                    let count = text.chars().count();
+                    job.append(&text, 0.0, tokens.atom_format(&b.kind, &marks, &f.token));
+                    atoms.push(Atom {
+                        start: f.start,
+                        end: f.end,
+                        at: n,
+                        shown: count,
+                        token: f.token.clone(),
+                    });
+                    n += count;
+                }
+                continue;
+            }
+            // A line break in a table cell is kept as a char of its own.
+            let text: String = chars[a..z]
+                .iter()
+                .map(|c| if *c == table::CELL_BREAK { '\n' } else { *c })
+                .collect();
             job.append(&text, 0.0, tokens.format(&b.kind, &marks));
+            n += z - a;
         }
+        let end_marks = spans::marks_for_typing(&b.spans, end);
+        push_preedit(&mut job, end, &end_marks);
+        if job.sections.is_empty() {
+            // An empty block still needs a row of the right height.
+            job.append("", 0.0, tokens.format(&b.kind, &[]));
+        }
+        (job, Map::new(start, atoms))
     }
-    let end_marks = spans::marks_for_typing(&b.spans, chars.len());
-    push_preedit(&mut job, chars.len(), &end_marks);
-    if job.sections.is_empty() {
-        // An empty block still needs a row of the right height.
-        job.append("", 0.0, tokens.format(&b.kind, &[]));
+}
+
+/// The text an inline element is drawn as.
+fn shown(token: &Token, numbers: &Numbers) -> String {
+    match token {
+        Token::Math { tex, .. } => tex.clone(),
+        Token::Footnote { label } => numbers
+            .footnote(label)
+            .map_or_else(|| label.clone(), |n| n.to_string()),
+        Token::Wiki(w) => w.shown(),
+        Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
+        Token::Ref { label } => match numbers.target(label) {
+            Some(Target::Figure(n)) => format!("{} {n}", tr("Fig.")),
+            Some(Target::Table(n)) => format!("{} {n}", tr("Table")),
+            Some(Target::Equation(n)) => format!("{} {n}", tr("Eq.")),
+            Some(Target::Section(title)) => title.clone(),
+            None => format!("@{label}"),
+        },
+        Token::Attrs(_) => String::new(),
     }
-    job
 }

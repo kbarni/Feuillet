@@ -5,9 +5,10 @@
 //! each block's inline Markdown is then parsed back, and if it doesn't give the same text and marks, it is
 //! written again with full escaping, and finally with HTML tags for emphasis, which always parse back.
 
-use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span};
+use feuillet_core::table::CELL_BREAK;
+use feuillet_core::{Attrs, BlockKind, Document, Mark, NewBlock, Span};
 
-use crate::canonical_spans;
+use crate::{canonical_spans, containers, tables};
 
 /// A block as the writer sees it.
 struct BlockRef<'a> {
@@ -15,6 +16,7 @@ struct BlockRef<'a> {
     text: &'a str,
     spans: &'a [Span],
     indent: u8,
+    depth: u8,
 }
 
 /// Writes a document as Markdown.
@@ -27,6 +29,7 @@ pub fn write(doc: &Document) -> String {
             text: &b.text,
             spans: &b.spans,
             indent: b.indent,
+            depth: b.depth,
         })
         .collect();
     write_refs(doc.front_matter.as_deref(), &blocks)
@@ -41,6 +44,7 @@ pub fn write_blocks(front_matter: Option<&str>, blocks: &[NewBlock]) -> String {
             text: &b.text,
             spans: &b.spans,
             indent: b.indent,
+            depth: b.depth,
         })
         .collect();
     write_refs(front_matter, &refs)
@@ -61,11 +65,23 @@ fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
             out.push('\n');
         }
     }
+    write_into(&mut out, blocks, 0);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// Writes blocks at `depth` and, inside their containers, the deeper ones. A block deeper than `depth`
+/// with no container before it is written at `depth`.
+fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
     let mut levels: Vec<Level> = Vec::new();
     let mut prev: Option<&BlockKind> = None;
-    for b in blocks {
+    let mut next = 0;
+    while let Some(b) = blocks.get(next) {
+        next += 1;
         // Empty paragraphs and quotes have no Markdown form (a lone line break counts as empty).
-        let empty = *b.kind != BlockKind::Raw && collapse_breaks(b.text, b.spans).0.is_empty();
+        let empty = !b.kind.is_source() && collapse_breaks(b.text, b.spans).0.is_empty();
         // An empty list item can be misread (as a heading underline, or not at all): drop it too.
         let empty_item = matches!(b.kind, BlockKind::ListItem { checked: None, .. });
         if empty && (matches!(b.kind, BlockKind::Paragraph | BlockKind::Quote) || empty_item) {
@@ -92,7 +108,36 @@ fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
             levels.clear();
         }
         match b.kind {
-            BlockKind::Paragraph => out.push_str(&inline(b.text, b.spans, "")),
+            BlockKind::Paragraph => {
+                let md = inline(b.text, b.spans, "");
+                // Not the caption of the table above.
+                if md.starts_with(": ") && takes_caption(blocks, next - 1) {
+                    out.push('\\');
+                }
+                out.push_str(&md);
+            }
+            BlockKind::Code { info } => out.push_str(&code_block(info, b.text)),
+            BlockKind::Math { attrs } => out.push_str(&math_block(b.text, attrs)),
+            BlockKind::Table(t) => out.push_str(&tables::write(t, b.text, b.spans)),
+            BlockKind::Image { url, attrs } => {
+                out.push_str(&image(b.text, b.spans, url));
+                out.push_str(&attrs.to_string());
+            }
+            BlockKind::Callout { .. } | BlockKind::FootnoteDef { .. } => {
+                let inside = blocks[next..]
+                    .iter()
+                    .take_while(|c| c.depth > b.depth)
+                    .count();
+                let mut inner = String::new();
+                // `depth` and not `b.depth`: a stray deep container is written here.
+                write_into(
+                    &mut inner,
+                    &blocks[next..next + inside],
+                    depth.saturating_add(1),
+                );
+                next += inside;
+                out.push_str(&container(b, &inner));
+            }
             BlockKind::Heading(level) => {
                 let text = b.text.replace('\n', " ");
                 out.push_str(&"#".repeat(usize::from((*level).clamp(1, 6))));
@@ -104,7 +149,7 @@ fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
                 out.push_str(&inline(b.text, b.spans, "> "));
             }
             // `---` on the first line would open front matter.
-            BlockKind::Divider if out.is_empty() => out.push_str("***"),
+            BlockKind::Divider if out.is_empty() && depth == 0 => out.push_str("***"),
             BlockKind::Divider => out.push_str("---"),
             BlockKind::Raw => out.push_str(b.text),
             BlockKind::ListItem { ordered, checked } => {
@@ -146,11 +191,137 @@ fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
         }
         prev = Some(b.kind);
     }
-    if !out.ends_with('\n') {
-        out.push('\n');
+}
+
+/// Whether a `: caption` line written for block `at` would go to a table just above.
+fn takes_caption(blocks: &[BlockRef<'_>], at: usize) -> bool {
+    let above = blocks[..at]
+        .iter()
+        .rev()
+        .find(|b| !(matches!(b.kind, BlockKind::Paragraph) && b.text.trim().is_empty()));
+    above.is_some_and(|b| match b.kind {
+        BlockKind::Table(t) => t.caption.is_empty() && t.attrs.is_empty(),
+        BlockKind::Raw => b.text.starts_with('|'),
+        _ => false,
+    })
+}
+
+/// A callout or a footnote definition, around its already written content.
+fn container(b: &BlockRef<'_>, inner: &str) -> String {
+    let title = b.text.replace('\n', " ");
+    match b.kind {
+        BlockKind::Callout { kind, folded } => {
+            let sign = match folded {
+                Some(true) => "-",
+                Some(false) => "+",
+                None => "",
+            };
+            let mut s = format!("[!{kind}]{sign}");
+            if !title.is_empty() {
+                s.push(' ');
+                s.push_str(&inline(&title, b.spans, ""));
+            }
+            if !inner.is_empty() {
+                s.push('\n');
+                s.push_str(inner);
+            }
+            format!("> {}", containers::prefix_lines(&s, "> ", ">"))
+        }
+        BlockKind::FootnoteDef { label } => {
+            let text = inline(b.text, b.spans, "");
+            let mut s = format!("[^{label}]:");
+            if !text.is_empty() {
+                s.push(' ');
+                s.push_str(&text);
+            }
+            if !inner.is_empty() {
+                s.push_str("\n\n");
+                s.push_str(inner);
+            }
+            containers::prefix_lines(&s, "    ", "")
+        }
+        _ => String::new(),
+    }
+}
+
+/// A fenced code block, the fence longer than any run of backticks inside.
+fn code_block(info: &str, code: &str) -> String {
+    let info = info.trim().replace('\n', " ");
+    let mark = if info.contains('`') { '~' } else { '`' };
+    let longest = code.split(|c| c != mark).map(str::len).max().unwrap_or(0);
+    let fence = mark.to_string().repeat((longest + 1).max(3));
+    if code.is_empty() {
+        format!("{fence}{info}\n{fence}")
+    } else {
+        format!("{fence}{info}\n{code}\n{fence}")
+    }
+}
+
+/// `$$ x $$ {#eq:label}`, on several lines when the formula is. Blank lines, an error in LaTeX math, would
+/// end the block: they are left out.
+fn math_block(tex: &str, attrs: &Attrs) -> String {
+    let lines: Vec<&str> = tex.lines().filter(|l| !l.trim().is_empty()).collect();
+    let mut tex = lines.join("\n");
+    while tex.contains("$$") {
+        tex = tex.replace("$$", "$ $");
+    }
+    let tex = tex.trim();
+    let mut out = if tex.is_empty() {
+        "$$ $$".to_owned()
+    } else if tex.contains('\n') {
+        format!("$$\n{tex}\n$$")
+    } else {
+        format!("$$ {tex} $$")
+    };
+    if !attrs.is_empty() {
+        out.push_str(&format!(" {attrs}"));
     }
     out
 }
+
+/// A picture without its attributes: the first way of writing its caption that is read back the same.
+fn image(caption: &str, spans: &[Span], url: &str) -> String {
+    let caption = caption.replace('\n', " ");
+    let spans = canonical_spans(&caption, spans.to_vec());
+    let dest = link_destination(url);
+    let write = |esc, emph| format!("![{}]({dest})", render(&caption, &spans, esc, emph));
+    WAYS.into_iter()
+        .map(|(esc, emph)| write(esc, emph))
+        .find(|md| {
+            crate::parse::image_parts(md)
+                .is_some_and(|(t, s, u)| t == caption && s == spans && u == url)
+        })
+        .unwrap_or_else(|| write(Escape::Full, Emphasis::Markdown))
+}
+
+/// A table cell's Markdown: on one line, with `<br>` for line breaks and its pipes escaped.
+pub(crate) fn cell(text: &str, spans: &[Span]) -> String {
+    let write = |spans: &[Span], esc, emph| {
+        render(text, spans, esc, emph)
+            .replace('|', "\\|")
+            .replace(CELL_BREAK, "<br>")
+    };
+    // Checked where it will be read: in a cell, `\|` is a pipe and leading blanks go.
+    let checked = |spans: &[Span]| {
+        WAYS.into_iter()
+            .map(|(esc, emph)| write(spans, esc, emph))
+            .find(|md| crate::parse::cell_parts(md).is_some_and(|(t, s)| t == text && s == spans))
+    };
+    let mut spans = canonical_spans(text, spans.to_vec());
+    if let Some(md) = checked(&spans) {
+        return md;
+    }
+    // Code holding a backslash before a pipe has no form in a GFM table: keep its text, not the mark.
+    spans.retain(|s| s.mark != Mark::Code);
+    checked(&spans).unwrap_or_else(|| write(&spans, Escape::Full, Emphasis::Markdown))
+}
+
+/// How inline Markdown is written, from the lightest to the safest.
+const WAYS: [(Escape, Emphasis); 3] = [
+    (Escape::Minimal, Emphasis::Markdown),
+    (Escape::Full, Emphasis::Markdown),
+    (Escape::Full, Emphasis::Html),
+];
 
 /// A heading's trailing `#`s would be read as a closing sequence: escape the last one.
 fn escape_heading_end(s: &str) -> String {
@@ -218,11 +389,7 @@ fn inline(text: &str, spans: &[Span], cont: &str) -> String {
     let text = text.as_str();
     let spans = canonical_spans(text, spans);
     let mut fallback = None;
-    for (esc, emph) in [
-        (Escape::Minimal, Emphasis::Markdown),
-        (Escape::Full, Emphasis::Markdown),
-        (Escape::Full, Emphasis::Html),
-    ] {
+    for (esc, emph) in WAYS {
         let md = render(text, &spans, esc, emph);
         if verify(&md, text, &spans) {
             return md.replace('\n', &format!("\n{cont}"));
@@ -236,12 +403,7 @@ fn inline(text: &str, spans: &[Span], cont: &str) -> String {
 
 /// Whether `md`, parsed as a paragraph, gives back `text` with `spans`.
 fn verify(md: &str, text: &str, spans: &[Span]) -> bool {
-    let parsed = crate::parse(md);
-    match parsed.blocks.as_slice() {
-        [] => text.is_empty(),
-        [b] => b.kind == BlockKind::Paragraph && b.text == text && b.spans == spans,
-        _ => false,
-    }
+    crate::parse::parse_paragraph(md).is_some_and(|(t, s)| t == text && s == spans)
 }
 
 /// Renders text with marks. Lines are split at hard breaks (newlines outside raw source).
@@ -417,7 +579,8 @@ fn escape(line: &[char], a: usize, b: usize, esc: Escape) -> String {
             continue;
         }
         let needs = match esc {
-            Escape::Full => c.is_ascii_punctuation(),
+            // A pipe is only special in a table, where every one is escaped.
+            Escape::Full => c.is_ascii_punctuation() && c != '|',
             Escape::Minimal => match c {
                 '\\' | '`' | '*' | '~' => true,
                 '_' => {
@@ -427,7 +590,10 @@ fn escape(line: &[char], a: usize, b: usize, esc: Escape) -> String {
                 '<' => {
                     next.is_some_and(|n| n.is_ascii_alphabetic() || matches!(n, '/' | '!' | '?'))
                 }
+                '[' if i == first_text && next == Some('!') => true, // a callout, in a quote
                 '[' => next == Some('[') || next == Some('^') || prev == Some('!'),
+                // `:::` would open or close a fenced div.
+                ':' => i == first_text && line[i..].starts_with(&[':'; 3]),
                 '=' => prev == Some('=') || next == Some('='),
                 '$' => dollars >= 2,
                 '&' => {

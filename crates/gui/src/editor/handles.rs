@@ -19,7 +19,7 @@ impl EditorView {
     fn block_at_y(&self, y: f32) -> Option<usize> {
         let blocks = self.layout.blocks();
         let i = blocks.partition_point(|b| b.top + b.height < y);
-        (i < blocks.len()).then_some(i)
+        (i..blocks.len()).find(|&i| !blocks[i].hidden)
     }
 
     /// Where a dragged block would land: the index of the block it goes before (`len`: the end).
@@ -27,19 +27,13 @@ impl EditorView {
         self.layout
             .blocks()
             .iter()
-            .position(|b| y < b.top + b.height / 2.0)
+            .position(|b| !b.hidden && y < b.top + b.height / 2.0)
             .unwrap_or(self.layout.blocks().len())
     }
 
     fn handle_rect(&self, i: usize, tokens: &Tokens) -> Option<Rect> {
         let b = self.layout.blocks().get(i)?;
-        let row = b
-            .galley
-            .rows
-            .first()
-            .map_or(tokens.body_size * tokens.line_height, |r| {
-                r.max_y() - r.min_y()
-            });
+        let row = b.first_row_height(tokens.body_size * tokens.line_height);
         let left = self.origin.x - HANDLE_GAP - HANDLE_W;
         Some(Rect::from_min_size(
             pos2(left, self.origin.y + b.top),

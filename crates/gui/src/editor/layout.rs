@@ -110,7 +110,58 @@ pub struct Placed {
     quiet: bool,
     /// What the references in the text were laid out with, to lay them out again when a number changes.
     refs: Vec<(Token, String)>,
-    words: usize,
+    count: Count,
+}
+
+/// Words (separated by white space) and characters (spaces included, line ends not) of a text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Count {
+    pub words: usize,
+    pub chars: usize,
+}
+
+impl Count {
+    fn of(text: &str) -> Self {
+        Self {
+            words: text.split_whitespace().count(),
+            // A table's cells and rows, and the lines of a block, are separated by control characters.
+            chars: text.chars().filter(|c| !c.is_control()).count(),
+        }
+    }
+}
+
+/// The count of chars `from..to` of a block as a reader sees them: a link counts as its text, the marks of
+/// footnotes and the attributes of a block as nothing.
+pub fn count_in(b: &Block, from: usize, to: usize) -> Count {
+    let chars: Vec<char> = b.text.chars().collect();
+    let to = to.min(chars.len());
+    let mut seen = String::new();
+    let mut at = from.min(to);
+    for f in inline::tokens(b) {
+        if f.start < at || f.end > to {
+            continue;
+        }
+        let shown = match &f.token {
+            Token::Wiki(w) if !w.embed => w.shown(),
+            Token::Footnote { .. } | Token::Attrs(_) | Token::BlockId(_) => String::new(),
+            _ => continue,
+        };
+        seen.extend(&chars[at..f.start]);
+        seen.push_str(&shown);
+        at = f.end;
+    }
+    seen.extend(&chars[at..to]);
+    Count::of(&seen)
+}
+
+impl std::ops::Add for Count {
+    type Output = Self;
+    fn add(self, other: Self) -> Self {
+        Self {
+            words: self.words + other.words,
+            chars: self.chars + other.chars,
+        }
+    }
 }
 
 impl Placed {
@@ -159,7 +210,7 @@ type Style = (Color32, Option<Faces>, u32);
 pub struct Layout {
     blocks: Vec<Placed>,
     height: f32,
-    words: usize,
+    count: Count,
     check_side: f32,
     inputs: Option<Inputs>,
     numbers: Numbers,
@@ -198,9 +249,9 @@ impl Layout {
         self.check_side
     }
 
-    /// Words in the document (whitespace-separated), as of the last update.
-    pub fn words(&self) -> usize {
-        self.words
+    /// Words and characters in the document, as of the last update.
+    pub fn count(&self) -> Count {
+        self.count
     }
 
     /// Lays out what changed. Returns how many blocks were laid out (0 when nothing changed).
@@ -256,7 +307,7 @@ impl Layout {
 
         let mut laid_out = 0;
         let mut y = 0.0;
-        let mut words = 0;
+        let mut count = Count::default();
         // Numbering per nesting level: `Some(n)` while an ordered list runs at that level.
         let mut numbers: Vec<Option<usize>> = Vec::new();
         let mut prev_kind: Option<&BlockKind> = None;
@@ -369,7 +420,7 @@ impl Layout {
                     active,
                     quiet,
                     refs,
-                    words: b.text.split_whitespace().count(),
+                    count: count_in(b, 0, usize::MAX),
                 };
                 if same_shape {
                     self.blocks[i] = placed;
@@ -418,7 +469,7 @@ impl Layout {
                 _ => tokens.block_gap,
             };
             let p = &mut self.blocks[i];
-            words += p.words;
+            count = count + p.count;
             p.marker = if p.parts.iter().any(|p| p.math.drawn) {
                 Marker::None
             } else {
@@ -437,7 +488,7 @@ impl Layout {
             prev_kind = Some(&b.kind);
         }
         self.height = self.callouts.close(0, y, tokens);
-        self.words = words;
+        self.count = count;
         self.check_side = tokens.body_size * 0.85;
         laid_out
     }

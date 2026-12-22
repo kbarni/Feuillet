@@ -84,6 +84,11 @@ pub enum Command {
     Palette,
     NewDocument,
     FocusLibrary,
+    ChooseLibrary,
+    /// These three act on the sidebar's row with the focus, or on the open document.
+    RenameDocument,
+    TrashDocument,
+    ToggleFavourite,
     ToggleOutline,
     ToggleProperties,
     History,
@@ -97,7 +102,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 92] = [
+pub const ALL: [Command; 96] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -122,6 +127,10 @@ pub const ALL: [Command; 92] = [
     Command::Palette,
     Command::NewDocument,
     Command::FocusLibrary,
+    Command::ChooseLibrary,
+    Command::RenameDocument,
+    Command::TrashDocument,
+    Command::ToggleFavourite,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -285,6 +294,10 @@ impl Command {
             Command::Palette => tr("Search commands and documents"),
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Go to the library"),
+            Command::ChooseLibrary => tr("Open another library folder…"),
+            Command::RenameDocument => tr("Rename the document…"),
+            Command::TrashDocument => tr("Move the document to the trash"),
+            Command::ToggleFavourite => tr("Add the document to favourites or remove it"),
             Command::ToggleOutline => tr("Show or hide the outline"),
             Command::ToggleProperties => tr("Show or hide the properties"),
             Command::History => tr("Version history"),
@@ -380,6 +393,9 @@ impl Command {
             Command::Palette => k(ctrl, Key::P),
             Command::NewDocument => k(ctrl, Key::N),
             Command::FocusLibrary => k(ctrl_shift, Key::E),
+            Command::ChooseLibrary => k(ctrl, Key::O),
+            Command::RenameDocument => k(Modifiers::NONE, Key::F2),
+            Command::TrashDocument | Command::ToggleFavourite => return None,
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
             Command::History => k(ctrl_shift, Key::Y),
@@ -440,6 +456,10 @@ impl Command {
                 | Command::GoForward
                 | Command::NewDocument
                 | Command::FocusLibrary
+                | Command::ChooseLibrary
+                | Command::RenameDocument
+                | Command::TrashDocument
+                | Command::ToggleFavourite
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::History

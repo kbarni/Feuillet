@@ -138,6 +138,30 @@ impl History {
         Ok(Some(version))
     }
 
+    /// Brings the versions kept in `from` (the document's [`folder`](Self::folder) before it was renamed) to
+    /// the document under its new name `doc`, next to those of an earlier document of that name.
+    pub fn moved(&self, from: &Path, doc: &Path) -> io::Result<()> {
+        let to = self.folder(doc);
+        if to == from || !from.exists() {
+            return Ok(());
+        }
+        if to.exists() {
+            for v in list(from)? {
+                let target = to.join(v.file());
+                if !target.exists() {
+                    fs::rename(from.join(v.file()), target)?;
+                }
+            }
+            return fs::remove_dir_all(from);
+        }
+        fs::rename(from, &to)?;
+        let path = real_path(doc);
+        write_private(
+            &to.join(PATH_FILE),
+            format!("{}\n", path.to_string_lossy()).as_bytes(),
+        )
+    }
+
     /// Deletes every version of a document.
     pub fn delete(&self, doc: &Path) -> io::Result<()> {
         match fs::remove_dir_all(self.folder(doc)) {

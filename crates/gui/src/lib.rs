@@ -4,6 +4,7 @@ pub mod app;
 pub mod backlinks;
 pub mod commands;
 pub mod editor;
+pub mod files;
 pub mod fonts;
 pub mod history;
 pub mod hits;

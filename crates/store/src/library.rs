@@ -1,6 +1,7 @@
 //! The library: a folder of Markdown documents, shown as a tree in the sidebar.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// One line of the library tree, in display order (folders first, then documents, by name).
@@ -103,6 +104,60 @@ pub fn free_name(dir: &Path, base: &str) -> PathBuf {
         }
         n += 1;
     }
+}
+
+/// Whether a document can have this name (without `.md`) on every system Feuillet runs on.
+pub fn is_valid_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.trim() == name
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        && !name.contains(char::is_control)
+}
+
+/// Gives a document another name, in the same folder, and returns its new path. Never replaces another
+/// file: that is an `AlreadyExists` error.
+pub fn rename(path: &Path, name: &str) -> io::Result<PathBuf> {
+    if !is_valid_name(name) {
+        return Err(io::ErrorKind::InvalidFilename.into());
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("md");
+    let new = path.with_file_name(format!("{name}.{ext}"));
+    if new == path {
+        return Ok(new);
+    }
+    let meta = fs::symlink_metadata(path)?;
+    // "note" to "Note" where the system doesn't tell them apart: it is the same file.
+    let same = new.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase()
+        && fs::canonicalize(&new).is_ok_and(|n| fs::canonicalize(path).is_ok_and(|p| p == n))
+        && !is_link(&new);
+    if !same {
+        if fs::symlink_metadata(&new).is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        // A second name for the file, then the first one goes: unlike a plain rename, this fails if a file
+        // of that name has just appeared. Not every file system can.
+        if meta.is_file() {
+            match fs::hard_link(path, &new) {
+                Ok(()) => {
+                    if let Err(e) = fs::remove_file(path) {
+                        let _ = fs::remove_file(&new);
+                        return Err(e);
+                    }
+                    return Ok(new);
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
+                Err(_) => {}
+            }
+        }
+    }
+    fs::rename(path, &new)?;
+    Ok(new)
+}
+
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink())
 }
 
 /// The suggested library folder for a first start: `Feuillet` in the user's documents folder. Nothing is

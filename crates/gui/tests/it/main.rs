@@ -11,6 +11,7 @@ mod icon;
 mod images;
 mod interop;
 mod links;
+mod manage;
 mod math;
 mod outline;
 mod palette;

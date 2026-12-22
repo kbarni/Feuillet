@@ -8,6 +8,7 @@ use egui::{Panel, Ui};
 use feuillet_core::inline::Wiki;
 use feuillet_core::{Pos, Selection};
 use feuillet_store::index::is_attachment;
+use feuillet_store::relink::{Names, affected};
 use feuillet_store::{Index, Indexer};
 
 use crate::app::App;
@@ -74,6 +75,25 @@ impl Links {
                 self.back.remove(0);
             }
             self.forward.clear();
+        }
+    }
+
+    /// A document was renamed: places to go back to follow. Returns the documents that link to it by its
+    /// old name, and the new names for those links.
+    pub(crate) fn moved(&mut self, old: &Path, new: &Path) -> Vec<(PathBuf, Names)> {
+        for v in self.back.iter_mut().chain(&mut self.forward) {
+            if v.path.as_deref() == Some(old) {
+                v.path = Some(new.to_path_buf());
+            }
+        }
+        let index = self.index.as_ref();
+        index.map_or_else(Vec::new, |i| affected(i, old, new))
+    }
+
+    /// Looks for changed files now.
+    pub(crate) fn refresh(&self) {
+        if let Some((_, indexer)) = &self.indexer {
+            indexer.refresh();
         }
     }
 
@@ -257,9 +277,7 @@ impl App {
             return None;
         }
         self.refresh_library();
-        if let Some((_, indexer)) = &self.links.indexer {
-            indexer.refresh();
-        }
+        self.links.refresh();
         Some(path)
     }
 

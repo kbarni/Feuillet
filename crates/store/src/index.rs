@@ -22,7 +22,7 @@ use feuillet_core::find::Query;
 use feuillet_core::inline::{self, Token, Wiki};
 use feuillet_core::props::{self, Value};
 
-use crate::library::{is_document, scan};
+use crate::library::{is_document, is_valid_name, scan};
 
 /// Larger files are listed by name only.
 const MAX_SIZE: u64 = 16 * 1024 * 1024;
@@ -59,6 +59,15 @@ impl Doc {
                 .file_stem()
                 .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
             ..Doc::default()
+        }
+    }
+
+    /// The same document under another path.
+    pub(crate) fn renamed(&self, path: &Path) -> Doc {
+        Doc {
+            path: path.to_path_buf(),
+            name: Doc::unread(path).name,
+            ..self.clone()
         }
     }
 
@@ -357,14 +366,7 @@ impl Index {
             .split('/')
             .map(str::trim)
             .collect();
-        let good = |n: &&str| {
-            !n.is_empty()
-                && !n.starts_with('.')
-                && !n.ends_with('.')
-                && !n.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
-                && !n.contains(char::is_control)
-        };
-        if !names.iter().all(good) {
+        if !names.iter().all(|n| is_valid_name(n)) {
             return None;
         }
         let beside = from

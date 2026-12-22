@@ -149,7 +149,10 @@ The app is offline and private (design §1.4). These rules keep it that way.
   Markdown read and canonical write with the round-trip corpus. `feuillet-store`: crash-safe saves, the open
   file's change check, the library scan, preferences. `feuillet-gui`: the editor widget and its UI
   (`editor/`), library sidebar, autosave and the external-change prompt (`session.rs`), command table
-  (`commands.rs`). Not in M1: folder picker, delete/rename/trash. **M2** done, pending sign-off: the palette
+  (`commands.rs`). The library folder is chosen with `Ctrl+O`; documents are
+  renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
+  favourites from the sidebar or the palette (`gui/src/files.rs`). Not built: the automatic merge of external
+  changes, moving a document to another folder, renaming or deleting folders. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document;
   find and replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
   sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document properties

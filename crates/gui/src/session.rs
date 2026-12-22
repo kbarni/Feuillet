@@ -98,6 +98,11 @@ impl Session {
         self.file.path()
     }
 
+    /// The file has another name now.
+    pub fn moved_to(&mut self, path: &Path) {
+        self.file.moved_to(path.to_path_buf());
+    }
+
     /// Keeps the document's history from now on, starting with its present text if the last version is
     /// different.
     pub fn set_history(&mut self, history: History, view: &EditorView) {

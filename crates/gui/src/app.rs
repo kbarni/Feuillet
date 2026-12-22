@@ -8,7 +8,8 @@ use feuillet_core::{Document, Editor};
 use feuillet_store::{History, Prefs};
 
 use crate::commands::{self, Command};
-use crate::editor::{Desk, EditorView, HtmlClipboard};
+use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
+use crate::files::{Relink, Renaming, Trash, no_trash};
 use crate::fonts::Faces;
 use crate::history::{self, HistoryView};
 use crate::i18n::tr;
@@ -17,7 +18,7 @@ use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
 use crate::properties::{Change, Properties};
 use crate::session::{Session, Status};
-use crate::sidebar::{Action, Library};
+use crate::sidebar::{Action, Library, Shelf};
 use crate::theme::Tokens;
 use crate::web::Web;
 
@@ -46,8 +47,14 @@ pub struct App {
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     title: String,
-    /// Word count shown in the status bar.
-    words: usize,
+    /// Words and characters shown in the status bar: the document's, and the selection's if there is one.
+    counts: (Count, Option<Count>),
+    /// A document's new name, being typed.
+    pub(crate) renaming: Option<Renaming>,
+    /// Links to change after a renaming, if the user wants.
+    pub(crate) relink: Option<Relink>,
+    /// Moves files to the trash; refuses until the app sets the system's one.
+    pub trash: Trash,
     frame_ms: f32,
     /// System font faces, when [`crate::fonts::install`] ran.
     faces: Option<Faces>,
@@ -78,7 +85,10 @@ impl App {
             links: Links::default(),
             notice: None,
             title: String::new(),
-            words: 0,
+            counts: Default::default(),
+            renaming: None,
+            relink: None,
+            trash: no_trash,
             frame_ms: 0.0,
             faces: None,
             html_clipboard: HtmlClipboard::None,
@@ -133,14 +143,52 @@ impl App {
         self.session.as_ref().map(Session::path)
     }
 
-    fn set_library(&mut self, root: PathBuf) {
-        if let Some((path, p)) = &mut self.prefs
-            && p.library.as_ref() != Some(&root)
-        {
-            p.library = Some(root.clone());
-            let _ = p.save(path);
-        }
+    pub(crate) fn set_library(&mut self, root: PathBuf) {
+        self.change_prefs(|p| p.use_library(&root));
         self.library = Some(Library::new(root));
+    }
+
+    pub(crate) fn prefs(&self) -> Option<&Prefs> {
+        self.prefs.as_ref().map(|(_, p)| p)
+    }
+
+    /// Changes the preferences and keeps them.
+    pub(crate) fn change_prefs(&mut self, change: impl FnOnce(&mut Prefs)) {
+        if let Some((path, p)) = &mut self.prefs {
+            let before = p.clone();
+            change(p);
+            if *p != before {
+                let _ = p.save(path);
+            }
+        }
+    }
+
+    pub(crate) fn history(&self) -> Option<&History> {
+        self.history.as_ref()
+    }
+
+    /// Whether the open document is saved; `None` without a file.
+    pub(crate) fn session_status(&self) -> Option<Status> {
+        self.session.as_ref().map(|s| s.status(&self.view))
+    }
+
+    /// The open document's file was renamed.
+    pub(crate) fn document_moved(&mut self, path: &Path) {
+        if let Some(s) = &mut self.session {
+            s.moved_to(path);
+        }
+        self.history_view = None;
+    }
+
+    /// Shows no document any more: the open one's file is gone.
+    pub(crate) fn forget_document(&mut self) {
+        self.session = None;
+        self.has_doc = false;
+        self.history_view = None;
+        self.view = EditorView::new(Editor::new(Document::from_blocks([(
+            feuillet_core::BlockKind::Paragraph,
+            String::new(),
+        )])));
     }
 
     fn now(ui: &Ui) -> f64 {
@@ -174,10 +222,7 @@ impl App {
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;
-                if let Some((prefs_path, p)) = &mut self.prefs {
-                    p.opened(path);
-                    let _ = p.save(prefs_path);
-                }
+                self.change_prefs(|p| p.opened(path));
                 self.start_history();
                 true
             }
@@ -203,10 +248,7 @@ impl App {
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;
-                if let Some((prefs_path, p)) = &mut self.prefs {
-                    p.opened(&path);
-                    let _ = p.save(prefs_path);
-                }
+                self.change_prefs(|p| p.opened(&path));
                 self.start_history();
             }
             Err(e) => self.notice = Some(format!("{} {}: {e}", tr("Can't create"), path.display())),
@@ -241,6 +283,10 @@ impl App {
         self.notice = Some(text);
     }
 
+    pub(crate) fn set_notice_opt(&mut self, text: Option<String>) {
+        self.notice = text;
+    }
+
     pub(crate) fn flush(&mut self, now: f64) {
         if let Some(s) = &mut self.session {
             s.flush(&mut self.view, now);
@@ -248,7 +294,7 @@ impl App {
     }
 
     /// Saves the open document and keeps its version, before leaving it.
-    fn close_document(&mut self, now: f64) {
+    pub(crate) fn close_document(&mut self, now: f64) {
         if let Some(s) = &mut self.session {
             s.close(&mut self.view, now);
         }
@@ -289,11 +335,18 @@ impl App {
         self.status_bar(ui);
         if let Some(lib) = &mut self.library {
             let current = self.session.as_ref().map(|s| s.path().to_path_buf());
+            let none = Prefs::default();
+            let prefs = self.prefs.as_ref().map_or(&none, |(_, p)| p);
+            let shelf = Shelf {
+                favourites: &prefs.favourites,
+                recent: &prefs.recent,
+                libraries: &prefs.libraries,
+            };
             let mut action = None;
             Panel::left("library")
                 .resizable(true)
                 .default_size(220.0)
-                .show(ui, |ui| action = lib.show(ui, current.as_deref()));
+                .show(ui, |ui| action = lib.show(ui, current.as_deref(), &shelf));
             match action {
                 Some(Action::Open(p)) => {
                     if current.as_deref() != Some(p.as_path()) {
@@ -302,6 +355,11 @@ impl App {
                     self.view.focus();
                 }
                 Some(Action::New) => self.new_document(),
+                Some(Action::Rename(p)) => self.ask_name(&p),
+                Some(Action::Trash(p)) => self.trash_document(&p),
+                Some(Action::ToggleFavourite(p)) => self.toggle_favourite(&p),
+                Some(Action::Library(root)) => self.open_library(&root),
+                Some(Action::ChooseLibrary) => self.choose_library(),
                 None => {}
             }
         }
@@ -344,7 +402,15 @@ impl App {
             }
         }
         self.link_panel(ui, &tokens);
-        self.banner(ui);
+        // One at a time: a button's focus would be lost when the bar above it goes.
+        if self.renaming.is_some() {
+            self.rename_bar(ui);
+            if self.renaming.is_none() {
+                ui.ctx().request_repaint();
+            }
+        } else {
+            self.banner(ui);
+        }
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
             .show(ui, |ui| {
@@ -369,9 +435,9 @@ impl App {
             });
         self.show_palette(ui, now);
         // The status bar is drawn before the editor, so show a changed count on the next frame.
-        let words = self.view.word_count();
-        if words != self.words {
-            self.words = words;
+        let counts = (self.view.count(), self.view.selected_count());
+        if counts != self.counts {
+            self.counts = counts;
             ui.ctx().request_repaint();
         }
     }
@@ -466,6 +532,19 @@ impl App {
                     lib.focus();
                 }
             }
+            Command::ChooseLibrary => self.choose_library(),
+            Command::RenameDocument | Command::TrashDocument | Command::ToggleFavourite => {
+                // The sidebar's row with the keyboard focus, or the open document.
+                let row = self.library.as_ref().and_then(Library::focused);
+                let Some(path) = row.map(Path::to_path_buf).or_else(|| self.document_path()) else {
+                    return;
+                };
+                match cmd {
+                    Command::RenameDocument => self.ask_name(&path),
+                    Command::TrashDocument => self.trash_document(&path),
+                    _ => self.toggle_favourite(&path),
+                }
+            }
             Command::Export => self.export_dialog(feuillet_interop::Format::Docx),
             Command::ExportPdf => self.export_dialog(feuillet_interop::Format::Pdf),
             Command::ExportOdt => self.export_dialog(feuillet_interop::Format::Odt),
@@ -527,16 +606,17 @@ impl App {
                 })
                 .collect()
         });
-        let recent = self
-            .prefs
-            .as_ref()
-            .map(|(_, p)| p.recent.clone())
+        let (recent, mut libraries) = self
+            .prefs()
+            .map(|p| (p.recent.clone(), p.libraries.clone()))
             .unwrap_or_default();
+        libraries.retain(|l| self.library_root().as_ref() != Some(l));
         let current = self.path().map(Path::to_path_buf);
         let chosen = self
             .palette
-            .show(ui.ctx(), &docs, &recent, current.as_deref());
+            .show(ui.ctx(), &docs, &recent, &libraries, current.as_deref());
         match chosen {
+            Some(Item::Library(root)) => self.open_library(&root),
             Some(Item::Document(d)) => {
                 if current.as_deref() != Some(d.path.as_path()) {
                     self.open(&d.path);
@@ -588,10 +668,19 @@ impl App {
                     ui.separator();
                 }
                 if self.has_doc {
-                    let s = self.view.stats;
-                    ui.label(format!("{} {}", self.words, tr("words")));
+                    let (all, selected) = self.counts;
+                    let text = |n: usize, part: Option<usize>, what: &str| match part {
+                        Some(p) => format!("{p} {} {n} {what}", tr("of")),
+                        None => format!("{n} {what}"),
+                    };
+                    ui.label(text(all.words, selected.map(|c| c.words), tr("words")));
                     ui.separator();
-                    ui.label(format!("{} {}", self.view.editor.doc().len(), tr("blocks")));
+                    ui.label(text(all.chars, selected.map(|c| c.chars), tr("characters")))
+                        .on_hover_text(tr("Spaces included"));
+                }
+                // For working on Feuillet itself.
+                if self.has_doc && cfg!(debug_assertions) {
+                    let s = self.view.stats;
                     ui.separator();
                     ui.label(format!(
                         "{}: {} · {}: {}",
@@ -612,6 +701,7 @@ impl App {
     fn banner(&mut self, ui: &mut Ui) {
         let status = self.session.as_ref().map(|s| s.status(&self.view));
         let offer = self.links.offer();
+        let relink = self.relink.as_ref().map(Relink::question);
         let (text, buttons): (String, &[&str]) = match (&status, &self.notice) {
             (Some(Status::Conflict), _) => (
                 tr("This document was changed by another program while you were editing it.")
@@ -623,6 +713,7 @@ impl App {
                 &["Save it again here"],
             ),
             (_, Some(n)) => (n.clone(), &["OK"]),
+            (_, None) if let Some(text) = relink => (text, &["Update the links", "Leave them"]),
             (_, None) if let Some(text) = offer => (text, &["Create it", "Cancel"]),
             _ => return,
         };
@@ -649,6 +740,8 @@ impl App {
         match (b, &mut self.session) {
             ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
             ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view, now),
+            ("Update the links", _) => self.answer_relink(true),
+            ("Leave them", _) => self.answer_relink(false),
             ("Create it", _) => self.answer_offer(true),
             ("Cancel", _) => self.answer_offer(false),
             _ => self.notice = None,
@@ -676,17 +769,21 @@ impl App {
             ui.label(tr(
                 "Feuillet keeps your documents as Markdown files in a folder of your choice.",
             ));
-            ui.label(tr(
-                "Start it with a folder to use it as your library: feuillet ~/Notes",
-            ));
+            ui.add_space(8.0);
+            let cmd = Command::ChooseLibrary;
+            let r = ui.button(tr("Choose the folder…"));
+            if !self.view_focus_given(ui) {
+                r.request_focus();
+            }
+            if r.on_hover_text(cmd.shortcut_text(ui.ctx()).unwrap_or_default())
+                .clicked()
+            {
+                self.choose_library();
+            }
             if let Some(root) = feuillet_store::suggested_root() {
                 ui.add_space(8.0);
                 let label = format!("{} {}", tr("Use the folder"), root.display());
-                let r = ui.button(label);
-                if !self.view_focus_given(ui) {
-                    r.request_focus();
-                }
-                if r.clicked() {
+                if ui.button(label).clicked() {
                     match std::fs::create_dir_all(&root) {
                         Ok(()) => self.set_library(root),
                         Err(e) => {

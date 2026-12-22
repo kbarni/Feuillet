@@ -1,4 +1,5 @@
-//! Preferences, in the config folder (PRIVACY.md): the library folder and recently opened documents. A
+//! Preferences, in the config folder (PRIVACY.md): the library folders, recently opened documents
+//! and favourites. A
 //! plain `key=value` text file, so it can be read and edited by hand.
 
 use std::fs;
@@ -6,12 +7,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const RECENT_MAX: usize = 20;
+const LIBRARIES_MAX: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
+    /// In the order they were added.
+    pub favourites: Vec<PathBuf>,
+    /// The library folders used before, most recent first; the present one is among them.
+    pub libraries: Vec<PathBuf>,
 }
 
 impl Prefs {
@@ -31,6 +37,10 @@ impl Prefs {
                 Some(("library", v)) if !v.is_empty() => p.library = Some(PathBuf::from(v)),
                 Some(("recent", v)) if !v.is_empty() && p.recent.len() < RECENT_MAX => {
                     p.recent.push(PathBuf::from(v));
+                }
+                Some(("favourite", v)) if !v.is_empty() => p.favourites.push(PathBuf::from(v)),
+                Some(("used-library", v)) if !v.is_empty() && p.libraries.len() < LIBRARIES_MAX => {
+                    p.libraries.push(PathBuf::from(v));
                 }
                 _ => {}
             }
@@ -56,6 +66,12 @@ impl Prefs {
         for r in &self.recent {
             line("recent", r);
         }
+        for f in &self.favourites {
+            line("favourite", f);
+        }
+        for l in &self.libraries {
+            line("used-library", l);
+        }
         crate::save::write_atomic(path, text.as_bytes())
     }
 
@@ -64,5 +80,37 @@ impl Prefs {
         self.recent.retain(|p| p != doc);
         self.recent.insert(0, doc.to_path_buf());
         self.recent.truncate(RECENT_MAX);
+    }
+
+    /// Makes `root` the library.
+    pub fn use_library(&mut self, root: &Path) {
+        self.library = Some(root.to_path_buf());
+        self.libraries.retain(|p| p != root);
+        self.libraries.insert(0, root.to_path_buf());
+        self.libraries.truncate(LIBRARIES_MAX);
+    }
+
+    /// Adds a document to the favourites, or takes it out.
+    pub fn toggle_favourite(&mut self, doc: &Path) {
+        if self.favourites.iter().any(|p| p == doc) {
+            self.favourites.retain(|p| p != doc);
+        } else {
+            self.favourites.push(doc.to_path_buf());
+        }
+    }
+
+    /// A document has another path, or (`None`) is gone.
+    pub fn moved(&mut self, old: &Path, new: Option<&Path>) {
+        for list in [&mut self.recent, &mut self.favourites] {
+            match new {
+                Some(n) => {
+                    list.retain(|p| p != n);
+                    for p in list.iter_mut().filter(|p| *p == old) {
+                        *p = n.to_path_buf();
+                    }
+                }
+                None => list.retain(|p| p != old),
+            }
+        }
     }
 }

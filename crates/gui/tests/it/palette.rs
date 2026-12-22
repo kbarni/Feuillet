@@ -47,18 +47,18 @@ fn ranking_ignores_accents_and_puts_recent_documents_first() {
         doc("/l/c.md", "Courses", ""),
     ];
     assert_eq!(
-        rank("evenement", &docs, &[], None).first(),
+        rank("evenement", &docs, &[], &[], None).first(),
         Some(&Item::Document(docs[0].clone()))
     );
     assert_eq!(
-        rank("bold", &docs, &[], None).first(),
+        rank("bold", &docs, &[], &[], None).first(),
         Some(&Item::Command(Command::Bold))
     );
-    assert!(rank("zzzz", &docs, &[], None).is_empty());
+    assert!(rank("zzzz", &docs, &[], &[], None).is_empty());
 
     // Nothing typed: recent documents (not the open one), then the commands; never the palette itself.
     let recent = [PathBuf::from("/l/c.md"), PathBuf::from("/l/b.md")];
-    let all = rank("", &docs, &recent, Some(&recent[1]));
+    let all = rank("", &docs, &recent, &[], Some(&recent[1]));
     assert_eq!(all[0], Item::Document(docs[2].clone()));
     assert!(matches!(all[1], Item::Command(_)));
     assert!(!all.contains(&Item::Command(Command::Palette)));

@@ -100,6 +100,13 @@ impl OpenFile {
         &self.path
     }
 
+    /// The file was renamed (by Feuillet): `path` is where it is now.
+    pub fn moved_to(&mut self, path: PathBuf) {
+        self.path = path;
+        // Renaming can change the modification time on some systems, not the content.
+        self.seen = fingerprint(&self.path);
+    }
+
     /// Whether `text` is what the file held when we last read or wrote it.
     pub fn is_known(&self, text: &str) -> bool {
         self.known == text.as_bytes()

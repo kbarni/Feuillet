@@ -16,6 +16,8 @@ use crate::i18n::tr;
 pub enum Item {
     Command(Command),
     Document(Doc),
+    /// Another library folder, used before.
+    Library(PathBuf),
 }
 
 /// A document in the library, as the palette shows it.
@@ -34,7 +36,13 @@ const RECENT_SHOWN: usize = 8;
 
 /// The palette's entries for `query`, best first. With an empty query: recent documents, then every
 /// command in table order. The palette's own command is never listed.
-pub fn rank(query: &str, docs: &[Doc], recent: &[PathBuf], current: Option<&Path>) -> Vec<Item> {
+pub fn rank(
+    query: &str,
+    docs: &[Doc],
+    recent: &[PathBuf],
+    libraries: &[PathBuf],
+    current: Option<&Path>,
+) -> Vec<Item> {
     let commands = commands::ALL.into_iter().filter(|c| *c != Command::Palette);
     if query.trim().is_empty() {
         let recent_docs = recent
@@ -44,7 +52,11 @@ pub fn rank(query: &str, docs: &[Doc], recent: &[PathBuf], current: Option<&Path
             .take(RECENT_SHOWN)
             .cloned()
             .map(Item::Document);
-        return recent_docs.chain(commands.map(Item::Command)).collect();
+        let folders = libraries.iter().cloned().map(Item::Library);
+        return recent_docs
+            .chain(commands.map(Item::Command))
+            .chain(folders)
+            .collect();
     }
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     let mut matcher = Matcher::new(Config::DEFAULT);
@@ -66,10 +78,29 @@ pub fn rank(query: &str, docs: &[Doc], recent: &[PathBuf], current: Option<&Path
             found.push((s, commands::ALL.len() + i, Item::Document(d.clone())));
         }
     }
+    for (i, l) in libraries.iter().enumerate() {
+        if let Some(s) = score(&library_label(l)) {
+            let at = commands::ALL.len() + docs.len() + i;
+            found.push((s, at, Item::Library(l.clone())));
+        }
+    }
     // Best score first; ties keep the list order.
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     found.truncate(MAX_ITEMS);
     found.into_iter().map(|(_, _, item)| item).collect()
+}
+
+/// "Library: Notes".
+fn library_label(root: &Path) -> String {
+    format!("{} {}", tr("Library:"), folder_name(root))
+}
+
+/// The last part of a folder's path.
+pub fn folder_name(root: &Path) -> String {
+    root.file_name().map_or_else(
+        || root.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 #[derive(Debug, Default)]
@@ -100,12 +131,13 @@ impl Palette {
         ctx: &Context,
         docs: &[Doc],
         recent: &[PathBuf],
+        libraries: &[PathBuf],
         current: Option<&Path>,
     ) -> Option<Item> {
         if !self.open {
             return None;
         }
-        let items = rank(&self.query, docs, recent, current);
+        let items = rank(&self.query, docs, recent, libraries, current);
         self.selected = self.selected.min(items.len().saturating_sub(1));
         let (down, up, enter, escape) = ctx.input(|i| {
             (
@@ -166,12 +198,16 @@ impl Palette {
                                         let r = match item {
                                             Item::Command(c) => ui.selectable_label(on, c.name()),
                                             Item::Document(d) => ui.selectable_label(on, &d.name),
+                                            Item::Library(l) => {
+                                                ui.selectable_label(on, library_label(l))
+                                            }
                                         };
                                         let detail = match item {
                                             Item::Command(c) => {
                                                 c.shortcut_text(ui.ctx()).unwrap_or_default()
                                             }
                                             Item::Document(d) => d.folder.clone(),
+                                            Item::Library(l) => l.display().to_string(),
                                         };
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),

@@ -36,6 +36,7 @@ use crate::i18n::tr;
 use crate::theme::Tokens;
 pub use image::Desk;
 use image::ImageState;
+pub use layout::Count;
 use layout::{Env, Folds, Layout, Marker, Placed};
 use parts::Part;
 use pictures::Pictures;
@@ -174,6 +175,8 @@ pub struct EditorView {
     /// The inline formula whose preview was closed.
     preview_closed: Option<Pos>,
     pub stats: Stats,
+    /// What was selected when it was last counted.
+    selected: Option<((u64, Selection), Count)>,
 }
 
 impl EditorView {
@@ -221,6 +224,7 @@ impl EditorView {
             labelling: None,
             preview_closed: None,
             stats: Stats::default(),
+            selected: None,
         }
     }
 
@@ -502,8 +506,28 @@ impl EditorView {
     }
 
     /// Words in the document, kept up to date by the layout pass.
-    pub fn word_count(&self) -> usize {
-        self.layout.words()
+    pub fn count(&self) -> Count {
+        self.layout.count()
+    }
+
+    /// Words and characters selected; `None` when nothing is. Counted again only when that changes.
+    pub fn selected_count(&mut self) -> Option<Count> {
+        let sel = self.editor.selection();
+        if sel.is_caret() {
+            return None;
+        }
+        let now = (self.editor.doc().revision(), sel);
+        if self.selected.is_none_or(|(at, _)| at != now) {
+            let mut n = Count::default();
+            let doc = self.editor.doc();
+            for (i, b) in doc.blocks().iter().enumerate() {
+                if let Some((from, to, _)) = sel.range_in_block(doc, i) {
+                    n = n + layout::count_in(b, from, to);
+                }
+            }
+            self.selected = Some((now, n));
+        }
+        self.selected.map(|(_, n)| n)
     }
 
     /// Where a document position is on screen (the caret's top), as of the last frame. Used by tests and,

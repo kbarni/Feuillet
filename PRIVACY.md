@@ -57,6 +57,9 @@ Keep in mind:
 - If your folder is synced (Nextcloud, Git, a cloud drive), the sync tool copies your documents and
   attachments. Feuillet's own data, described below, stays outside your folders and is not synced with them.
 - Deleting a document in Feuillet moves it to your system's trash. It stays there until you empty the trash.
+  Where there is no trash (some network drives), Feuillet says so and leaves the document in place.
+- Renaming a document changes its file name. If other documents link to it, Feuillet asks before changing the
+  name in those links; nothing else in those documents changes, and a version of each is kept first.
 
 ## What Feuillet keeps on your computer
 
@@ -64,7 +67,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Settings, library folders, recent and favourite documents (their paths), in `prefs.txt` | config |
+| Preferences | Settings, the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary | config |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
@@ -103,8 +106,8 @@ Feuillet keeps a version of a document, with its whole text including its proper
 An identical version is never kept twice in a row. Versions are thinned out when a new one is kept: all of them
 for a day, then the last one of each hour for a week, of each day for three months, and of each week after
 that. One document's versions take 50 MB at most; the oldest are deleted first. There is no other time limit: the
-history of a document stays until you delete it, also after the document itself is moved or deleted. A document
-that is moved or renamed starts a new history.
+history of a document stays until you delete it, also after the document itself is deleted. It follows a
+document renamed in Feuillet; one moved or renamed by another program starts a new history.
 
 Inside `history`, each document has a folder with a coded name (computed from its path). The file `path.txt`
 in it says which document it belongs to.

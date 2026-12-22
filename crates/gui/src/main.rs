@@ -62,6 +62,7 @@ fn main() -> eframe::Result {
             app.set_faces(fonts::install(&cc.egui_ctx));
             app.html_clipboard = feuillet_gui::editor::HtmlClipboard::System;
             app.desk = feuillet_gui::editor::Desk::System;
+            app.trash = feuillet_store::move_to_trash;
             app.web = Some(feuillet_gui::web::Web::default());
             Ok(Box::new(app))
         }),

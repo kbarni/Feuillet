@@ -222,6 +222,8 @@ const BLOCKS: &[&str] = &[
     "$$ g_s = g_0 + m \\frac{A \\cdot h}{c_s} $$ {#eq:model}\n",
     "$$\na\n- b\n= c \\\\\n# d\n$$\n\nSuite.\n",
     // Tables: alignment, empty cells, pipes, marks, math, line breaks; text that looks like a caption.
+    "| a |\n|---|\n| b |\n\n: En $\\mu$g \\{#x}\n",
+    "| a |\n|---|\n| b |\n\n: En $\\mu$g {#tbl:mu}\n",
     "| Plot | Irrigation | Yield (t/ha) |\n|------|:----------:|-------------:|\n| A    | yes        | 8.2          |\n| B    | no         | 6.9          |\n\n: Yield per plot {#tbl:yield}\n",
     "| a \\| b | **c**      | `d\\|e`    |\n|--------|:-----------|----------|\n|        | $x_1$[^1]  | un<br>deux |\n\n[^1]: n\n",
     "| a |\n|---|\n| 1 |\n\n\\: pas une légende\n",

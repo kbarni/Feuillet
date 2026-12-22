@@ -8,4 +8,5 @@ mod formatting;
 mod kinds;
 mod props;
 mod replace;
+mod tables;
 mod undo_props;

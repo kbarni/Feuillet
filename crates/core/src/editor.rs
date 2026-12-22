@@ -539,6 +539,9 @@ impl Editor {
         if self.block(caret.block)?.kind == BlockKind::Divider {
             caret = self.split_at(Pos::new(caret.block, 0))?;
         }
+        if let Some(end) = self.paste_tabs(caret, text)? {
+            return Ok(end);
+        }
         let kind = &self.block(caret.block)?.kind;
         if kind.is_source() {
             caret.offset += self.insert_plain(caret.block, caret.offset, text, &[])?;
@@ -630,13 +633,7 @@ impl Editor {
                 let b = ed.block(caret.block)?;
                 let (kind, indent, empty) = (b.kind.clone(), b.indent, b.text.is_empty());
                 if let BlockKind::Table(_) = kind {
-                    // Down a row, in the same column.
-                    let (row, col) = table::cell_at(&b.text, caret.offset);
-                    let to = table::grid(&b.text)
-                        .get(row + 1)
-                        .and_then(|r| r.get(col))
-                        .map_or(caret.offset, |c| c.end);
-                    return Ok(Selection::caret(Pos::new(caret.block, to)));
+                    return ed.table_newline(caret);
                 }
                 if let BlockKind::Image { .. } = kind {
                     // A caption stays whole: Enter goes on below the picture.
@@ -767,7 +764,7 @@ impl Editor {
     }
 
     /// The text `pos` can edit without crossing a separator: its cell in a table, else its whole block.
-    fn cell_bounds(&self, pos: Pos) -> (usize, usize) {
+    pub fn cell_bounds(&self, pos: Pos) -> (usize, usize) {
         let Some(b) = self.doc.get(pos.block) else {
             return (0, 0);
         };
@@ -1022,6 +1019,9 @@ impl Editor {
             ed.delete_text(from.block, from.offset, to.offset)?;
             match action {
                 BlockAction::Kind(kind) => {
+                    if !ed.block(from.block)?.kind.converts() {
+                        return Err(OpError::Mismatch);
+                    }
                     if !kind.nests() {
                         ed.set_indent_op(from.block, 0)?;
                     }
@@ -1101,6 +1101,9 @@ impl Editor {
                 }
                 Ok(len)
             };
+            if let Some(end) = ed.paste_cells(caret, blocks)? {
+                return Ok(Selection::caret(end));
+            }
             let n = blocks.len();
             let target = ed.block(caret.block)?;
             if target.kind.is_isolated() {

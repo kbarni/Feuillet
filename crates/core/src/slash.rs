@@ -4,6 +4,7 @@
 use crate::attrs::Attrs;
 use crate::editor::BlockAction;
 use crate::model::{BlockKind, NewBlock};
+use crate::table_edit::new_table;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SlashEntry {
@@ -77,6 +78,11 @@ pub fn entries() -> Vec<SlashEntry> {
                 },
                 "",
             )),
+        ),
+        e(
+            "Table",
+            &["tableau", "grid", "grille"],
+            BlockAction::Insert(new_table(3, 3)),
         ),
     ]
 }

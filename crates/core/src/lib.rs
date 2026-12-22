@@ -22,6 +22,7 @@ pub mod selection;
 pub mod slash;
 pub mod spans;
 pub mod table;
+pub mod table_edit;
 pub mod text;
 
 pub use attrs::Attrs;
@@ -31,3 +32,4 @@ pub use model::{Block, BlockKind, Document, NewBlock};
 pub use selection::{Pos, Selection};
 pub use spans::{Mark, Span};
 pub use table::{Align, Table};
+pub use table_edit::{CaptionError, TableAction};

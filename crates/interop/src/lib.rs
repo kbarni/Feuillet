@@ -25,7 +25,7 @@ pub enum Format {
     Pdf,
     /// OpenDocument text (LibreOffice). Export only for now.
     Odt,
-    /// A standalone web page. Export only for now.
+    /// A web page.
     Html,
     /// A LaTeX article that compiles with any TeX distribution. Export only.
     Latex,
@@ -53,11 +53,14 @@ impl Format {
 
     /// Whether files in this format can be imported.
     pub fn imports(self) -> bool {
-        self == Format::Docx
+        matches!(self, Format::Docx | Format::Html)
     }
 
     /// The format of a file name's extension.
     pub fn from_extension(ext: &str) -> Option<Format> {
+        if ext.eq_ignore_ascii_case("htm") {
+            return Some(Format::Html);
+        }
         Format::ALL
             .into_iter()
             .find(|f| f.extension().eq_ignore_ascii_case(ext))
@@ -187,7 +190,8 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             let word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
             craft_flow::from_doc(&word)
         }
-        Format::Pdf | Format::Odt | Format::Html | Format::Latex => {
+        Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes))),
+        Format::Pdf | Format::Odt | Format::Latex => {
             return Err(Error::Read(format!(
                 "{} files can't be imported yet",
                 format.extension()
@@ -196,4 +200,29 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
     };
     let (doc, losses) = from_flow(&flow);
     Ok(Imported { doc, losses })
+}
+
+/// Reads HTML (a web page, or what a browser or a word processor puts on the clipboard) into a new
+/// document. Pictures aren't brought over yet: each `<img>` counts as a lost image.
+pub fn import_html(html: &str) -> Imported {
+    let html = fragment(html);
+    let flow = craft_html::doc::parse(html);
+    let (doc, mut losses) = from_flow(&flow);
+    let lower = html.to_ascii_lowercase();
+    losses.images = losses.images.max(lower.matches("<img").count());
+    Imported { doc, losses }
+}
+
+/// The part of clipboard HTML that was copied: between the `StartFragment`/`EndFragment` comments when
+/// present (Windows' clipboard format, and some browsers), without the header Windows puts before it.
+fn fragment(html: &str) -> &str {
+    if let Some((_, rest)) = html.split_once("<!--StartFragment-->")
+        && let Some((inner, _)) = rest.split_once("<!--EndFragment-->")
+    {
+        return inner;
+    }
+    if html.starts_with("Version:") {
+        return html.find('<').map_or("", |i| &html[i..]);
+    }
+    html
 }

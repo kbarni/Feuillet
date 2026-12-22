@@ -84,8 +84,9 @@ fn html_and_latex_carry_the_text_safely() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn only_word_files_are_imported() {
-    for format in [Format::Pdf, Format::Odt, Format::Html, Format::Latex] {
+fn only_word_files_and_web_pages_are_imported() {
+    assert!(Format::Docx.imports() && Format::Html.imports());
+    for format in [Format::Pdf, Format::Odt, Format::Latex] {
         assert!(!format.imports());
         assert!(import(b"anything", format).is_err());
     }

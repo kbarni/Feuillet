@@ -3,6 +3,7 @@
 mod cite;
 mod docx;
 mod formats;
+mod html;
 mod images;
 mod props;
 

@@ -158,7 +158,7 @@ impl Command {
             Command::ExportOdt => tr("Export as OpenDocument text (.odt)…"),
             Command::ExportHtml => tr("Export as web page (.html)…"),
             Command::ExportLatex => tr("Export as LaTeX (.tex)…"),
-            Command::Import => tr("Import a Word document (.docx)…"),
+            Command::Import => tr("Import a document (.docx, .html)…"),
         }
     }
 

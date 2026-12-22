@@ -123,3 +123,24 @@ fn an_export_takes_pictures_from_the_document_folder_and_says_which_are_missing(
     );
     Ok(())
 }
+
+#[test]
+fn a_web_page_imports_as_a_new_markdown_file() -> Res {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("note.md"), "Texte\n")?;
+    let page = dir.path().join("page.htm");
+    fs::write(
+        &page,
+        "<html><head><title>Page</title></head><body><h1>Bilan</h1><p>Un <em>mot</em>.</p></body></html>",
+    )?;
+    let mut h = open(dir.path(), Some("note.md"));
+    let new = h.state_mut().import_from(&page).ok_or("import failed")?;
+    h.run();
+    assert_eq!(new, dir.path().join("page.md"));
+    let text = fs::read_to_string(&new)?;
+    assert!(
+        text.contains("# Bilan") && text.contains("Un *mot*."),
+        "{text}"
+    );
+    Ok(())
+}

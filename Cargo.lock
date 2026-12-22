@@ -1863,6 +1863,7 @@ dependencies = [
 name = "feuillet-gui"
 version = "0.0.1"
 dependencies = [
+ "arboard",
  "eframe",
  "egui",
  "egui_kittest",

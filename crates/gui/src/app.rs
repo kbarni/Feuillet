@@ -8,7 +8,7 @@ use feuillet_core::{Document, Editor};
 use feuillet_store::Prefs;
 
 use crate::commands::{self, Command};
-use crate::editor::EditorView;
+use crate::editor::{EditorView, HtmlClipboard};
 use crate::fonts::Faces;
 use crate::i18n::tr;
 use crate::outline::{self, Outline};
@@ -42,6 +42,8 @@ pub struct App {
     frame_ms: f32,
     /// System font faces, when [`crate::fonts::install`] ran.
     faces: Option<Faces>,
+    /// Where pastes look for HTML (handed to each document's editor).
+    pub html_clipboard: HtmlClipboard,
 }
 
 impl App {
@@ -63,6 +65,7 @@ impl App {
             words: 0,
             frame_ms: 0.0,
             faces: None,
+            html_clipboard: HtmlClipboard::None,
         }
     }
 
@@ -282,7 +285,11 @@ impl App {
             .frame(Frame::NONE.fill(tokens.page_bg))
             .show(ui, |ui| {
                 if self.has_doc {
+                    self.view.html_clipboard.clone_from(&self.html_clipboard);
                     self.view.show(ui, &tokens);
+                    if let Some(notice) = self.view.notice.take() {
+                        self.set_notice(notice);
+                    }
                 } else {
                     self.empty_state(ui);
                 }

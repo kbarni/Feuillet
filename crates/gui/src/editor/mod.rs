@@ -63,9 +63,35 @@ pub struct Stats {
     pub painted: usize,
 }
 
+/// Where a paste looks for HTML, besides the text egui hands over.
+#[derive(Clone, Debug, Default)]
+pub enum HtmlClipboard {
+    /// Nowhere: pastes use the text (tests, unless they set HTML).
+    #[default]
+    None,
+    /// The system clipboard (the app).
+    System,
+    /// This HTML (tests).
+    Fixed(String),
+}
+
+impl HtmlClipboard {
+    fn read(&self) -> Option<String> {
+        match self {
+            HtmlClipboard::None => None,
+            HtmlClipboard::System => arboard::Clipboard::new().ok()?.get().html().ok(),
+            HtmlClipboard::Fixed(html) => Some(html.clone()),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct EditorView {
     pub editor: Editor,
+    /// Where pastes look for HTML.
+    pub html_clipboard: HtmlClipboard,
+    /// A message for the user (what a paste couldn't bring in), for the app to show.
+    pub notice: Option<String>,
     layout: Layout,
     /// Screen position of the document's top-left corner in the last frame.
     origin: Pos2,
@@ -111,6 +137,8 @@ impl EditorView {
         let editor_sel = editor.selection();
         Self {
             editor,
+            html_clipboard: HtmlClipboard::None,
+            notice: None,
             layout: Layout::default(),
             origin: Pos2::ZERO,
             preedit: None,
@@ -629,8 +657,9 @@ impl EditorView {
         self.last_copy = Some((text, blocks));
     }
 
-    /// Pastes text: what was copied here comes back exactly; other text is read as Markdown, unless it is
-    /// plain paragraphs (or `plain` is set), which are inserted as typed.
+    /// Pastes: what was copied here comes back exactly; HTML on the clipboard (from a browser or a word
+    /// processor) becomes blocks; other text is read as Markdown. Plain paragraphs (or a paste with
+    /// `plain` set) are inserted as typed.
     fn paste(&mut self, s: &str, plain: bool, now: f64) {
         if !plain
             && let Some((text, blocks)) = &self.last_copy
@@ -638,6 +667,12 @@ impl EditorView {
         {
             let blocks = blocks.clone();
             self.editor.insert_fragment(&blocks, now);
+            return;
+        }
+        if !plain
+            && let Some(html) = self.html_clipboard.read()
+            && self.paste_html(&html, now)
+        {
             return;
         }
         if !plain {
@@ -662,6 +697,54 @@ impl EditorView {
             }
         }
         self.editor.insert_text(s, now);
+    }
+
+    /// Inserts HTML as blocks, and says what it couldn't bring in. `false` (nothing inserted) when it
+    /// holds only plain paragraphs: the text is pasted instead, as typed.
+    fn paste_html(&mut self, html: &str, now: f64) -> bool {
+        let imported = feuillet_interop::import_html(html);
+        let doc = &imported.doc;
+        let simple = doc
+            .blocks()
+            .iter()
+            .all(|b| b.kind == BlockKind::Paragraph && b.spans.is_empty());
+        if doc.is_empty() || (simple && imported.losses.is_empty()) {
+            return false;
+        }
+        let blocks: Vec<NewBlock> = doc
+            .blocks()
+            .iter()
+            .filter(|b| !(b.kind == BlockKind::Paragraph && b.text.is_empty()))
+            .map(|b| NewBlock {
+                kind: b.kind.clone(),
+                text: b.text.clone(),
+                spans: b.spans.clone(),
+                indent: b.indent,
+            })
+            .collect();
+        if !blocks.is_empty() {
+            self.editor.insert_fragment(&blocks, now);
+        }
+        let l = &imported.losses;
+        let lost = l.images + l.equations + l.objects;
+        if lost > 0 {
+            let mut parts = Vec::new();
+            if l.images > 0 {
+                parts.push(format!("{} ({})", tr("images"), l.images));
+            }
+            if l.equations > 0 {
+                parts.push(format!(
+                    "{} ({})",
+                    tr("equations, kept as text"),
+                    l.equations
+                ));
+            }
+            if l.objects > 0 {
+                parts.push(format!("{} ({})", tr("other objects"), l.objects));
+            }
+            self.notice = Some(format!("{} {}.", tr("Not pasted:"), parts.join(", ")));
+        }
+        true
     }
 
     fn open_link_editor(&mut self) {

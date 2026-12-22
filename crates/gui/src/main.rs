@@ -57,6 +57,7 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = app;
             app.set_faces(fonts::install(&cc.egui_ctx));
+            app.html_clipboard = feuillet_gui::editor::HtmlClipboard::System;
             Ok(Box::new(app))
         }),
     )

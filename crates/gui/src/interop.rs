@@ -1,4 +1,4 @@
-//! Export and import (`Ctrl+E`, "Import a Word document…"): the file dialogs, and the work behind them,
+//! Export and import (`Ctrl+E`, "Import a document…"): the file dialogs, and the work behind them,
 //! which tests call directly. Export writes only the file the user chose; import writes the new Markdown
 //! document in the library (or next to the open document) under a name that isn't taken, then opens it.
 
@@ -76,10 +76,9 @@ impl App {
 
     /// Asks for a file to import, then imports it.
     pub(crate) fn import_dialog(&mut self) {
-        let format = Format::Docx;
         let Some(path) = rfd::FileDialog::new()
-            .set_title(tr("Import a Word document"))
-            .add_filter(tr("Word document"), &[format.extension()])
+            .set_title(tr("Import a document"))
+            .add_filter(tr("Word document or web page"), &["docx", "html", "htm"])
             .pick_file()
         else {
             return;

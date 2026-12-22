@@ -7,9 +7,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let usage = "usage: convert IN.md OUT.(docx|pdf|odt|html|tex) | convert IN.docx";
     let input = args.next().ok_or(usage)?;
-    if input.ends_with(".docx") {
-        let imported =
-            feuillet_interop::import(&std::fs::read(&input)?, feuillet_interop::Format::Docx)?;
+    if input.ends_with(".docx") || input.ends_with(".html") {
+        let format = if input.ends_with(".html") {
+            feuillet_interop::Format::Html
+        } else {
+            feuillet_interop::Format::Docx
+        };
+        let imported = feuillet_interop::import(&std::fs::read(&input)?, format)?;
         print!("{}", feuillet_md::write(&imported.doc));
         if !imported.losses.is_empty() {
             eprintln!("not imported: {:?}", imported.losses);

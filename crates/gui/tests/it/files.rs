@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use feuillet_gui::app::App;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
@@ -16,6 +16,8 @@ fn open(lib: &Path, file: Option<&str>) -> Harness<'static, App> {
     let app = App::with_library(Some(lib.to_path_buf()), file.map(|f| lib.join(f)), None);
     let mut h = Harness::builder()
         .with_size([1000.0, 600.0])
+        // The library is read in the background, which may ask for more frames.
+        .with_max_steps(40)
         .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
     h.run();
     h
@@ -25,7 +27,9 @@ fn type_str(h: &mut Harness<'_, App>, s: &str) {
     for c in s.chars() {
         h.event(Event::Text(c.to_string()));
     }
-    h.run();
+    // One frame: the library is read in the background and may ask for more, which would move the clock
+    // past the pause before a save.
+    h.step();
 }
 
 /// Writes `text` as another program would, with a different modification time.
@@ -196,5 +200,40 @@ fn the_sidebar_opens_documents_and_creates_new_ones() -> Res {
     type_str(&mut h, "Bonjour");
     h.run_steps(4);
     assert_eq!(fs::read_to_string(&created)?, "Bonjour\n");
+    Ok(())
+}
+
+#[test]
+fn a_big_library_draws_the_rows_in_view_and_the_keys_reach_the_others() -> Res {
+    let dir = tempfile::tempdir()?;
+    for i in 0..1000 {
+        fs::write(dir.path().join(format!("n{i:04}.md")), "x\n")?;
+    }
+    let mut h = open(dir.path(), Some("n0500.md"));
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::E,
+    );
+    h.run();
+    // The open document's row is brought into view and has the focus.
+    let focused = |h: &Harness<'_, App>, name: &str| {
+        h.query_by_label(name)
+            .is_some_and(|n| n.accesskit_node().is_focused())
+    };
+    assert!(focused(&h, "n0500"));
+    assert!(
+        h.query_by_label("n0100").is_none(),
+        "rows out of view are not drawn"
+    );
+    for _ in 0..60 {
+        h.key_press(egui::Key::ArrowDown);
+        // Scrolling is animated.
+        h.run_steps(8);
+    }
+    assert!(focused(&h, "n0560"));
+    h.key_press(egui::Key::Enter);
+    h.run();
+    let opened = h.state().document_path();
+    assert_eq!(opened, Some(dir.path().join("n0560.md")));
     Ok(())
 }

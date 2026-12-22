@@ -80,10 +80,13 @@ pub struct Content {
 pub struct BlockInfo {
     /// Position in the document, from 0.
     pub index: usize,
-    /// paragraph, heading, list_item, quote, divider or raw (source Feuillet keeps as is: a table, code…).
+    /// paragraph, heading, list_item, quote, divider, callout, code, math, table, image, footnote or raw
+    /// (source Feuillet keeps as is).
     pub kind: &'static str,
     /// Nesting level of a list item, 0 at the top.
     pub indent: u8,
+    /// How many callouts and footnotes the block is in: those are followed by their content, one deeper.
+    pub depth: u8,
     pub markdown: String,
 }
 
@@ -258,6 +261,7 @@ impl Library {
                 index: start + i,
                 kind: kind_name(&b.kind),
                 indent: b.indent,
+                depth: b.depth,
                 markdown: markdown_of(std::slice::from_ref(b)),
             };
             (None, Some(chosen.iter().enumerate().map(info).collect()))
@@ -363,21 +367,21 @@ fn kind_name(kind: &BlockKind) -> &'static str {
         BlockKind::ListItem { .. } => "list_item",
         BlockKind::Quote => "quote",
         BlockKind::Divider => "divider",
+        BlockKind::Callout { .. } => "callout",
+        BlockKind::Code { .. } => "code",
+        BlockKind::Math { .. } => "math",
+        BlockKind::Table(_) => "table",
+        BlockKind::Image { .. } => "image",
+        BlockKind::FootnoteDef { .. } => "footnote",
         BlockKind::Raw => "raw",
     }
-}
-
-pub(crate) fn new_block(b: &Block) -> NewBlock {
-    NewBlock::new(b.kind.clone(), b.text.clone())
-        .spans(b.spans.clone())
-        .indent(b.indent)
 }
 
 fn markdown_of(blocks: &[Block]) -> String {
     if blocks.is_empty() {
         return String::new();
     }
-    let blocks: Vec<NewBlock> = blocks.iter().map(new_block).collect();
+    let blocks: Vec<NewBlock> = blocks.iter().map(NewBlock::from).collect();
     feuillet_md::write_blocks(None, &blocks)
 }
 

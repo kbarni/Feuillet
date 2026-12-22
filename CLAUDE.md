@@ -75,11 +75,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
 21. **No telemetry, no analytics, no crash upload.** Feuillet MUST NOT send document content, file names, paths,
     front matter, search queries, dictionary words or logs anywhere. The one exception is the writing
     assistant (rule 22a), for document text only.
-22. **The only network request** the app makes on its own is the update check, which is **off by default**,
-    goes over HTTPS and sends nothing but a normal request. Remote images in documents are not loaded until
-    the user clicks them. Any other request (language packs, citation styles) MUST be triggered by an
-    explicit user action and say what it fetches. Adding a network request of any kind needs the person's
-    approval first.
+22. **The app uses the network only** for what a document shows (images on the web), for what the user starts
+    (such as clicking a link), and for the update check, which is **off by default**. Any other kind of request
+    needs the person's approval first.
     - **22a. The writing assistant** (design §2.6) is **off by default** and makes no request until the user has
       set up a server. It then sends a request only when the user runs one of its commands, only to that
       server, and only the text the command needs and its language: never file names, paths, front matter or
@@ -164,18 +162,30 @@ The app is offline and private (design §1.4). These rules keep it that way.
   Markdown read and canonical write with the round-trip corpus. `feuillet-store`: crash-safe saves, the open
   file's change check, the library scan, preferences. `feuillet-gui`: the editor widget and its UI
   (`editor/`), library sidebar, autosave and the external-change prompt (`session.rs`), command table
-  (`commands.rs`). Not in M1: folder picker, delete/rename/trash. M2 started: the palette (`palette.rs`,
-  `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document; find and
-  replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
-  sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document
-  properties (`core::props`, `gui/src/properties.rs`). M4 started: DOCX export and import (`crates/interop`, craft-libs at one
-  pinned commit; `gui/src/interop.rs` for the dialogs, `Ctrl+E`); PDF export with typst
-  (`interop/src/pdf.rs`, design §5.6); ODT, HTML and LaTeX export.
+  (`commands.rs`). The library folder is chosen with `Ctrl+O`; documents are
+  renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
+  favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
+  `gui/src/settings.rs`) has one section, Interface, with the theme; new settings go there. Not built: the automatic merge of external
+  changes, moving a document to another folder, renaming or deleting folders. **M2** done, pending sign-off: the palette
+  (`palette.rs`, `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document;
+  find and replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
+  sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document properties
+  (`core::props`, `gui/src/properties.rs`); callouts and toggles (`core::containers`,
+  `gui/src/editor/callout.rs`); `[[wiki links]]`, backlinks and library search (`store::index`,
+  `gui/src/links.rs`), from an index in memory; version history (`store::history`, `gui/src/history.rs`,
+  `Ctrl+Shift+Y`). **M3** done, pending sign-off: tables (`core::table`, `core::table_edit`,
+  `gui/src/editor/table.rs`), pictures (`gui/src/editor/image.rs`, `pictures.rs`, web ones fetched by
+  `gui/src/web.rs`), code blocks, footnotes, formulas (`crates/math`, `gui/src/editor/formula.rs`) and
+  cross-references, all as blocks or tokens of the model (`core::inline`). M4 started: DOCX export and import
+  (`crates/interop`, craft-libs at one pinned commit; `gui/src/interop.rs` for the dialogs); PDF export with
+  typst (`interop/src/pdf.rs`, design §5.6); ODT, HTML, EPUB and LaTeX export, with cross-references, notes and
+  captions worked out in `interop/src/refs.rs`.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads and edits a library from the shell and
   serves it over MCP, where editing needs `--allow-write`. Not built: export from it.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core`, `md`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the others of design §5.2 come with their
+  `core`, `md`, `math`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the
+  others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
   eframe uses the glow (OpenGL) renderer, not wgpu, to keep the binary small; the release profile strips
   symbols. egui/eframe are pinned to 0.38; their API differs from older versions (`App::ui`, panels shown inside a

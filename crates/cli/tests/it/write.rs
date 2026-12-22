@@ -136,7 +136,7 @@ fn nothing_outside_the_library_can_be_written_or_replaced() -> Res {
 
 #[test]
 fn an_edit_never_changes_the_blocks_around_it() -> Res {
-    const DOC: &str = "---\ntitle: Essai\n---\n\n# Titre\n\nTexte\u{a0}*ici*.\n\n\u{a0}\n\n- un\n  - deux\n\n1. trois\n\n> cité\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```rust\nlet x = 1;\n```\n\nFin [^1].\n\n[^1]: Note.\n";
+    const DOC: &str = "---\ntitle: Essai\n---\n\n# Titre\n\nTexte\u{a0}*ici*.\n\n\u{a0}\n\n- un\n  - deux\n\n1. trois\n\n> cité\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```rust\nlet x = 1;\n```\n\n> [!tip]- Astuce\n> Dedans.\n>\n> - point\n\nFin [^1].\n\n[^1]: Note.\n";
     let dir = setup()?;
     let lib = library(dir.path())?;
     let file = dir.path().join("lib/doc.md");
@@ -225,18 +225,12 @@ fn an_empty_document_can_be_filled_and_emptied() -> Res {
 }
 
 #[test]
-fn footnotes_keep_their_references_or_the_edit_is_refused() -> Res {
+fn footnotes_are_kept_with_or_without_a_reference() -> Res {
     let dir = setup()?;
     let lib = library(dir.path())?;
     let file = dir.path().join("lib/doc.md");
     fs::write(&file, "Un [^1].\n\n[^1]: Note.\n")?;
     let h = hash(&lib, "doc")?;
-    // Without its reference the note would be dropped by the next save.
-    assert!(lib.replace_blocks("doc", &h, 0, 1, "Un.").is_err());
-    assert!(lib.append("doc", &h, "[^2]: Seule.").is_err());
-    assert!(lib.create("autre", "Texte.\n\n[^2]: Seule.\n").is_err());
-
-    // A new reference to an existing note, and a new note with its reference.
     let done = lib.append("doc", &h, "Encore [^1], et [^2].\n\n[^2]: Deux.")?;
     assert_eq!(
         fs::read_to_string(&file)?,
@@ -245,9 +239,70 @@ fn footnotes_keep_their_references_or_the_edit_is_refused() -> Res {
     lib.replace_blocks("doc", &done.hash, 2, 2, "")?;
     assert_eq!(fs::read_to_string(&file)?, "Un [^1].\n\n[^1]: Note.\n");
 
-    let orphan = "Texte.\n\n[^3]: Oubliée.\n";
-    fs::write(&file, orphan)?;
-    assert!(lib.append("doc", &hash(&lib, "doc")?, "x").is_err());
-    assert_eq!(fs::read_to_string(&file)?, orphan);
+    // Nothing refers to these notes; their text stays all the same.
+    let done = lib.replace_blocks("doc", &h, 0, 1, "Un.")?;
+    lib.append("doc", &done.hash, "[^2]: Seule.")?;
+    let text = fs::read_to_string(&file)?;
+    assert!(
+        text.contains("[^1]: Note.") && text.contains("[^2]: Seule."),
+        "{text}"
+    );
+    lib.create("autre", "Texte.\n\n[^2]: Seule.\n")?;
+    let text = fs::read_to_string(dir.path().join("lib/autre.md"))?;
+    assert!(text.contains("[^2]: Seule."), "{text}");
+    Ok(())
+}
+
+#[test]
+fn edits_keep_the_content_of_a_callout_inside_it() -> Res {
+    const DOC: &str = "Avant.\n\n> [!note] Titre\n> Un.\n>\n> Deux.\n\nAprès.\n";
+    let dir = setup()?;
+    let lib = library(dir.path())?;
+    let file = dir.path().join("lib/doc.md");
+    fs::write(&file, DOC)?;
+    let h = hash(&lib, "doc")?;
+    // Its head without its content: the content would move out.
+    for text in ["", "Un paragraphe."] {
+        assert!(lib.replace_blocks("doc", &h, 1, 1, text).is_err());
+        assert_eq!(fs::read_to_string(&file)?, DOC);
+    }
+    for (at, count, text, expected) in [
+        (
+            3,
+            0,
+            "Entre.",
+            "> [!note] Titre\n> Un.\n>\n> Entre.\n>\n> Deux.\n\nAprès.",
+        ),
+        (
+            3,
+            1,
+            "- a\n- b",
+            "> [!note] Titre\n> Un.\n>\n> - a\n> - b\n\nAprès.",
+        ),
+        (
+            1,
+            1,
+            "> [!tip] Autre",
+            "> [!tip] Autre\n> Un.\n>\n> Deux.\n\nAprès.",
+        ),
+        (
+            4,
+            0,
+            "Dehors.",
+            "> [!note] Titre\n> Un.\n>\n> Deux.\n\nDehors.\n\nAprès.",
+        ),
+        (1, 3, "", "Après."),
+    ] {
+        fs::write(&file, DOC)?;
+        if count == 0 {
+            lib.insert_blocks("doc", &h, at, text)?;
+        } else {
+            lib.replace_blocks("doc", &h, at, count, text)?;
+        }
+        assert_eq!(
+            fs::read_to_string(&file)?,
+            format!("Avant.\n\n{expected}\n")
+        );
+    }
     Ok(())
 }

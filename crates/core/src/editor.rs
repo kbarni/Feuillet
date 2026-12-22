@@ -1,12 +1,15 @@
 //! Editor commands: what a keystroke, a click or a paste does to the document and the selection. The GUI
 //! (and later the TUI and tests) drive the editor only through these.
 
+use crate::containers::typed_callout;
 use crate::history::{EditKind, History, Transaction};
 use crate::id::BlockId;
-use crate::model::{BlockKind, Document, NewBlock};
+use crate::inline;
+use crate::model::{BlockKind, Document, NewBlock, max_depth_after};
 use crate::ops::{Op, OpError};
 use crate::selection::{Pos, Selection};
 use crate::spans::{self, Mark, Span};
+use crate::table::{self, CELL_BREAK};
 use crate::text;
 
 /// What a `/` menu entry does to the block it was typed in.
@@ -14,6 +17,13 @@ use crate::text;
 pub enum BlockAction {
     Kind(BlockKind),
     Divider,
+    /// Puts a new block there: in place of the typed block when it is an empty paragraph, after it
+    /// otherwise. The caret goes to its start.
+    Insert(NewBlock),
+    /// Puts the block in a new callout of this kind, see [`Editor::wrap_in_callout`].
+    Wrap(BlockKind),
+    /// Inserts a footnote there, see [`Editor::insert_footnote`].
+    Footnote,
 }
 
 /// Caret motions that don't need layout. Up/down and visual line start/end depend on wrapping, so the
@@ -32,8 +42,8 @@ pub enum Motion {
 
 #[derive(Debug)]
 pub struct Editor {
-    doc: Document,
-    sel: Selection,
+    pub(crate) doc: Document,
+    pub(crate) sel: Selection,
     history: History,
     /// Ops of the edit in progress, recorded as one transaction.
     pending: Vec<Op>,
@@ -79,7 +89,7 @@ impl Editor {
         self.typing_marks = None;
     }
 
-    fn clamp(&self, pos: Pos) -> Pos {
+    pub(crate) fn clamp(&self, pos: Pos) -> Pos {
         match self.doc.get(pos.block) {
             Some(b) => Pos::new(
                 pos.block,
@@ -206,20 +216,30 @@ impl Editor {
         })
     }
 
-    /// Non-empty selected char ranges in text blocks, as `(block index, from, to)`.
+    /// Non-empty selected char ranges in text blocks, as `(block index, from, to)`; in a table, one range
+    /// per cell.
     fn text_ranges(&self) -> Vec<(usize, usize, usize)> {
-        self.selected_block_indices()
-            .into_iter()
-            .filter_map(|i| {
-                let b = &self.doc.blocks()[i];
-                let (from, to, _) = self.sel.range_in_block(&self.doc, i)?;
-                (b.kind.is_text() && from < to).then_some((i, from, to))
-            })
-            .collect()
+        let mut out: Vec<(usize, usize, usize)> = Vec::new();
+        for i in self.selected_block_indices() {
+            let b = &self.doc.blocks()[i];
+            let Some((from, to, _)) = self.sel.range_in_block(&self.doc, i) else {
+                continue;
+            };
+            if matches!(b.kind, BlockKind::Table(_)) {
+                out.extend(
+                    cells_between(&b.text, from, to)
+                        .into_iter()
+                        .map(|(a, z)| (i, a, z)),
+                );
+            } else if b.kind.is_text() && from < to {
+                out.push((i, from, to));
+            }
+        }
+        out
     }
 
     /// Indices of the blocks the selection touches (the caret's block for a caret).
-    fn selected_block_indices(&self) -> Vec<usize> {
+    pub(crate) fn selected_block_indices(&self) -> Vec<usize> {
         let (s, e) = self.sel.ordered(&self.doc);
         match (self.doc.index_of(s.block), self.doc.index_of(e.block)) {
             (Some(a), Some(b)) => (a..=b).collect(),
@@ -227,9 +247,23 @@ impl Editor {
         }
     }
 
+    /// The blocks a whole-block command acts on: the selected ones, and the content of the last one when
+    /// it is a callout or a footnote definition.
+    fn selected_groups(&self) -> Option<std::ops::Range<usize>> {
+        let blocks = self.selected_block_indices();
+        let (a, b) = (*blocks.first()?, *blocks.last()?);
+        let end = (a..=b).map(|i| self.doc.group(i).end).max()?;
+        Some(a..end)
+    }
+
     // ---- edits ----------------------------------------------------------------------------------------
 
-    fn run(&mut self, op: Op) -> Result<(), OpError> {
+    /// A fresh id for a block about to be inserted.
+    pub(crate) fn new_block_id(&mut self) -> BlockId {
+        self.doc.new_id()
+    }
+
+    pub(crate) fn run(&mut self, op: Op) -> Result<(), OpError> {
         op.apply(&mut self.doc)?;
         self.pending.push(op);
         Ok(())
@@ -237,7 +271,7 @@ impl Editor {
 
     /// Runs `f` as one transaction; `f` returns the selection after the edit. If any op fails, everything
     /// `f` applied is rolled back.
-    fn edit(
+    pub(crate) fn edit(
         &mut self,
         kind: EditKind,
         now: f64,
@@ -245,7 +279,8 @@ impl Editor {
     ) -> bool {
         let before = self.sel;
         self.pending.clear();
-        match f(self) {
+        let done = f(self).and_then(|sel| self.clamp_depths().map(|()| sel));
+        match done {
             Ok(sel) => {
                 let ops = std::mem::take(&mut self.pending);
                 let changed = !ops.is_empty();
@@ -272,11 +307,39 @@ impl Editor {
         }
     }
 
-    fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
+    /// Lowers the depth of blocks that are no longer inside a callout or footnote definition (its first
+    /// block was removed, moved or turned into something else).
+    fn clamp_depths(&mut self) -> Result<(), OpError> {
+        let mut max = 0;
+        for i in 0..self.doc.len() {
+            let b = &self.doc.blocks()[i];
+            if b.depth > max {
+                let id = b.id;
+                self.set_depth_op(id, max)?;
+            }
+            max = max_depth_after(&self.doc.blocks()[i]);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_depth_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
+        let from = self.block(block)?.depth;
+        if from != to {
+            self.run(Op::SetDepth { block, from, to })?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
         self.doc.get(id).ok_or(OpError::NoSuchBlock(id))
     }
 
-    fn delete_text(&mut self, block: BlockId, from: usize, to: usize) -> Result<(), OpError> {
+    pub(crate) fn delete_text(
+        &mut self,
+        block: BlockId,
+        from: usize,
+        to: usize,
+    ) -> Result<(), OpError> {
         if from >= to {
             return Ok(());
         }
@@ -291,7 +354,7 @@ impl Editor {
         })
     }
 
-    fn insert_plain(
+    pub(crate) fn insert_plain(
         &mut self,
         block: BlockId,
         at: usize,
@@ -317,15 +380,18 @@ impl Editor {
         Ok(len)
     }
 
-    fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
+    pub(crate) fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
         let from = self.block(block)?.kind.clone();
+        if to.is_source() {
+            self.set_spans_op(block, Vec::new())?;
+        }
         if from != to {
             self.run(Op::SetKind { block, from, to })?;
         }
         Ok(())
     }
 
-    fn set_indent_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
+    pub(crate) fn set_indent_op(&mut self, block: BlockId, to: u8) -> Result<(), OpError> {
         let from = self.block(block)?.indent;
         if from != to {
             self.run(Op::SetIndent { block, from, to })?;
@@ -333,7 +399,7 @@ impl Editor {
         Ok(())
     }
 
-    fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
+    pub(crate) fn set_spans_op(&mut self, block: BlockId, to: Vec<Span>) -> Result<(), OpError> {
         let from = self.block(block)?.spans.clone();
         if from != to {
             self.run(Op::SetSpans { block, from, to })?;
@@ -352,12 +418,14 @@ impl Editor {
         let (at, was_divider) = (first.char_len(), first.kind == BlockKind::Divider);
         let next = self.doc.blocks().get(idx + 1).ok_or(OpError::Mismatch)?;
         let (next_id, next_kind, next_indent) = (next.id, next.kind.clone(), next.indent);
+        let next_depth = next.depth;
         self.run(Op::Merge {
             block,
             at,
             next: next_id,
             next_kind: next_kind.clone(),
             next_indent,
+            next_depth,
         })?;
         if was_divider {
             self.set_kind_op(block, next_kind)?;
@@ -377,25 +445,68 @@ impl Editor {
             .index_of(end.block)
             .ok_or(OpError::NoSuchBlock(end.block))?;
         if si == ei {
-            self.delete_text(start.block, start.offset, end.offset)?;
+            self.clear_text(start.block, start.offset, end.offset)?;
             return Ok(start);
+        }
+        let isolated = |i: usize| self.doc.blocks()[i].kind.is_isolated();
+        if isolated(si) || isolated(ei) {
+            return self.delete_across_isolated(start, end, si, ei);
+        }
+        for i in (si + 1..ei).rev() {
+            self.remove_op(i)?;
         }
         let len = self.block(start.block)?.char_len();
         self.delete_text(start.block, start.offset, len)?;
-        let ids: Vec<BlockId> = self.doc.blocks()[si + 1..=ei]
-            .iter()
-            .map(|b| b.id)
-            .collect();
-        for id in ids {
-            let cut = if id == end.block {
-                end.offset
-            } else {
-                self.block(id)?.char_len()
-            };
-            self.delete_text(id, 0, cut)?;
-            self.merge_next(start.block)?;
-        }
+        self.delete_text(end.block, 0, end.offset)?;
+        self.merge_next(start.block)?;
         Ok(start)
+    }
+
+    /// Deletes text, keeping a table's cell separators.
+    fn clear_text(&mut self, block: BlockId, from: usize, to: usize) -> Result<(), OpError> {
+        let b = self.block(block)?;
+        if !matches!(b.kind, BlockKind::Table(_)) {
+            return self.delete_text(block, from, to);
+        }
+        for (a, z) in cells_between(&b.text, from, to).into_iter().rev() {
+            self.delete_text(block, a, z)?;
+        }
+        Ok(())
+    }
+
+    /// [`Editor::delete_range`] when the first or last block keeps its text to itself (a table, code…): the
+    /// two are not joined. One selected from its start (the first) or up to its end (the last) goes away
+    /// whole.
+    fn delete_across_isolated(
+        &mut self,
+        start: Pos,
+        end: Pos,
+        si: usize,
+        ei: usize,
+    ) -> Result<Pos, OpError> {
+        for i in (si + 1..ei).rev() {
+            self.remove_op(i)?;
+        }
+        let e = &self.doc.blocks()[si + 1];
+        let end_gone = e.kind.is_isolated() && end.offset > 0 && end.offset == e.char_len();
+        if end_gone {
+            self.remove_op(si + 1)?;
+        } else {
+            self.clear_text(end.block, 0, end.offset)?;
+        }
+        let s = self.block(start.block)?;
+        let len = s.char_len();
+        if !s.kind.is_isolated() || start.offset > 0 {
+            self.clear_text(start.block, start.offset, len)?;
+            return Ok(start);
+        }
+        if end_gone {
+            self.delete_text(start.block, 0, len)?;
+            self.set_kind_op(start.block, BlockKind::Paragraph)?;
+            return Ok(start);
+        }
+        self.remove_op(si)?;
+        Ok(Pos::new(end.block, 0))
     }
 
     /// Deletes the selection if there is one, and returns the caret.
@@ -412,6 +523,8 @@ impl Editor {
         let b = self.block(pos.block)?;
         let new_kind = b.kind.continuation();
         let new_indent = if new_kind.nests() { b.indent } else { 0 };
+        // Enter in a callout's title starts its content.
+        let new_depth = max_depth_after(b);
         let new_block = self.doc.new_id();
         self.run(Op::Split {
             block: pos.block,
@@ -419,6 +532,7 @@ impl Editor {
             new_block,
             new_kind,
             new_indent,
+            new_depth,
         })?;
         Ok(Pos::new(new_block, 0))
     }
@@ -430,10 +544,17 @@ impl Editor {
         if self.block(caret.block)?.kind == BlockKind::Divider {
             caret = self.split_at(Pos::new(caret.block, 0))?;
         }
-        if self.block(caret.block)?.kind == BlockKind::Raw {
+        if let Some(end) = self.paste_tabs(caret, text)? {
+            return Ok(end);
+        }
+        let kind = &self.block(caret.block)?.kind;
+        if kind.is_source() {
             caret.offset += self.insert_plain(caret.block, caret.offset, text, &[])?;
             return Ok(caret);
         }
+        // A cell or a caption is one line of text.
+        let one_line = kind.is_isolated().then(|| text.replace(['\n', '\t'], " "));
+        let text = one_line.as_deref().unwrap_or(text);
         let marks = match self.typing_marks.clone() {
             Some(m) => m,
             None => spans::marks_for_typing(&self.block(caret.block)?.spans, caret.offset),
@@ -477,14 +598,27 @@ impl Editor {
     pub fn line_break(&mut self, now: f64) {
         self.edit(EditKind::Other, now, |ed| {
             let mut caret = ed.delete_selection_inner()?;
+            let kind = &ed.block(caret.block)?.kind;
             if matches!(
-                ed.block(caret.block)?.kind,
-                BlockKind::Divider | BlockKind::Heading(_)
+                kind,
+                BlockKind::Divider
+                    | BlockKind::Heading(_)
+                    | BlockKind::Callout { .. }
+                    | BlockKind::Image { .. }
             ) {
                 return Ok(Selection::caret(caret));
             }
+            if kind.is_source() {
+                caret.offset += ed.insert_plain(caret.block, caret.offset, "\n", &[])?;
+                return Ok(Selection::caret(caret));
+            }
+            let br = if matches!(kind, BlockKind::Table(_)) {
+                CELL_BREAK.to_string()
+            } else {
+                "\n".to_owned()
+            };
             let marks = spans::marks_for_typing(&ed.block(caret.block)?.spans, caret.offset);
-            caret.offset += ed.insert_plain(caret.block, caret.offset, "\n", &marks)?;
+            caret.offset += ed.insert_plain(caret.block, caret.offset, &br, &marks)?;
             Ok(Selection::caret(caret))
         });
     }
@@ -493,16 +627,62 @@ impl Editor {
     /// quote it leaves the list (outdenting a nested item first). At the start of a heading, it pushes the
     /// heading down and leaves an empty paragraph above.
     pub fn newline(&mut self, now: f64) {
+        if self.fence_enter(now) || self.math_fence(now) {
+            return;
+        }
         if !self.sel.is_caret()
             || self
                 .doc
                 .get(self.sel.head.block)
-                .is_some_and(|b| b.kind != BlockKind::Raw)
+                .is_some_and(|b| !b.kind.is_source())
         {
             self.edit(EditKind::Other, now, |ed| {
                 let caret = ed.delete_selection_inner()?;
                 let b = ed.block(caret.block)?;
                 let (kind, indent, empty) = (b.kind.clone(), b.indent, b.text.is_empty());
+                if kind.is_source() {
+                    let nl = ed.source_newline(caret);
+                    let n = ed.insert_plain(caret.block, caret.offset, &nl, &[])?;
+                    return Ok(Selection::caret(Pos::new(caret.block, caret.offset + n)));
+                }
+                if caret.offset == 0 && !empty && matches!(kind, BlockKind::Callout { .. }) {
+                    // An empty line above the callout, as for a heading.
+                    let depth = b.depth;
+                    let at = ed
+                        .doc
+                        .index_of(caret.block)
+                        .ok_or(OpError::NoSuchBlock(caret.block))?;
+                    let id = ed.doc.new_id();
+                    ed.run(Op::InsertBlock {
+                        at,
+                        id,
+                        block: NewBlock::new(BlockKind::Paragraph, "").depth(depth),
+                    })?;
+                    return Ok(Selection::caret(caret));
+                }
+                if let BlockKind::Table(_) = kind {
+                    return ed.table_newline(caret);
+                }
+                if let BlockKind::Image { .. } = kind {
+                    // A caption stays whole: Enter goes on below the picture.
+                    let end = b.char_len();
+                    return ed
+                        .split_at(Pos::new(caret.block, end))
+                        .map(Selection::caret);
+                }
+                // An empty paragraph at the end of a callout or footnote leaves it.
+                if empty && kind == BlockKind::Paragraph && b.depth > 0 {
+                    let depth = b.depth;
+                    let last = ed
+                        .doc
+                        .index_of(caret.block)
+                        .and_then(|i| ed.doc.blocks().get(i + 1))
+                        .is_none_or(|n| n.depth < depth);
+                    if last {
+                        ed.set_depth_op(caret.block, depth - 1)?;
+                        return Ok(Selection::caret(caret));
+                    }
+                }
                 if empty && matches!(kind, BlockKind::ListItem { .. } | BlockKind::Quote) {
                     if indent > 0 {
                         ed.set_indent_op(caret.block, indent - 1)?;
@@ -512,6 +692,7 @@ impl Editor {
                     return Ok(Selection::caret(caret));
                 }
                 if caret.offset == 0 && !empty && matches!(kind, BlockKind::Heading(_)) {
+                    let new_depth = b.depth;
                     let new_block = ed.doc.new_id();
                     ed.run(Op::Split {
                         block: caret.block,
@@ -519,6 +700,7 @@ impl Editor {
                         new_block,
                         new_kind: kind,
                         new_indent: 0,
+                        new_depth,
                     })?;
                     ed.set_kind_op(caret.block, BlockKind::Paragraph)?;
                     return Ok(Selection::caret(Pos::new(new_block, 0)));
@@ -533,7 +715,8 @@ impl Editor {
     fn insert_text_raw_newline(&mut self, now: f64) {
         self.edit(EditKind::Typing, now, |ed| {
             let mut caret = ed.sel.head;
-            caret.offset += ed.insert_plain(caret.block, caret.offset, "\n", &[])?;
+            let nl = ed.source_newline(caret);
+            caret.offset += ed.insert_plain(caret.block, caret.offset, &nl, &[])?;
             Ok(Selection::caret(caret))
         });
     }
@@ -548,8 +731,10 @@ impl Editor {
             }
             let pos = ed.sel.head;
             if pos.offset > 0 {
-                let target =
+                let mut target =
                     ed.motion_target(pos, if word { Motion::WordLeft } else { Motion::Left });
+                // In a table, not past the start of the cell.
+                target.offset = target.offset.max(ed.cell_bounds(pos).0);
                 return ed.delete_range(target, pos).map(Selection::caret);
             }
             let idx = ed
@@ -557,17 +742,28 @@ impl Editor {
                 .index_of(pos.block)
                 .ok_or(OpError::NoSuchBlock(pos.block))?;
             let kind = ed.doc.blocks()[idx].kind.clone();
-            if kind.is_text() && kind != BlockKind::Paragraph {
+            let empty_source =
+                kind.is_source() && kind != BlockKind::Raw && ed.doc.blocks()[idx].text.is_empty();
+            if (kind.converts() && kind != BlockKind::Paragraph) || empty_source {
                 ed.set_kind_op(pos.block, BlockKind::Paragraph)?;
                 ed.set_indent_op(pos.block, 0)?;
                 return Ok(Selection::caret(pos));
+            }
+            if matches!(kind, BlockKind::FootnoteDef { .. }) && idx > 0 {
+                // A note doesn't join the text before it; an empty one goes away.
+                let gone = ed.doc.blocks()[idx].text.is_empty() && ed.doc.group(idx).len() == 1;
+                if gone {
+                    ed.remove_op(idx)?;
+                }
+                let prev = &ed.doc.blocks()[idx - 1];
+                return Ok(Selection::caret(Pos::new(prev.id, prev.char_len())));
             }
             let Some(prev) = idx.checked_sub(1).map(|i| &ed.doc.blocks()[i]) else {
                 return Ok(Selection::caret(pos));
             };
             let prev_end = Pos::new(prev.id, prev.char_len());
             match prev.kind {
-                BlockKind::Raw => Ok(Selection::caret(prev_end)),
+                ref k if k.is_isolated() || kind.is_isolated() => Ok(Selection::caret(prev_end)),
                 BlockKind::Divider => {
                     let prev_id = prev.id;
                     ed.merge_next(prev_id)?;
@@ -586,7 +782,7 @@ impl Editor {
                 return ed.delete_selection_inner().map(Selection::caret);
             }
             let pos = ed.sel.head;
-            let target = ed.motion_target(
+            let mut target = ed.motion_target(
                 pos,
                 if word {
                     Motion::WordRight
@@ -594,11 +790,31 @@ impl Editor {
                     Motion::Right
                 },
             );
-            if target.block != pos.block && ed.block(target.block)?.kind == BlockKind::Raw {
+            if target.block == pos.block {
+                target.offset = target.offset.min(ed.cell_bounds(pos).1);
+            } else if ed.block(target.block)?.kind.is_isolated()
+                || matches!(ed.block(target.block)?.kind, BlockKind::FootnoteDef { .. })
+                || ed.block(pos.block)?.kind.is_isolated()
+            {
                 return Ok(Selection::caret(pos));
             }
             ed.delete_range(pos, target).map(Selection::caret)
         });
+    }
+
+    /// The text `pos` can edit without crossing a separator: its cell in a table, else its whole block.
+    pub fn cell_bounds(&self, pos: Pos) -> (usize, usize) {
+        let Some(b) = self.doc.get(pos.block) else {
+            return (0, 0);
+        };
+        if !matches!(b.kind, BlockKind::Table(_)) {
+            return (0, b.char_len());
+        }
+        let (row, col) = table::cell_at(&b.text, pos.offset);
+        table::grid(&b.text)
+            .get(row)
+            .and_then(|r| r.get(col))
+            .map_or((0, 0), |c| (c.start, c.end))
     }
 
     /// Deletes the selection (Cut, after the text was copied).
@@ -617,7 +833,7 @@ impl Editor {
         self.edit(EditKind::Other, now, |ed| {
             for i in blocks {
                 let b = &ed.doc.blocks()[i];
-                if !b.kind.is_text() {
+                if !b.kind.converts() {
                     continue;
                 }
                 let id = b.id;
@@ -630,9 +846,12 @@ impl Editor {
         });
     }
 
-    /// Ctrl+Enter: checks or unchecks the selected checklist items; other text blocks become unchecked
+    /// Ctrl+Enter: leaves a source block ([`Editor::leave_source`]); elsewhere checks or unchecks the selected checklist items; other text blocks become unchecked
     /// checklist items.
     pub fn toggle_checked(&mut self, now: f64) {
+        if self.sel.is_caret() && self.leave_source(now) {
+            return;
+        }
         let blocks = self.selected_block_indices();
         self.edit(EditKind::Other, now, |ed| {
             for i in blocks {
@@ -645,7 +864,7 @@ impl Editor {
                         ordered: *ordered,
                         checked: Some(!c),
                     },
-                    k if k.is_text() => BlockKind::ListItem {
+                    k if k.converts() => BlockKind::ListItem {
                         ordered: false,
                         checked: Some(false),
                     },
@@ -659,8 +878,11 @@ impl Editor {
     }
 
     /// Tab (`delta` 1) and Shift+Tab (`delta` -1) on the selected list items. An item can be at most one
-    /// level deeper than the list item before it.
+    /// level deeper than the list item before it. In code, they indent the lines.
     pub fn indent(&mut self, delta: i8, now: f64) {
+        if self.indent_code(delta, now) {
+            return;
+        }
         let blocks = self.selected_block_indices();
         self.edit(EditKind::Other, now, |ed| {
             for i in blocks {
@@ -669,7 +891,9 @@ impl Editor {
                     continue;
                 }
                 let max = match i.checked_sub(1).map(|p| &ed.doc.blocks()[p]) {
-                    Some(prev) if prev.kind.nests() => prev.indent.saturating_add(1),
+                    Some(prev) if prev.kind.nests() && prev.depth == b.depth => {
+                        prev.indent.saturating_add(1)
+                    }
                     _ => 0,
                 };
                 let to = (i16::from(b.indent) + i16::from(delta)).clamp(0, i16::from(max));
@@ -742,6 +966,7 @@ impl Editor {
             b.kind == BlockKind::Paragraph && b.text.is_empty(),
             b.char_len(),
         );
+        let new_depth = max_depth_after(b);
         let divider = if empty_paragraph {
             self.set_kind_op(caret.block, BlockKind::Divider)?;
             self.set_indent_op(caret.block, 0)?;
@@ -754,6 +979,7 @@ impl Editor {
                 new_block,
                 new_kind: BlockKind::Divider,
                 new_indent: 0,
+                new_depth,
             })?;
             new_block
         };
@@ -764,8 +990,50 @@ impl Editor {
             new_block: para,
             new_kind: BlockKind::Paragraph,
             new_indent: 0,
+            new_depth,
         })?;
         Ok(Pos::new(para, 0))
+    }
+
+    /// Inserts a block at the caret: in place of an empty paragraph, otherwise after the caret's block (a
+    /// picture dropped or a table inserted from a menu). See [`BlockAction::Insert`].
+    pub fn insert_block(&mut self, block: NewBlock, now: f64) {
+        self.edit(EditKind::Other, now, |ed| {
+            let caret = ed.delete_selection_inner()?;
+            ed.block_at(caret, block).map(Selection::caret)
+        });
+    }
+
+    fn block_at(&mut self, caret: Pos, block: NewBlock) -> Result<Pos, OpError> {
+        let idx = self
+            .doc
+            .index_of(caret.block)
+            .ok_or(OpError::NoSuchBlock(caret.block))?;
+        let b = &self.doc.blocks()[idx];
+        let replace = b.kind == BlockKind::Paragraph && b.text.is_empty();
+        let depth = if replace { b.depth } else { max_depth_after(b) };
+        let id = self.doc.new_id();
+        let mut block = block.depth(depth);
+        spans::normalize(&mut block.spans);
+        // Somewhere to go on typing after a block that Enter doesn't leave.
+        let needs_after = block.kind.is_isolated() && idx + 1 == self.doc.len();
+        self.run(Op::InsertBlock {
+            at: idx + 1,
+            id,
+            block,
+        })?;
+        if needs_after {
+            let after = self.doc.new_id();
+            self.run(Op::InsertBlock {
+                at: idx + 2,
+                id: after,
+                block: NewBlock::new(BlockKind::Paragraph, "").depth(depth),
+            })?;
+        }
+        if replace {
+            self.remove_op(idx)?;
+        }
+        Ok(Pos::new(id, 0))
     }
 
     /// Checks or unchecks one checklist item (a click on its box). The selection doesn't move.
@@ -798,6 +1066,9 @@ impl Editor {
             ed.delete_text(from.block, from.offset, to.offset)?;
             match action {
                 BlockAction::Kind(kind) => {
+                    if !ed.block(from.block)?.kind.converts() {
+                        return Err(OpError::Mismatch);
+                    }
                     if !kind.nests() {
                         ed.set_indent_op(from.block, 0)?;
                     }
@@ -805,24 +1076,56 @@ impl Editor {
                     Ok(Selection::caret(from))
                 }
                 BlockAction::Divider => ed.divider_at(from).map(Selection::caret),
+                BlockAction::Insert(block) => ed.block_at(from, block).map(Selection::caret),
+                BlockAction::Wrap(kind) => ed.wrap_block(from, kind).map(Selection::caret),
+                BlockAction::Footnote => {
+                    let at = ed.footnote_at(from)?;
+                    let end = inline::tokens(ed.block(at.block)?)
+                        .iter()
+                        .find(|f| f.start == at.offset)
+                        .map_or(at.offset, |f| f.end);
+                    Ok(Selection::caret(Pos::new(at.block, end)))
+                }
             }
         });
     }
 
     /// The selection as blocks: the selected part of each block, with its kind, marks and indent.
     pub fn selected_fragment(&self) -> Vec<NewBlock> {
-        let mut out = Vec::new();
-        for i in self.selected_block_indices() {
+        let mut out: Vec<NewBlock> = Vec::new();
+        let blocks = self.selected_block_indices();
+        let base = blocks
+            .iter()
+            .map(|&i| self.doc.blocks()[i].depth)
+            .min()
+            .unwrap_or(0);
+        let single = blocks.len() == 1;
+        for i in blocks {
             let b = &self.doc.blocks()[i];
             let Some((from, to, _)) = self.sel.range_in_block(&self.doc, i) else {
                 continue;
             };
+            // A selection that only reaches the start of a table or some code doesn't take it.
+            if !single && b.kind.is_isolated() && from == to && b.char_len() > 0 {
+                continue;
+            }
+            if !single && matches!(b.kind, BlockKind::Table(_)) {
+                out.push(with_only(b, from, to).depth(b.depth - base));
+                continue;
+            }
+            // Part of a table or of some code is text; the whole of it is the block.
+            let part = single && b.kind.is_isolated() && (from, to) != (0, b.char_len());
             let text = b.text[text::byte_of(&b.text, from)..text::byte_of(&b.text, to)].to_owned();
             out.push(NewBlock {
-                kind: b.kind.clone(),
+                kind: if part {
+                    BlockKind::Paragraph
+                } else {
+                    b.kind.clone()
+                },
                 text,
                 spans: spans::extract(&b.spans, from, to),
                 indent: b.indent,
+                depth: b.depth - base,
             });
         }
         out
@@ -854,46 +1157,74 @@ impl Editor {
                 }
                 Ok(len)
             };
+            if let Some(end) = ed.paste_cells(caret, blocks)? {
+                return Ok(Selection::caret(end));
+            }
             let n = blocks.len();
-            // Pasting into an empty paragraph gives it the first pasted block's kind.
             let target = ed.block(caret.block)?;
-            if target.char_len() == 0
-                && target.kind == BlockKind::Paragraph
-                && blocks[0].kind != BlockKind::Paragraph
-            {
+            if target.kind.is_isolated() {
+                // Code, a cell or a caption takes the text only.
+                let text: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+                return ed.insert_inner(&text.join("\n")).map(Selection::caret);
+            }
+            let (base, empty) = (
+                target.depth,
+                target.char_len() == 0 && target.kind == BlockKind::Paragraph,
+            );
+            // The first block's text joins the caret's block, unless it is a table, code… of its own.
+            let joins = empty || !blocks[0].kind.is_isolated();
+            if empty && blocks[0].kind != BlockKind::Paragraph {
+                // Pasting into an empty paragraph gives it the first pasted block's kind.
                 let first = &blocks[0];
                 ed.set_kind_op(caret.block, first.kind.clone())?;
                 if first.kind.nests() {
                     ed.set_indent_op(caret.block, first.indent)?;
                 }
             }
-            caret.offset += insert(ed, caret, &blocks[0])?;
-            if n == 1 {
-                return Ok(Selection::caret(caret));
+            if joins {
+                caret.offset += insert(ed, caret, &blocks[0])?;
+                if n == 1 {
+                    return Ok(Selection::caret(caret));
+                }
             }
-            // Split off the rest of the block; middle blocks go in between.
-            let tail = ed.split_at(caret)?;
-            let mut prev = caret.block;
-            for b in &blocks[1..n - 1] {
-                let len = ed.block(prev)?.char_len();
-                let id = ed.doc.new_id();
-                ed.run(Op::Split {
-                    block: prev,
-                    at: len,
-                    new_block: id,
-                    new_kind: b.kind.clone(),
-                    new_indent: if b.kind.nests() { b.indent } else { 0 },
-                })?;
-                insert(ed, Pos::new(id, 0), b)?;
-                prev = id;
-            }
+            // Split off the rest of the block; the other blocks go in between, and the last one's text
+            // joins the rest, unless it is a block of its own too.
             let last = &blocks[n - 1];
-            let end = insert(ed, tail, last)?;
-            if last.kind != ed.block(tail.block)?.kind && ed.block(tail.block)?.char_len() == end {
-                // The pasted block ends the paste whole: keep its kind.
-                ed.set_kind_op(tail.block, last.kind.clone())?;
+            let last_joins = !last.kind.is_isolated();
+            let whole = usize::from(joins)..if last_joins { n - 1 } else { n };
+            let tail = ed.split_at(caret)?;
+            ed.set_depth_op(tail.block, base)?;
+            let mut at = ed
+                .doc
+                .index_of(tail.block)
+                .ok_or(OpError::NoSuchBlock(tail.block))?;
+            let mut end = caret;
+            for b in &blocks[whole] {
+                let id = ed.doc.new_id();
+                let mut block = b.clone().depth(base.saturating_add(b.depth));
+                let len = text::char_len(&block.text);
+                block.spans.iter_mut().for_each(|s| s.end = s.end.min(len));
+                spans::normalize(&mut block.spans);
+                if !b.kind.nests() {
+                    block.indent = 0;
+                }
+                ed.run(Op::InsertBlock { at, id, block })?;
+                at += 1;
+                end = Pos::new(id, len);
             }
-            Ok(Selection::caret(Pos::new(tail.block, end)))
+            if !last_joins {
+                if ed.block(tail.block)?.char_len() == 0 {
+                    ed.remove_op(at)?;
+                }
+                return Ok(Selection::caret(end));
+            }
+            let len = insert(ed, tail, last)?;
+            if ed.block(tail.block)?.char_len() == len {
+                // The pasted block ends the paste whole: keep its kind and place.
+                ed.set_kind_op(tail.block, last.kind.clone())?;
+                ed.set_depth_op(tail.block, base.saturating_add(last.depth))?;
+            }
+            Ok(Selection::caret(Pos::new(tail.block, len)))
         });
     }
 
@@ -914,10 +1245,10 @@ impl Editor {
                 if m.start >= m.end || m.end > b.char_len() {
                     continue;
                 }
-                let text = if b.kind == BlockKind::Raw {
+                let text = if b.kind.is_source() {
                     with.to_owned()
                 } else {
-                    with.replace(['\n', '\r'], " ")
+                    with.replace(['\n', '\r', '\t'], " ")
                 };
                 let marks: Vec<Mark> = spans::marks_at(&b.spans, m.start)
                     .into_iter()
@@ -931,39 +1262,16 @@ impl Editor {
         });
     }
 
-    // ---- moving, deleting and duplicating blocks -------------------------------------------------------
-
-    /// Moves blocks `from..from + count` so the first ends at index `to`, then fixes list nesting around
-    /// them (an item can be at most one level deeper than the item above it).
-    fn move_range(&mut self, from: usize, count: usize, to: usize) -> Result<(), OpError> {
-        if from == to || count == 0 {
-            return Ok(());
-        }
-        let first = self.doc.blocks()[from].id;
-        self.run(Op::MoveBlocks {
-            first,
-            count,
-            from,
-            to,
-        })?;
-        // The moved blocks and the block after them, and the blocks around the place they left.
-        let last = self.doc.len().saturating_sub(1);
-        let mut fix: Vec<usize> = (to..=to + count).map(|i| i.min(last)).collect();
-        fix.extend([from.min(last), (from + count).min(last)]);
-        fix.sort_unstable();
-        fix.dedup();
-        for i in fix {
-            self.clamp_indent(i)?;
-        }
-        Ok(())
-    }
+    // ---- deleting and duplicating blocks (moving is in `containers`) -----------------------------------
 
     /// Lowers block `i`'s nesting to what the block above allows, and the following blocks after it.
-    fn clamp_indent(&mut self, i: usize) -> Result<(), OpError> {
+    pub(crate) fn clamp_indent(&mut self, i: usize) -> Result<(), OpError> {
         let mut i = i;
         while let Some(b) = self.doc.blocks().get(i) {
             let max = match i.checked_sub(1).map(|p| &self.doc.blocks()[p]) {
-                Some(prev) if prev.kind.nests() && b.kind.nests() => prev.indent.saturating_add(1),
+                Some(prev) if prev.kind.nests() && b.kind.nests() && prev.depth == b.depth => {
+                    prev.indent.saturating_add(1)
+                }
                 _ => 0,
             };
             if b.indent <= max {
@@ -976,164 +1284,12 @@ impl Editor {
         Ok(())
     }
 
-    /// `Alt+↑` / `Alt+↓`: moves the selected blocks one block up or down. The selection moves with them.
-    pub fn move_blocks(&mut self, up: bool, now: f64) {
-        let blocks = self.selected_block_indices();
-        let (Some(&a), Some(&b)) = (blocks.first(), blocks.last()) else {
-            return;
-        };
-        let count = b - a + 1;
-        let to = if up {
-            match a.checked_sub(1) {
-                Some(t) => t,
-                None => return,
-            }
-        } else if b + 1 < self.doc.len() {
-            a + 1
-        } else {
-            return;
-        };
-        self.edit(EditKind::Other, now, |ed| {
-            ed.move_range(a, count, to)?;
-            Ok(ed.sel)
-        });
-    }
-
-    /// The blocks of the section a heading starts: up to the next heading of the same or a higher level.
-    pub fn section_range(&self, heading: BlockId) -> Option<std::ops::Range<usize>> {
-        let i = self.doc.index_of(heading)?;
-        let BlockKind::Heading(level) = self.doc.blocks()[i].kind else {
-            return None;
-        };
-        let end = self.doc.blocks()[i + 1..]
-            .iter()
-            .position(|b| matches!(b.kind, BlockKind::Heading(l) if l <= level))
-            .map_or(self.doc.len(), |k| i + 1 + k);
-        Some(i..end)
-    }
-
-    /// The heading whose section holds the caret.
-    fn caret_section(&self) -> Option<BlockId> {
-        let at = self.doc.index_of(self.sel.head.block)?;
-        self.doc.blocks()[..=at]
-            .iter()
-            .rev()
-            .find(|b| matches!(b.kind, BlockKind::Heading(_)))
-            .map(|b| b.id)
-    }
-
-    /// Moves a section (a heading and its content) above the previous section of the same level, or below
-    /// the next one. Sections don't leave their parent: nothing happens at the first or last sibling.
-    /// `heading` is the caret's section when `None`.
-    pub fn move_section(&mut self, heading: Option<BlockId>, up: bool, now: f64) {
-        let Some(h) = heading.or_else(|| self.caret_section()) else {
-            return;
-        };
-        let Some(range) = self.section_range(h) else {
-            return;
-        };
-        let BlockKind::Heading(level) = self.doc.blocks()[range.start].kind else {
-            return;
-        };
-        let sibling =
-            |b: &crate::model::Block| matches!(b.kind, BlockKind::Heading(l) if l <= level);
-        let to = if up {
-            let Some(p) = self.doc.blocks()[..range.start].iter().rposition(sibling) else {
-                return;
-            };
-            if self.doc.blocks()[p].kind != BlockKind::Heading(level) {
-                return;
-            }
-            p
-        } else {
-            let Some(next) = self.doc.blocks().get(range.end) else {
-                return;
-            };
-            if next.kind != BlockKind::Heading(level) {
-                return;
-            }
-            let Some(next_range) = self.section_range(next.id) else {
-                return;
-            };
-            next_range.end - range.len()
-        };
-        let (from, count) = (range.start, range.len());
-        self.edit(EditKind::Other, now, |ed| {
-            ed.move_range(from, count, to)?;
-            Ok(ed.sel)
-        });
-    }
-
-    /// Moves a section so it starts right before block `before` (`None`: at the end), for dragging in the
-    /// outline. Nothing happens when `before` is inside the section.
-    pub fn move_section_to(&mut self, heading: BlockId, before: Option<BlockId>, now: f64) {
-        let Some(range) = self.section_range(heading) else {
-            return;
-        };
-        let target = match before {
-            Some(b) => match self.doc.index_of(b) {
-                Some(t) => t,
-                None => return,
-            },
-            None => self.doc.len(),
-        };
-        if range.contains(&target) || target == range.end {
-            return;
-        }
-        let to = if target > range.start {
-            target - range.len()
-        } else {
-            target
-        };
-        let (from, count) = (range.start, range.len());
-        self.edit(EditKind::Other, now, |ed| {
-            ed.move_range(from, count, to)?;
-            Ok(ed.sel)
-        });
-    }
-
-    /// Moves blocks `first..=last` so they start right before `before` (`None`: at the end), for dragging
-    /// a block's handle. Nothing happens when `before` is one of them.
-    pub fn move_blocks_to(
-        &mut self,
-        first: BlockId,
-        last: BlockId,
-        before: Option<BlockId>,
-        now: f64,
-    ) {
-        let (Some(a), Some(b)) = (self.doc.index_of(first), self.doc.index_of(last)) else {
-            return;
-        };
-        let (a, b) = (a.min(b), a.max(b));
-        let target = match before {
-            Some(id) => match self.doc.index_of(id) {
-                Some(t) => t,
-                None => return,
-            },
-            None => self.doc.len(),
-        };
-        if (a..=b + 1).contains(&target) {
-            return;
-        }
-        let count = b - a + 1;
-        let to = if target > a { target - count } else { target };
-        self.edit(EditKind::Other, now, |ed| {
-            ed.move_range(a, count, to)?;
-            Ok(ed.sel)
-        });
-    }
-
-    fn remove_op(&mut self, at: usize) -> Result<(), OpError> {
+    pub(crate) fn remove_op(&mut self, at: usize) -> Result<(), OpError> {
         let b = &self.doc.blocks()[at];
         let op = Op::RemoveBlock {
             at,
             id: b.id,
-            block: NewBlock {
-                kind: b.kind.clone(),
-                text: b.text.clone(),
-                spans: b.spans.clone(),
-                indent: b.indent,
-            },
+            block: NewBlock::from(b),
         };
         self.run(op)
     }
@@ -1141,10 +1297,10 @@ impl Editor {
     /// Deletes the selected blocks whole (the block menu). The caret goes to the block that took their
     /// place; deleting every block leaves one empty paragraph.
     pub fn delete_blocks(&mut self, now: f64) {
-        let blocks = self.selected_block_indices();
-        let (Some(&a), Some(&b)) = (blocks.first(), blocks.last()) else {
+        let Some(range) = self.selected_groups() else {
             return;
         };
+        let (a, b) = (range.start, range.end - 1);
         self.edit(EditKind::Other, now, |ed| {
             if b - a + 1 == ed.doc.len() {
                 let id = ed.doc.new_id();
@@ -1165,20 +1321,15 @@ impl Editor {
 
     /// Inserts a copy of the selected blocks after them, and selects the copy.
     pub fn duplicate_blocks(&mut self, now: f64) {
-        let blocks = self.selected_block_indices();
-        let (Some(&a), Some(&b)) = (blocks.first(), blocks.last()) else {
+        let Some(range) = self.selected_groups() else {
             return;
         };
+        let (a, b) = (range.start, range.end - 1);
         self.edit(EditKind::Other, now, |ed| {
             let mut ids = Vec::new();
             for (k, i) in (a..=b).enumerate() {
                 let src = &ed.doc.blocks()[i];
-                let block = NewBlock {
-                    kind: src.kind.clone(),
-                    text: src.text.clone(),
-                    spans: src.spans.clone(),
-                    indent: src.indent,
-                };
+                let block = NewBlock::from(src);
                 let id = ed.doc.new_id();
                 ed.run(Op::InsertBlock {
                     at: b + 1 + k,
@@ -1257,84 +1408,17 @@ impl Editor {
         });
     }
 
-    // ---- replacing the document ------------------------------------------------------------------------
-
-    /// Makes the document's content that of `new` (read again after another program changed the file), as
-    /// one undo step. Unchanged blocks keep their ids, and the selection stays on the text it was on;
-    /// where that block is gone, it goes to the block now in its place. Returns whether anything changed.
-    pub fn replace_document(&mut self, new: &Document, now: f64) -> bool {
-        let old_index = |p: Pos| (self.doc.index_of(p.block).unwrap_or(0), p);
-        let (anchor, head) = (old_index(self.sel.anchor), old_index(self.sel.head));
-        let changed = self.edit(EditKind::Other, now, |ed| {
-            if ed.doc.front_matter != new.front_matter {
-                ed.run(Op::SetFrontMatter {
-                    from: ed.doc.front_matter.clone(),
-                    to: new.front_matter.clone(),
-                })?;
-            }
-            let pairs = crate::diff::match_blocks(ed.doc.blocks(), new.blocks());
-            let old_ids: Vec<BlockId> = ed.doc.blocks().iter().map(|b| b.id).collect();
-            let kept: std::collections::HashSet<usize> = pairs.iter().flatten().copied().collect();
-            // At least one block is kept, so the document never becomes empty.
-            for (at, id) in old_ids.iter().enumerate().rev() {
-                if !kept.contains(&at) {
-                    let block = ed.block(*id)?.to_new();
-                    ed.run(Op::RemoveBlock { at, id: *id, block })?;
-                }
-            }
-            let mut sel = [anchor.1, head.1];
-            for (at, (b, old)) in new.blocks().iter().zip(&pairs).enumerate() {
-                let Some(id) = old.and_then(|i| old_ids.get(i).copied()) else {
-                    let id = ed.doc.new_id();
-                    let block = b.to_new();
-                    ed.run(Op::InsertBlock { at, id, block })?;
-                    continue;
-                };
-                let (from, old_end, new_end) =
-                    crate::diff::changed_range(&ed.block(id)?.text, &b.text);
-                ed.delete_text(id, from, old_end)?;
-                if from < new_end {
-                    let text = b.text
-                        [text::byte_of(&b.text, from)..text::byte_of(&b.text, new_end)]
-                        .to_owned();
-                    ed.run(Op::InsertText {
-                        block: id,
-                        at: from,
-                        text,
-                        spans: spans::extract(&b.spans, from, new_end),
-                    })?;
-                }
-                ed.set_spans_op(id, b.spans.clone())?;
-                ed.set_kind_op(id, b.kind.clone())?;
-                ed.set_indent_op(id, b.indent)?;
-                for p in sel.iter_mut().filter(|p| p.block == id) {
-                    if p.offset >= old_end {
-                        p.offset = p.offset - old_end + new_end;
-                    } else {
-                        p.offset = p.offset.min(new_end);
-                    }
-                }
-            }
-            let place = |ed: &Self, p: Pos, was: usize| {
-                if ed.doc.get(p.block).is_some() {
-                    return ed.clamp(p);
-                }
-                let at = was.min(ed.doc.len() - 1);
-                Pos::new(ed.doc.blocks()[at].id, 0)
-            };
-            Ok(Selection {
-                anchor: place(ed, sel[0], anchor.0),
-                head: place(ed, sel[1], head.0),
-            })
-        });
-        self.typing_marks = None;
-        changed
-    }
-
     // ---- Markdown shortcuts ---------------------------------------------------------------------------
 
     fn apply_input_rules(&mut self, now: f64) {
         let pos = self.sel.head;
+        let after_space = self
+            .doc
+            .get(pos.block)
+            .is_some_and(|b| b.text.ends_with(' '));
+        if after_space && self.math_fence(now) {
+            return;
+        }
         let Some(b) = self.doc.get(pos.block) else {
             return;
         };
@@ -1351,15 +1435,36 @@ impl Editor {
             let n = pos.offset;
             self.edit(EditKind::Other, now, |ed| {
                 ed.delete_text(pos.block, 0, n)?;
+                if !kind.nests() {
+                    ed.set_indent_op(pos.block, 0)?;
+                }
                 ed.set_kind_op(pos.block, kind)?;
                 Ok(Selection::caret(Pos::new(pos.block, 0)))
             });
-        } else if typed == '-' && b.kind == BlockKind::Paragraph && b.text == "---" {
+            return;
+        }
+        if typed == '-' && b.kind == BlockKind::Paragraph && b.text == "---" {
             self.edit(EditKind::Other, now, |ed| {
                 ed.delete_text(pos.block, 0, 3)?;
                 ed.divider_at(Pos::new(pos.block, 0)).map(Selection::caret)
             });
-        } else if let Some((open, close, delim_len, mark)) = inline_rule(&chars, pos.offset) {
+            return;
+        }
+        // Inline rules look back to the start of the cell in a table.
+        let from = self.cell_bounds(pos).0;
+        let marks = spans::marks_at(&b.spans, pos.offset - 1);
+        let literal = marks.iter().any(|m| matches!(m, Mark::Code | Mark::Raw));
+        if !literal && let Some(start) = inline::completed(&chars, from, pos.offset) {
+            // `$x$`, `[^1]`, `[[Note]]`: from here on an element, kept as its source.
+            let spans = spans::with_mark(&b.spans, start, pos.offset, &Mark::Raw, true);
+            self.edit(EditKind::Other, now, |ed| {
+                ed.set_spans_op(pos.block, spans)?;
+                Ok(Selection::caret(pos))
+            });
+        } else if let Some((open, close, delim_len, mark)) =
+            inline_rule(&chars[from..], pos.offset - from)
+        {
+            let (open, close) = (open + from, close + from);
             let rest = self
                 .active_marks()
                 .into_iter()
@@ -1393,6 +1498,31 @@ impl Editor {
     }
 }
 
+/// A table with only the text of `from..to` left in its cells, for copying part of it with other blocks.
+fn with_only(b: &crate::model::Block, from: usize, to: usize) -> NewBlock {
+    let mut out = NewBlock::from(b);
+    for (a, z) in cells_between(&b.text, 0, b.char_len()).into_iter().rev() {
+        for (a, z) in [(a.max(to), z), (a, z.min(from))] {
+            if a < z {
+                out.spans = spans::after_delete(&out.spans, a, z);
+                let bytes = text::byte_of(&out.text, a)..text::byte_of(&out.text, z);
+                out.text.replace_range(bytes, "");
+            }
+        }
+    }
+    out
+}
+
+/// The parts of a table's text in `from..to`, one per cell, without the separators; empty ones left out.
+fn cells_between(text: &str, from: usize, to: usize) -> Vec<(usize, usize)> {
+    table::grid(text)
+        .into_iter()
+        .flatten()
+        .map(|c| (c.start.max(from), c.end.min(to)))
+        .filter(|(a, z)| a < z)
+        .collect()
+}
+
 /// The block kind a typed prefix (ending with the space just typed) turns a block into.
 fn block_rule(prefix: &str, kind: &BlockKind) -> Option<BlockKind> {
     let bullet = BlockKind::ListItem {
@@ -1412,6 +1542,7 @@ fn block_rule(prefix: &str, kind: &BlockKind) -> Option<BlockKind> {
             "[] " | "[ ] " => Some(task(false)),
             "[x] " | "[X] " => Some(task(true)),
             "> " => Some(BlockKind::Quote),
+            _ if prefix.starts_with("[!") => typed_callout(prefix),
             _ => {
                 let digits = prefix
                     .strip_suffix(". ")
@@ -1425,6 +1556,8 @@ fn block_rule(prefix: &str, kind: &BlockKind) -> Option<BlockKind> {
                 })
             }
         },
+        // "> [!note] " typed in order: "> " made a quote.
+        BlockKind::Quote => typed_callout(prefix),
         // "- [ ] " typed in order: "- " made a bullet, then "[ ] " makes it a task.
         BlockKind::ListItem { checked: None, .. } => match prefix {
             "[] " | "[ ] " => Some(task(false)),

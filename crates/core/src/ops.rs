@@ -30,15 +30,18 @@ pub enum Op {
         new_block: BlockId,
         new_kind: BlockKind,
         new_indent: u8,
+        new_depth: u8,
     },
     /// Appends `next` (the block right after `block`) to `block` and removes it. `at` is the char length of
-    /// `block` before the merge; `next_kind` and `next_indent` describe `next`, for the inverse.
+    /// `block` before the merge; `next_kind`, `next_indent` and `next_depth`
+    /// describe `next`, for the inverse.
     Merge {
         block: BlockId,
         at: usize,
         next: BlockId,
         next_kind: BlockKind,
         next_indent: u8,
+        next_depth: u8,
     },
     SetKind {
         block: BlockId,
@@ -46,6 +49,12 @@ pub enum Op {
         to: BlockKind,
     },
     SetIndent {
+        block: BlockId,
+        from: u8,
+        to: u8,
+    },
+    /// Puts a block in or out of a callout or footnote definition.
+    SetDepth {
         block: BlockId,
         from: u8,
         to: u8,
@@ -132,12 +141,14 @@ impl Op {
                 new_block,
                 new_kind,
                 new_indent,
+                new_depth,
             } => Op::Merge {
                 block,
                 at,
                 next: new_block,
                 next_kind: new_kind,
                 next_indent: new_indent,
+                next_depth: new_depth,
             },
             Op::Merge {
                 block,
@@ -145,12 +156,14 @@ impl Op {
                 next,
                 next_kind,
                 next_indent,
+                next_depth,
             } => Op::Split {
                 block,
                 at,
                 new_block: next,
                 new_kind: next_kind,
                 new_indent: next_indent,
+                new_depth: next_depth,
             },
             Op::SetKind { block, from, to } => Op::SetKind {
                 block,
@@ -158,6 +171,11 @@ impl Op {
                 to: from,
             },
             Op::SetIndent { block, from, to } => Op::SetIndent {
+                block,
+                from: to,
+                to: from,
+            },
+            Op::SetDepth { block, from, to } => Op::SetDepth {
                 block,
                 from: to,
                 to: from,
@@ -231,6 +249,7 @@ impl Op {
                 new_block,
                 new_kind,
                 new_indent,
+                new_depth,
             } => {
                 let idx = idx_of(doc, *block)?;
                 if *at > doc.blocks()[idx].char_len() {
@@ -252,6 +271,7 @@ impl Op {
                         text: tail,
                         spans: tail_spans,
                         indent: *new_indent,
+                        depth: *new_depth,
                         rev: 0,
                     },
                 );
@@ -262,12 +282,14 @@ impl Op {
                 next,
                 next_kind,
                 next_indent,
+                next_depth,
             } => {
                 let idx = idx_of(doc, *block)?;
                 let n = doc.blocks().get(idx + 1).ok_or(OpError::Mismatch)?;
                 if n.id != *next
                     || n.kind != *next_kind
                     || n.indent != *next_indent
+                    || n.depth != *next_depth
                     || doc.blocks()[idx].char_len() != *at
                 {
                     return Err(OpError::Mismatch);
@@ -290,6 +312,13 @@ impl Op {
                     return Err(OpError::Mismatch);
                 }
                 doc.block_mut(idx).indent = *to;
+            }
+            Op::SetDepth { block, from, to } => {
+                let idx = idx_of(doc, *block)?;
+                if doc.blocks()[idx].depth != *from {
+                    return Err(OpError::Mismatch);
+                }
+                doc.block_mut(idx).depth = *to;
             }
             Op::SetSpans { block, from, to } => {
                 let idx = idx_of(doc, *block)?;
@@ -331,6 +360,7 @@ impl Op {
                         text: block.text.clone(),
                         spans: block.spans.clone(),
                         indent: block.indent,
+                        depth: block.depth,
                         rev: 0,
                     },
                 );
@@ -341,7 +371,8 @@ impl Op {
                     && b.kind == block.kind
                     && b.text == block.text
                     && b.spans == block.spans
-                    && b.indent == block.indent;
+                    && b.indent == block.indent
+                    && b.depth == block.depth;
                 // A document always keeps one block.
                 if !same || doc.len() < 2 {
                     return Err(OpError::Mismatch);

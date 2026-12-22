@@ -4,18 +4,68 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use egui::{Id, RichText, Ui};
+use egui::{Id, Key, Modifiers, RichText, Ui};
 use feuillet_store::Entry;
 
 use crate::i18n::tr;
+use crate::palette::folder_name;
 
 /// Seconds between rescans of the library folder.
 const RESCAN: f64 = 3.0;
+/// Rows drawn above and below those in view.
+const MARGIN: usize = 8;
+/// How far each folder level is indented.
+const INDENT: f32 = 14.0;
 
 #[derive(Debug)]
 pub enum Action {
     Open(PathBuf),
     New,
+    Rename(PathBuf),
+    Trash(PathBuf),
+    ToggleFavourite(PathBuf),
+    /// Another library folder, used before.
+    Library(PathBuf),
+    ChooseLibrary,
+}
+
+/// What the preferences have for the sidebar.
+#[derive(Clone, Copy, Debug)]
+pub struct Shelf<'a> {
+    pub favourites: &'a [PathBuf],
+    pub recent: &'a [PathBuf],
+    pub libraries: &'a [PathBuf],
+}
+
+/// Recent documents listed.
+const RECENT_SHOWN: usize = 5;
+
+/// A line of the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row {
+    /// The favourites, the recent documents or the whole library: folds like a folder.
+    Section(Section),
+    /// A document (by its number) in one of the first two.
+    Short(usize),
+    /// An entry (by its number) of the library's tree.
+    Tree(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Section {
+    Favourites,
+    Recent,
+    All,
+}
+
+impl Section {
+    fn name(self) -> &'static str {
+        match self {
+            Section::Favourites => tr("Favourites"),
+            Section::Recent => tr("Recent"),
+            Section::All => tr("All documents"),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -24,8 +74,13 @@ pub struct Library {
     entries: Vec<Entry>,
     scanned_at: Option<f64>,
     folded: HashSet<PathBuf>,
+    folded_sections: HashSet<Section>,
     /// Move keyboard focus to the current document's row on the next frame.
     focus_pending: bool,
+    /// The row with the keyboard focus last frame.
+    focused: Option<Id>,
+    /// Its document.
+    focused_doc: Option<PathBuf>,
 }
 
 impl Library {
@@ -35,7 +90,10 @@ impl Library {
             entries: Vec::new(),
             scanned_at: None,
             folded: HashSet::new(),
+            folded_sections: HashSet::new(),
             focus_pending: false,
+            focused: None,
+            focused_doc: None,
         }
     }
 
@@ -53,7 +111,17 @@ impl Library {
         self.focus_pending = true;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, current: Option<&Path>) -> Option<Action> {
+    /// The document of the row with the keyboard focus.
+    pub fn focused(&self) -> Option<&Path> {
+        self.focused_doc.as_deref()
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        current: Option<&Path>,
+        shelf: &Shelf<'_>,
+    ) -> Option<Action> {
         let now = ui.input(|i| i.time);
         if self.scanned_at.is_none_or(|t| now - t >= RESCAN) {
             self.entries = feuillet_store::scan(&self.root);
@@ -62,12 +130,28 @@ impl Library {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs_f64(RESCAN));
         let mut action = None;
-        let title = self.root.file_name().map_or_else(
-            || self.root.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
         ui.horizontal(|ui| {
-            ui.strong(title);
+            let title = RichText::new(folder_name(&self.root)).strong();
+            let r = ui
+                .menu_button(title, |ui| {
+                    for l in shelf.libraries.iter().filter(|l| **l != self.root) {
+                        let r = ui.button(folder_name(l));
+                        if r.on_hover_text(l.display().to_string()).clicked() {
+                            action = Some(Action::Library(l.clone()));
+                        }
+                    }
+                    if ui
+                        .button(crate::commands::Command::ChooseLibrary.name())
+                        .clicked()
+                    {
+                        action = Some(Action::ChooseLibrary);
+                    }
+                })
+                .response
+                .on_hover_text(self.root.display().to_string());
+            let name = format!("{} {}", tr("Library:"), folder_name(&self.root));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+            fold_arrow(ui, false);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let cmd = crate::commands::Command::NewDocument;
                 let tip = format!(
@@ -86,49 +170,184 @@ impl Library {
         if self.entries.is_empty() {
             ui.label(RichText::new(tr("No documents yet.")).weak());
         }
-        let mut hidden_below: Option<usize> = None;
-        let mut focus_target: Option<Id> = None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for e in &self.entries {
-                if let Some(d) = hidden_below {
-                    if e.depth > d {
-                        continue;
-                    }
-                    hidden_below = None;
+        // The favourites and recent documents that are in this library, then its tree.
+        let find = |p: &PathBuf| self.entries.iter().position(|e| !e.is_dir && e.path == *p);
+        let favourites: Vec<usize> = shelf.favourites.iter().filter_map(find).collect();
+        let recent: Vec<usize> = shelf
+            .recent
+            .iter()
+            .filter(|p| Some(p.as_path()) != current)
+            .filter_map(find)
+            .take(RECENT_SHOWN)
+            .collect();
+        let mut rows: Vec<Row> = Vec::new();
+        for (section, docs) in [
+            (Section::Favourites, &favourites),
+            (Section::Recent, &recent),
+        ] {
+            if !docs.is_empty() {
+                rows.push(Row::Section(section));
+                if !self.folded_sections.contains(&section) {
+                    rows.extend(docs.iter().map(|&i| Row::Short(i)));
                 }
-                ui.horizontal(|ui| {
-                    ui.add_space(e.depth as f32 * 14.0);
-                    if e.is_dir {
-                        let folded = self.folded.contains(&e.path);
-                        fold_arrow(ui, folded);
-                        let r = ui.selectable_label(false, &e.name);
-                        r.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::TreeItem, true, &e.name)
-                        });
-                        ui.ctx().accesskit_node_builder(r.id, |n| {
-                            n.set_expanded(!folded);
-                        });
-                        if r.clicked() && !self.folded.remove(&e.path) {
-                            self.folded.insert(e.path.clone());
-                        }
-                        if folded {
-                            hidden_below = Some(e.depth);
-                        }
-                    } else {
-                        // Line up with folder names, which follow an arrow.
-                        ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                        let open = current == Some(e.path.as_path());
-                        let r = ui.selectable_label(open, &e.name);
-                        if open || focus_target.is_none() {
+            }
+        }
+        if !rows.is_empty() {
+            rows.push(Row::Section(Section::All));
+        }
+        if rows.is_empty() || !self.folded_sections.contains(&Section::All) {
+            // The rows not inside a folded folder.
+            let mut hidden_below: Option<usize> = None;
+            for (i, e) in self.entries.iter().enumerate() {
+                if hidden_below.is_some_and(|d| e.depth > d) {
+                    continue;
+                }
+                hidden_below = (e.is_dir && self.folded.contains(&e.path)).then_some(e.depth);
+                rows.push(Row::Tree(i));
+            }
+        }
+        let is_open = |i: usize| current == Some(self.entries[i].path.as_path());
+        // The open document's row in the tree, or the first document's.
+        let target = rows
+            .iter()
+            .position(|r| matches!(r, Row::Tree(i) if is_open(*i)))
+            .or_else(|| {
+                rows.iter().position(|r| match r {
+                    Row::Tree(i) | Row::Short(i) => !self.entries[*i].is_dir,
+                    Row::Section(_) => false,
+                })
+            });
+        let mut focus_target: Option<Id> = None;
+        let mut toggle = None;
+        let mut toggle_section = None;
+        let mut focused = None;
+        let mut focused_doc = None;
+
+        // Only the rows in view are drawn, and some around them for the arrow keys to go to.
+        let height = ui.spacing().interact_size.y;
+        let step = height + ui.spacing().item_spacing.y;
+        let mut area = egui::ScrollArea::vertical();
+        if self.focus_pending
+            && let Some(t) = target
+        {
+            let view = ui.available_height();
+            area = area.vertical_scroll_offset((t as f32 * step - view / 2.0).max(0.0));
+        }
+        area.show_viewport(ui, |ui, view| {
+            ui.set_height((rows.len() as f32 * step - ui.spacing().item_spacing.y).max(0.0));
+            let first = ((view.top() / step).floor().max(0.0) as usize).saturating_sub(MARGIN);
+            let last = ((view.bottom() / step).ceil().max(0.0) as usize + MARGIN).min(rows.len());
+            let first = first.min(last);
+            let top = ui.max_rect().top() + first as f32 * step;
+            let rect = egui::Rect::from_x_y_ranges(
+                ui.max_rect().x_range(),
+                top..=top + (last - first) as f32 * step,
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                // A row keeps its id, and so its focus, while the list scrolls.
+                ui.skip_ahead_auto_ids(first);
+                for (n, &row) in rows.iter().enumerate().take(last).skip(first) {
+                    let size = egui::vec2(ui.available_width(), height);
+                    let layout = egui::Layout::left_to_right(egui::Align::Center);
+                    ui.allocate_ui_with_layout(size, layout, |ui| {
+                        ui.set_min_height(height);
+                        let folding = match row {
+                            Row::Section(s) => Some((self.folded_sections.contains(&s), 0)),
+                            Row::Tree(i) if self.entries[i].is_dir => {
+                                let e = &self.entries[i];
+                                Some((self.folded.contains(&e.path), e.depth))
+                            }
+                            _ => None,
+                        };
+                        let r = match (folding, row) {
+                            (Some((folded, depth)), _) => {
+                                ui.add_space(depth as f32 * INDENT);
+                                fold_arrow(ui, folded);
+                                let (name, text) = match row {
+                                    Row::Section(s) => {
+                                        (s.name(), RichText::new(s.name()).small().strong())
+                                    }
+                                    Row::Tree(i) | Row::Short(i) => {
+                                        let name = self.entries[i].name.as_str();
+                                        (name, RichText::new(name))
+                                    }
+                                };
+                                let r = ui.selectable_label(false, text);
+                                r.widget_info(|| {
+                                    egui::WidgetInfo::labeled(egui::Role::TreeItem, true, name)
+                                });
+                                ui.ctx().accesskit_node_builder(r.id, |n| {
+                                    n.set_expanded(!folded);
+                                });
+                                if r.clicked() {
+                                    match row {
+                                        Row::Section(s) => toggle_section = Some(s),
+                                        Row::Tree(i) | Row::Short(i) => {
+                                            toggle = Some(self.entries[i].path.clone());
+                                        }
+                                    }
+                                }
+                                r
+                            }
+                            (None, Row::Tree(i) | Row::Short(i)) => {
+                                let e = &self.entries[i];
+                                let depth = if row == Row::Tree(i) { e.depth } else { 0 };
+                                ui.add_space(depth as f32 * INDENT);
+                                // Line up with folder names, which follow an arrow.
+                                ui.allocate_exact_size(
+                                    egui::vec2(10.0, 10.0),
+                                    egui::Sense::hover(),
+                                );
+                                let open = row == Row::Tree(i) && is_open(i);
+                                let r = ui.selectable_label(open, &e.name);
+                                if r.clicked() {
+                                    action = Some(Action::Open(e.path.clone()));
+                                }
+                                let favourite = favourites.contains(&i);
+                                r.context_menu(|ui| {
+                                    if let Some(a) = document_menu(ui, &e.path, favourite) {
+                                        action = Some(a);
+                                    }
+                                });
+                                if r.has_focus() {
+                                    focused_doc = Some(e.path.clone());
+                                    if ui.input_mut(|i| {
+                                        i.consume_key(Modifiers::NONE, Key::Delete)
+                                            || i.consume_key(Modifiers::MAC_CMD, Key::Backspace)
+                                    }) {
+                                        action = Some(Action::Trash(e.path.clone()));
+                                    }
+                                }
+                                r
+                            }
+                            (None, Row::Section(_)) => return,
+                        };
+                        if target == Some(n) {
                             focus_target = Some(r.id);
                         }
-                        if r.clicked() {
-                            action = Some(Action::Open(e.path.clone()));
+                        if r.has_focus() {
+                            // Follows the keys, and lets the wheel scroll away from the row.
+                            if self.focused != Some(r.id) {
+                                r.scroll_to_me(None);
+                            }
+                            focused = Some(r.id);
                         }
-                    }
-                });
-            }
+                    });
+                }
+            });
         });
+        self.focused = focused;
+        self.focused_doc = focused_doc;
+        if let Some(s) = toggle_section
+            && !self.folded_sections.remove(&s)
+        {
+            self.folded_sections.insert(s);
+        }
+        if let Some(path) = toggle
+            && !self.folded.remove(&path)
+        {
+            self.folded.insert(path);
+        }
         if std::mem::take(&mut self.focus_pending)
             && let Some(id) = focus_target
         {
@@ -136,6 +355,38 @@ impl Library {
         }
         action
     }
+}
+
+/// What can be done with a document, on its row's menu (right click).
+fn document_menu(ui: &mut Ui, path: &Path, favourite: bool) -> Option<Action> {
+    let mut action = None;
+    let path = || path.to_path_buf();
+    let star = if favourite {
+        tr("Remove from favourites")
+    } else {
+        tr("Add to favourites")
+    };
+    if ui.button(star).clicked() {
+        action = Some(Action::ToggleFavourite(path()));
+    }
+    if ui
+        .add(egui::Button::new(tr("Rename…")).shortcut_text("F2"))
+        .clicked()
+    {
+        action = Some(Action::Rename(path()));
+    }
+    let key = ui.ctx().format_shortcut(&if cfg!(target_os = "macos") {
+        egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Backspace)
+    } else {
+        egui::KeyboardShortcut::new(Modifiers::NONE, Key::Delete)
+    });
+    if ui
+        .add(egui::Button::new(tr("Move to the trash")).shortcut_text(key))
+        .clicked()
+    {
+        action = Some(Action::Trash(path()));
+    }
+    action
 }
 
 /// A small triangle: pointing right for a folded folder, down for an open one.

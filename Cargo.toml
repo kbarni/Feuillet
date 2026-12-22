@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/cli", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/cli", "crates/gui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -14,6 +14,7 @@ feuillet-core = { path = "crates/core" }
 feuillet-md = { path = "crates/md" }
 feuillet-store = { path = "crates/store" }
 feuillet-interop = { path = "crates/interop" }
+feuillet-math = { path = "crates/math" }
 # craft-libs: headless crates only, all at this one commit (design §5.5); moving it is its own change.
 craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-wordmodel = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
@@ -22,13 +23,30 @@ craft-markdown = { git = "https://github.com/storytold/craft-libs", rev = "c7f3c
 craft-odf = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["text"] }
 craft-html = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348", features = ["flow"] }
 craft-latex = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-xml = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-math = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
+craft-epub = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 directories = "6.0"
 nucleo-matcher = "0.3"
+# Folder names of the version history; already in the build through craft-libs.
+sha2 = "0.11"
 # PDF export (design §5.6, option A): typst compiled in-process, system fonts only (no embedded fonts).
 typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-layout = "0.15.1"
 typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fonts"] }
+# Highlighting of code blocks: what typst uses for the PDF (same versions and grammars, no C library).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
+# Formulas as bitmaps: the outlines typst lays out, filled (both are in typst's own tree already).
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+ttf-parser = "0.25"
+# Citations: the engine typst itself uses, with its bundled CSL styles and locales.
+hayagriva = "0.10.1"
+# Dates (CLAUDE.md rule 16): the modification time an EPUB must carry.
+chrono = { version = "0.4", default-features = false, features = ["now"] }
+# Clipboard HTML for smart paste (egui hands over text only); already in the build through egui-winit.
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"
@@ -37,6 +55,18 @@ rmcp = { version = "3.16", default-features = false, features = ["macros", "serv
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.55", default-features = false, features = ["rt"] }
+# Pictures in the page, decoded by the crates the exports already use; no network, no plugins.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+resvg = "0.47"
+# Pictures from the web (gui/src/web.rs, the app's only network code), with the system's certificates.
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# Opens a picture's file or folder with the system's own program.
+open = "5.4"
+# The system's trash (MIT): what `trash`, no longer maintained, was followed by.
+dua-trash = "0.1.0"
+# The trash of the desktop from inside a Flatpak; already in the build through rfd.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 # glow (OpenGL) instead of the default wgpu renderer: a much smaller binary. Web-only features are left out.
 eframe = { version = "0.38.1", default-features = false, features = [
     "accesskit",

@@ -5,6 +5,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Pos, Selection, Span};
 use feuillet_gui::app::App;
+use feuillet_gui::commands::{self, Command};
 
 fn harness(blocks: Vec<NewBlock>) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size([800.0, 600.0]).build_ui_state(
@@ -291,4 +292,77 @@ fn pasting_markdown_from_elsewhere_makes_blocks_but_plain_text_stays_plain() {
         "  2 * 3 = 6  ",
         "plain text is inserted exactly"
     );
+}
+
+fn html_harness(blocks: Vec<NewBlock>, html: &str) -> Harness<'static, App> {
+    let mut h = harness(blocks);
+    h.state_mut().html_clipboard = feuillet_gui::editor::HtmlClipboard::Fixed(html.to_owned());
+    h.run();
+    h
+}
+
+const WEB: &str = "<html><body><!--StartFragment--><h2>Résultats</h2><p>Du <b>gras</b> et un \
+                   <a href=\"https://example.org/\">lien</a>.</p><ul><li>un</li><li>deux</li></ul>\
+                   <p><img src=\"https://example.org/x.png\" alt=\"x\"></p><!--EndFragment--></body></html>";
+
+#[test]
+fn pasting_html_from_a_browser_makes_blocks_and_says_what_it_left_out() {
+    let mut h = html_harness(vec![para("")], WEB);
+    h.event(Event::Paste(
+        "Résultats\nDu gras et un lien.\nun\ndeux".to_owned(),
+    ));
+    h.run();
+    assert_eq!(block(&h, 0).kind, BlockKind::Heading(2));
+    assert_eq!(block(&h, 0).text, "Résultats");
+    let p = block(&h, 1);
+    assert!(p.spans.iter().any(|s| s.mark == Mark::Bold));
+    assert!(
+        p.spans
+            .iter()
+            .any(|s| s.mark == Mark::Link("https://example.org/".into()))
+    );
+    assert!(matches!(block(&h, 2).kind, BlockKind::ListItem { .. }));
+    assert!(
+        h.state().notice().is_some_and(|n| n.contains("images (1)")),
+        "{:?}",
+        h.state().notice()
+    );
+    // One paste is one undo step.
+    h.state_mut().view.editor.undo();
+    h.run();
+    assert_eq!(h.state().view.editor.doc().len(), 1);
+    assert_eq!(block(&h, 0).text, "");
+}
+
+#[test]
+fn plain_html_and_a_plain_paste_insert_the_text() {
+    // HTML that is only plain text: the text, exactly.
+    let mut h = html_harness(vec![para("")], "<span style=\"color:red\">  2 * 3  </span>");
+    h.event(Event::Paste("  2 * 3  ".to_owned()));
+    h.run();
+    assert_eq!(block(&h, 0).text, "  2 * 3  ");
+
+    // Ctrl+Shift+V ignores the HTML.
+    let mut h = html_harness(vec![para("")], WEB);
+    key(&mut h, Key::V, Modifiers::COMMAND | Modifiers::SHIFT);
+    h.event(Event::Paste("Résultats".to_owned()));
+    h.run();
+    assert_eq!(h.state().view.editor.doc().len(), 1);
+    assert_eq!(block(&h, 0).kind, BlockKind::Paragraph);
+    assert_eq!(block(&h, 0).text, "Résultats");
+}
+
+#[test]
+fn no_shortcut_belongs_to_two_commands() {
+    let mut seen: Vec<(egui::KeyboardShortcut, Command)> = Vec::new();
+    for c in commands::ALL {
+        // `Tab` and `Shift+Tab` do one thing in a table and another elsewhere.
+        if matches!(c, Command::Table(_)) {
+            continue;
+        }
+        let Some(s) = c.shortcut() else { continue };
+        let other = seen.iter().find(|(o, _)| *o == s);
+        assert!(other.is_none(), "{c:?} and {other:?}");
+        seen.push((s, c));
+    }
 }

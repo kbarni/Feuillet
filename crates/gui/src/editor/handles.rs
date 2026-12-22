@@ -16,30 +16,24 @@ const HANDLE_GAP: f32 = 10.0;
 
 impl EditorView {
     /// The block a document-space y falls in (blocks own the gap above them).
-    fn block_at_y(&self, y: f32) -> Option<usize> {
+    pub(super) fn block_at_y(&self, y: f32) -> Option<usize> {
         let blocks = self.layout.blocks();
         let i = blocks.partition_point(|b| b.top + b.height < y);
-        (i < blocks.len()).then_some(i)
+        (i..blocks.len()).find(|&i| !blocks[i].hidden)
     }
 
     /// Where a dragged block would land: the index of the block it goes before (`len`: the end).
-    fn drop_gap(&self, y: f32) -> usize {
+    pub(super) fn drop_gap(&self, y: f32) -> usize {
         self.layout
             .blocks()
             .iter()
-            .position(|b| y < b.top + b.height / 2.0)
+            .position(|b| !b.hidden && y < b.top + b.height / 2.0)
             .unwrap_or(self.layout.blocks().len())
     }
 
     fn handle_rect(&self, i: usize, tokens: &Tokens) -> Option<Rect> {
         let b = self.layout.blocks().get(i)?;
-        let row = b
-            .galley
-            .rows
-            .first()
-            .map_or(tokens.body_size * tokens.line_height, |r| {
-                r.max_y() - r.min_y()
-            });
+        let row = b.first_row_height(tokens.body_size * tokens.line_height);
         let left = self.origin.x - HANDLE_GAP - HANDLE_W;
         Some(Rect::from_min_size(
             pos2(left, self.origin.y + b.top),
@@ -92,29 +86,22 @@ impl EditorView {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             if let Some(p) = pointer {
                 let gap = self.drop_gap(p.y - origin.y);
+                let depth = self.drop_depth(gap, p.y - origin.y);
                 if let Some((_, target)) = &mut self.handle_drag {
-                    *target = Some(gap);
+                    *target = Some((gap, depth));
                 }
-                let blocks = self.layout.blocks();
-                let y = match blocks.get(gap) {
-                    Some(b) => b.top - tokens.block_gap / 2.0,
-                    None => blocks
-                        .last()
-                        .map_or(0.0, |b| b.top + b.height + tokens.block_gap / 2.0),
-                };
-                ui.painter().hline(
-                    self.origin.x..=self.origin.x + width,
-                    self.origin.y + y,
-                    Stroke::new(2.0, tokens.caret),
-                );
+                let (from, right) = self.drop_line(gap, depth, tokens);
+                let line = Stroke::new(2.0, tokens.caret);
+                ui.painter().hline(from.x..=right, from.y, line);
             }
         }
         if r.drag_stopped() {
             // The drop target as of the last frame of the drag: on release the pointer may be gone.
-            if let Some((id, Some(gap))) = self.handle_drag.take() {
+            if let Some((id, Some((gap, depth)))) = self.handle_drag.take() {
                 let before = self.layout.blocks().get(gap).map(|b| b.id);
                 let (first, last) = self.blocks_for(id);
-                self.editor.move_blocks_to(first, last, before, now);
+                self.editor
+                    .drop_blocks(first, last, before, Some(depth), now);
                 self.refocus = true;
             }
         } else if !r.dragged() && !r.is_pointer_button_down_on() {
@@ -168,6 +155,9 @@ impl EditorView {
                             Command::NumberedList,
                             Command::Checklist,
                             Command::Quote,
+                            Command::Callout,
+                            Command::Toggle,
+                            Command::CodeBlock,
                         ] {
                             if menu_entry(ui, cmd).clicked() {
                                 run = Some(cmd);
@@ -180,6 +170,7 @@ impl EditorView {
                         Command::DeleteBlocks,
                         Command::MoveUp,
                         Command::MoveDown,
+                        Command::CopyBlockLink,
                     ] {
                         if menu_entry(ui, cmd).clicked() {
                             run = Some(cmd);

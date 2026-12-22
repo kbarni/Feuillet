@@ -1,7 +1,12 @@
 //! Random edit sequences: the selection stays valid after each step, undoing everything gives back the
 //! original document, and redoing everything gives back the edited one.
 
-use feuillet_core::{BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection, Span};
+use feuillet_core::containers::callout;
+use feuillet_core::table::{self, Table};
+use feuillet_core::{
+    Align, Attrs, BlockId, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection,
+    TableAction, model,
+};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug)]
@@ -31,7 +36,53 @@ enum Cmd {
     DeleteBlocks,
     Duplicate,
     FrontMatter(Option<String>),
-    Reload(Document),
+    Insert(u8),
+    /// The commands of callouts, code blocks and footnotes.
+    Block(u8),
+    Drop((usize, usize, u8)),
+    InlineMath,
+    LeaveBlock,
+    EquationLabel(u8),
+    Command(usize),
+    ReplaceDocument(Document),
+    Image(u8),
+    Table(TableAction),
+    PasteTabs(String),
+    Caption(String, String),
+    LinkAnchor,
+    Complete((usize, usize)),
+}
+
+const TABLE_ACTIONS: [TableAction; 15] = [
+    TableAction::NextCell,
+    TableAction::PreviousCell,
+    TableAction::RowAbove,
+    TableAction::RowBelow,
+    TableAction::ColumnLeft,
+    TableAction::ColumnRight,
+    TableAction::DeleteRow,
+    TableAction::DeleteColumn,
+    TableAction::MoveRowUp,
+    TableAction::MoveRowDown,
+    TableAction::MoveColumnLeft,
+    TableAction::MoveColumnRight,
+    TableAction::SortAscending,
+    TableAction::SortDescending,
+    TableAction::Align(Align::Right),
+];
+
+/// The number of cells in each row of a table.
+fn shape(text: &str) -> Vec<usize> {
+    table::grid(text).iter().map(Vec::len).collect()
+}
+
+/// The tables of a document and their shapes.
+fn shapes(doc: &Document) -> Vec<(BlockId, Vec<usize>)> {
+    let tables = doc.blocks().iter();
+    tables
+        .filter(|b| matches!(b.kind, BlockKind::Table(_)))
+        .map(|b| (b.id, shape(&b.text)))
+        .collect()
 }
 
 fn cmd() -> impl Strategy<Value = Cmd> {
@@ -58,46 +109,97 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         Just(Cmd::DeleteBlocks),
         Just(Cmd::Duplicate),
         proptest::option::of("[a-z: ]{0,6}").prop_map(Cmd::FrontMatter),
-        disk_doc().prop_map(Cmd::Reload),
+        (0u8..6).prop_map(Cmd::Insert),
+        Just(Cmd::InlineMath),
+        Just(Cmd::LeaveBlock),
+        (0u8..3).prop_map(Cmd::EquationLabel),
+        (0usize..4).prop_map(Cmd::Command),
+        start_doc().prop_map(Cmd::ReplaceDocument),
+        (0u8..5).prop_map(Cmd::Image),
+        // Three of them, to have enough on the few tables there are.
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        prop::sample::select(TABLE_ACTIONS.to_vec()).prop_map(Cmd::Table),
+        "[a-c1-3\t\n]{1,8}".prop_map(Cmd::PasteTabs),
+        ("[a-c ]{0,4}", "[a-c:]{0,3}").prop_map(|(c, l)| Cmd::Caption(c, l)),
+        Just(Cmd::LinkAnchor),
+        (0usize..8, 0usize..12).prop_map(Cmd::Complete),
+        // More of these too: there are twelve of them.
+        (0u8..12).prop_map(Cmd::Block),
+        (0u8..12).prop_map(Cmd::Block),
+        (0usize..8, 0usize..9, 0u8..4).prop_map(Cmd::Drop),
     ]
 }
 
-/// A version of the document another program could have written: few letters, so some blocks match.
-fn disk_doc() -> impl Strategy<Value = Document> {
-    let block = ("[ab]{0,3}", 0u8..4, any::<bool>()).prop_map(|(text, kind, bold)| {
-        let (kind, indent) = match kind {
-            0 => (BlockKind::Heading(1), 0),
-            1 => (
-                BlockKind::ListItem {
-                    ordered: true,
-                    checked: None,
-                },
-                1,
-            ),
-            _ => (BlockKind::Paragraph, 0),
-        };
-        let spans = if bold {
-            vec![Span::new(0, 2, Mark::Bold)]
-        } else {
-            Vec::new()
-        };
-        NewBlock::new(kind, text).spans(spans).indent(indent)
-    });
-    (
-        prop::collection::vec(block, 1..6),
-        proptest::option::of("[a-z: ]{0,6}"),
-    )
-        .prop_map(|(blocks, fm)| {
-            let mut doc = Document::from_blocks(blocks);
-            doc.front_matter = fm;
-            doc
-        })
+/// One block of each kind that keeps its text to itself or holds other blocks.
+fn special(n: u8) -> NewBlock {
+    match n % 6 {
+        0 => NewBlock::new(
+            BlockKind::Callout {
+                kind: "note".into(),
+                folded: None,
+            },
+            "titre",
+        ),
+        1 => NewBlock::new(
+            BlockKind::Code {
+                info: "rust".into(),
+            },
+            "let a;\nb",
+        ),
+        2 => NewBlock::new(
+            BlockKind::Math {
+                attrs: Attrs::default(),
+            },
+            "x^2",
+        ),
+        3 => NewBlock::new(
+            BlockKind::Table(Table {
+                aligns: vec![Default::default(); 2],
+                ..Table::default()
+            }),
+            "a\tbc\n\té e",
+        ),
+        4 => NewBlock::new(
+            BlockKind::Image {
+                url: "i.png".into(),
+                attrs: Attrs::default(),
+            },
+            "cap",
+        ),
+        _ => NewBlock::new(BlockKind::FootnoteDef { label: "1".into() }, "note"),
+    }
 }
 
-fn start_doc() -> impl Strategy<Value = Document> {
-    prop::collection::vec("[a-zé ]{0,8}", 1..5).prop_map(|lines| {
-        Document::from_blocks(lines.into_iter().map(|l| (BlockKind::Paragraph, l)))
-    })
+pub fn start_doc() -> impl Strategy<Value = Document> {
+    let block = prop_oneof![
+        3 => "[a-zé ]{0,8}".prop_map(|l| NewBlock::new(BlockKind::Paragraph, l)),
+        1 => (0u8..6).prop_map(special),
+    ];
+    prop::collection::vec((block, 0u8..3), 1..6)
+        .prop_map(|blocks| Document::from_blocks(blocks.into_iter().map(|(b, d)| b.depth(d))))
+}
+
+/// What every edit must keep: depths that follow from the blocks above, whole table grids, and no marks
+/// in source.
+pub fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
+    let mut max = 0;
+    for b in doc.blocks() {
+        prop_assert!(b.depth <= max, "a block deeper than its place allows");
+        max = model::max_depth_after(b);
+        if let BlockKind::Table(t) = &b.kind {
+            let cols = t.aligns.len();
+            let whole = cols > 0 && shape(&b.text).iter().all(|n| *n == cols);
+            prop_assert!(whole, "not {} columns: {:?}", cols, &b.text);
+            let marked_sep = b.spans.iter().any(|s| {
+                let mut marked = b.text.chars().skip(s.start).take(s.end - s.start);
+                marked.any(table::is_sep)
+            });
+            prop_assert!(!marked_sep, "a mark over a separator");
+        }
+        prop_assert!(!b.kind.is_source() || b.spans.is_empty());
+    }
+    Ok(())
 }
 
 fn pick(ed: &Editor, (b, o): (usize, usize)) -> Pos {
@@ -106,14 +208,34 @@ fn pick(ed: &Editor, (b, o): (usize, usize)) -> Pos {
     Pos::new(blk.id, o.min(blk.char_len()))
 }
 
-/// Everything in the document except block ids, which differ between two reads of a file.
-fn content(doc: &Document) -> impl PartialEq + std::fmt::Debug {
-    let blocks: Vec<_> = doc
-        .blocks()
-        .iter()
-        .map(|b| (b.kind.clone(), b.text.clone(), b.spans.clone(), b.indent))
-        .collect();
-    (doc.front_matter.clone(), blocks)
+fn block_command(ed: &mut Editor, n: u8, t: f64) {
+    let block = ed.selection().head.block;
+    let callout_of = ed.callout_of(block).unwrap_or(block);
+    match n {
+        0 => ed.wrap_in_callout(callout("tip", false), t),
+        1 => ed.wrap_in_callout(callout("note", true), t),
+        2 => ed.unwrap_callout(t),
+        3 => ed.set_callout_kind(callout_of, "bug", t),
+        4 => ed.set_collapsible(callout_of, true, t),
+        5 => ed.set_code_language(block, "python", t),
+        6 => ed.turn_into_code(t),
+        7 => {
+            ed.leave_source(t);
+        }
+        8 => {
+            ed.insert_footnote(t);
+        }
+        9 => ed.set_footnote_text("1", "é $x$", t),
+        10 => {
+            ed.delete_unused_footnotes(t);
+        }
+        _ => {
+            for c in "```js".chars() {
+                ed.type_text(&c.to_string(), t);
+            }
+            ed.newline(t);
+        }
+    }
 }
 
 fn run(ed: &mut Editor, c: &Cmd, t: f64) {
@@ -181,9 +303,74 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::DeleteBlocks => ed.delete_blocks(t),
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),
-        Cmd::Reload(disk) => {
-            ed.replace_document(disk, t);
-            assert_eq!(content(ed.doc()), content(disk));
+        Cmd::Table(a) => {
+            ed.table_action(*a, t);
+        }
+        Cmd::PasteTabs(s) => ed.insert_text(s, t),
+        Cmd::Caption(caption, label) => {
+            let _ = ed.set_table_caption(ed.selection().head.block, caption, label, t);
+        }
+        Cmd::Insert(n) => ed.insert_block(special(*n), t),
+        Cmd::Block(n) => block_command(ed, *n, t),
+        Cmd::Drop((b, to, depth)) => {
+            let from = pick(ed, (*b, 0)).block;
+            let before = ed.doc().blocks().get(*to).map(|b| b.id);
+            ed.drop_blocks(from, from, before, Some(*depth), t);
+        }
+        Cmd::InlineMath => ed.toggle_inline_math(t),
+        Cmd::LeaveBlock => ed.leave_block(t),
+        Cmd::EquationLabel(n) => {
+            let block = ed.selection().head.block;
+            // Refused labels must leave the document alone: covered by the undo check.
+            let _ = ed.set_equation_label(block, ["", "a", "é b"][*n as usize % 3], t);
+        }
+        // Like a suggestion accepted: not across a table's separators, which it never is asked to be.
+        Cmd::Command(n) => {
+            let head = ed.selection().head;
+            let from = head.offset.saturating_sub(*n);
+            let ok = ed.doc().get(head.block).is_some_and(|b| {
+                let mut typed = b.text.chars().skip(from).take(head.offset - from);
+                b.kind != BlockKind::Divider && !typed.any(table::is_sep)
+            });
+            if ok {
+                ed.complete_command(from, head.offset, "\\frac{}{}", 6, t);
+            }
+        }
+        Cmd::ReplaceDocument(d) => {
+            let blocks = d.blocks().iter().map(NewBlock::from).collect();
+            ed.replace_document(blocks, d.front_matter.clone(), t);
+        }
+        Cmd::Image(n) => {
+            // On the caret's block, whatever it is: only a picture changes.
+            let id = ed.selection().head.block;
+            match n {
+                0 => ed.set_image_attr(id, "width", Some("50%"), t),
+                1 => ed.set_image_attr(id, "width", None, t),
+                2 => ed.set_image_caption(id, "é\nz", t),
+                3 => ed.set_image_url(id, "b.png", t),
+                _ => {
+                    let _ = ed.set_image_label(id, "x", t);
+                }
+            }
+        }
+        Cmd::LinkAnchor => {
+            ed.link_anchor(ed.selection().head.block, t);
+        }
+        Cmd::Complete(at) => {
+            let to = pick(ed, *at);
+            let from = Pos::new(to.block, to.offset.saturating_sub(3));
+            // Links are completed where text is typed, inside one cell of a table.
+            let one_text = ed.doc().get(to.block).is_some_and(|b| {
+                let typed = b
+                    .text
+                    .chars()
+                    .skip(from.offset)
+                    .take(to.offset - from.offset);
+                b.kind.is_text() && !typed.into_iter().any(table::is_sep)
+            });
+            if one_text {
+                ed.complete_typed(from, to, "[[N]]", true, t);
+            }
         }
         Cmd::Replace((c, long)) => {
             let found = feuillet_core::find::find_all(ed.doc(), &c.to_string(), Default::default());
@@ -204,9 +391,24 @@ proptest! {
         let mut ed = Editor::new(start.clone());
         for (i, c) in cmds.iter().enumerate() {
             // Alternate short and long pauses so some steps join bursts and some don't.
+            let before = shapes(ed.doc());
             run(&mut ed, c, i as f64 * if i % 3 == 0 { 2.0 } else { 0.2 });
             prop_assert!(ed.selection().is_valid(ed.doc()), "invalid selection after {:?}", c);
             prop_assert!(!ed.doc().is_empty());
+            check_structure(ed.doc())?;
+            // Only the table commands, pastes and a replaced document change a grid.
+            let may_change = matches!(
+                c,
+                Cmd::Table(_) | Cmd::PasteTabs(_) | Cmd::CopyPaste(_) | Cmd::ReplaceDocument(_) | Cmd::Undo | Cmd::Redo
+            );
+            for (id, shape) in shapes(ed.doc()) {
+                let old = before.iter().find(|(b, _)| *b == id);
+                prop_assert!(
+                    may_change || old.is_none_or(|(_, s)| *s == shape),
+                    "{:?} changed the grid",
+                    c
+                );
+            }
         }
         // Trailing undos are part of the sequence: go to the furthest state first.
         while ed.can_redo() {

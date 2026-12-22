@@ -7,19 +7,20 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::sync::OnceLock;
 
 use craft_flow::{Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, Para};
+use craft_wordmodel::Align;
+use feuillet_math::fonts;
 use typst::diag::{FileError, FileResult, Severity};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
 use typst::{Library, LibraryExt as _, World};
-use typst_kit::fonts::FontStore;
 use typst_layout::PagedDocument;
 
 use crate::Error;
+use crate::math::{self, Formula};
 
 /// Serif faces common on Linux, macOS and Windows, in order of preference; typst falls back to any other
 /// font for glyphs they lack.
@@ -36,26 +37,20 @@ const FONTS: &[&str] = &[
 const HIGHLIGHT: &str = "rgb(\"#fff078\")";
 const LINK: &str = "rgb(\"#0563c1\")";
 
-/// The system's fonts, found on the first export.
-fn fonts() -> &'static FontStore {
-    static FONTS: OnceLock<FontStore> = OnceLock::new();
-    FONTS.get_or_init(|| {
-        let mut store = FontStore::new();
-        store.extend(typst_kit::fonts::system());
-        store
-    })
-}
-
 /// Compiles the flow to a PDF.
-pub fn pdf(flow: &Flow, lang: Option<&str>) -> Result<Vec<u8>, Error> {
-    let doc = typeset(flow, lang)?;
+pub fn pdf(flow: &Flow, formulas: &[Formula], lang: Option<&str>) -> Result<Vec<u8>, Error> {
+    let doc = typeset(flow, formulas, lang)?;
     typst_pdf::pdf(&doc, &typst_pdf::PdfOptions::default())
         .map_err(|errors| Error::Write(first_message(&errors)))
 }
 
 /// Lays the flow out in pages.
-fn typeset(flow: &Flow, lang: Option<&str>) -> Result<PagedDocument, Error> {
-    let mut w = Writer::default();
+fn typeset(flow: &Flow, formulas: &[Formula], lang: Option<&str>) -> Result<PagedDocument, Error> {
+    let mut w = Writer {
+        out: String::new(),
+        files: Vec::new(),
+        formulas,
+    };
     let source = w.document(flow, lang);
     let world = Closed::new(source, w.files)?;
     typst::compile::<PagedDocument>(&world)
@@ -155,14 +150,14 @@ fn lit(s: &str) -> String {
     out
 }
 
-#[derive(Default)]
-struct Writer {
+struct Writer<'a> {
     out: String,
     /// Images, as files of the world.
     files: Vec<(String, Bytes)>,
+    formulas: &'a [Formula],
 }
 
-impl Writer {
+impl Writer<'_> {
     fn document(&mut self, flow: &Flow, lang: Option<&str>) -> String {
         let m = &flow.meta;
         let mut doc = vec![];
@@ -213,6 +208,9 @@ impl Writer {
             "#show quote.where(block: true): it => block(inset: (left: 0.9em, y: 0.2em), stroke: (left: 2pt + luma(180)), it.body)\n",
         );
         self.out.push_str("#show raw: set text(font: (\"DejaVu Sans Mono\", \"Liberation Mono\", \"Noto Sans Mono\", \"Menlo\", \"Consolas\"))\n\n");
+        if !self.formulas.is_empty() {
+            self.out.push_str(&math::typst_fonts());
+        }
         self.blocks(&flow.blocks);
         std::mem::take(&mut self.out)
     }
@@ -273,7 +271,19 @@ impl Writer {
                 let _ = writeln!(self.out, "#quote(block: true)[{body}]\n");
             }
             Kind::Normal | Kind::Code => {
-                if !body.is_empty() {
+                let align = match p.align {
+                    Some(Align::Center) => Some("center"),
+                    Some(Align::Right) => Some("right"),
+                    _ => None,
+                };
+                if let Some(align) = align {
+                    // A figure and its caption, on the same page.
+                    let sticky = if p.keep_next { ", sticky: true" } else { "" };
+                    let _ = writeln!(
+                        self.out,
+                        "#block(width: 100%{sticky}, align({align})[{body}])\n"
+                    );
+                } else if !body.is_empty() {
                     let _ = writeln!(self.out, "#[{body}]\n");
                 }
             }
@@ -299,7 +309,9 @@ impl Writer {
                 Inline::Ruby { base, fmt, .. } => out.push_str(&styled(base, fmt)),
                 Inline::Control { text, fmt, .. } => out.push_str(&styled(text, fmt)),
                 Inline::Field { result, .. } => out.push_str(&styled(result, &Fmt::default())),
-                Inline::Equation { linear, .. } => out.push_str(&styled(linear, &Fmt::default())),
+                Inline::Equation { linear, .. } => {
+                    out.push_str(&math::typst(linear, self.formulas));
+                }
                 Inline::Image(img) => {
                     let name = format!("/image-{}.{}", self.files.len(), img.ext);
                     self.files
@@ -315,6 +327,17 @@ impl Writer {
                         lit(&name),
                         lit(&img.alt)
                     );
+                }
+                Inline::Note { blocks, .. } => {
+                    let body: Vec<String> = blocks
+                        .iter()
+                        .filter_map(|b| match b {
+                            FBlock::Para(p) => Some(self.inlines(&p.inlines)),
+                            FBlock::Table(_) => None,
+                        })
+                        .collect();
+                    // A blank line between paragraphs: a paragraph break in typst markup.
+                    let _ = write!(out, "#footnote[{}]", body.join("\n\n"));
                 }
                 _ => {}
             }
@@ -363,6 +386,11 @@ impl Writer {
         }
         if c.rowspan > 1 {
             args.push(format!("rowspan: {}", c.rowspan));
+        }
+        match crate::flow::alignment(c) {
+            Some(Align::Center) => args.push("align: center".to_owned()),
+            Some(Align::Right) => args.push("align: right".to_owned()),
+            _ => {}
         }
         let body = if c.header {
             format!("#strong[{body}]")
@@ -448,7 +476,7 @@ mod tests {
             ],
             ..Flow::default()
         };
-        let doc = typeset(&flow, None)?;
+        let doc = typeset(&flow, &[], None)?;
         assert_eq!(doc.pages().len(), 1);
         Ok(())
     }

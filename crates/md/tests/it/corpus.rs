@@ -51,6 +51,11 @@ Voir [[Calibration notes#2026]] et la note[^1], avec $g_s = g_0$.
 
 > [!note] Draft
 > Figures still use the July data.
+
+# References
+
+::: {#refs}
+:::
 ";
 
 #[test]
@@ -70,11 +75,16 @@ fn the_canonical_file_has_the_expected_structure() {
     let kinds: Vec<&BlockKind> = doc.blocks().iter().map(|b| &b.kind).collect();
     assert_eq!(kinds[0], &BlockKind::Heading(1));
     assert!(kinds.contains(&&BlockKind::Divider));
-    let raws = kinds.iter().filter(|k| ***k == BlockKind::Raw).count();
+    let count = |f: fn(&BlockKind) -> bool| kinds.iter().filter(|k| f(k)).count();
     assert_eq!(
-        raws, 4,
-        "table, code block, footnote definition and callout stay raw"
+        count(|k| *k == BlockKind::Raw),
+        1,
+        "only the fenced div stays raw"
     );
+    assert_eq!(count(|k| matches!(k, BlockKind::Table(_))), 1);
+    assert_eq!(count(|k| matches!(k, BlockKind::Code { .. })), 1);
+    assert_eq!(count(|k| matches!(k, BlockKind::FootnoteDef { .. })), 1);
+    assert_eq!(count(|k| matches!(k, BlockKind::Callout { .. })), 1);
     let nested: Vec<u8> = doc
         .blocks()
         .iter()
@@ -100,12 +110,16 @@ fn the_canonical_file_has_the_expected_structure() {
     let image = doc
         .blocks()
         .iter()
-        .find(|b| b.text.starts_with("!["))
-        .map(|b| b.spans.clone())
-        .unwrap_or_default();
-    assert!(
-        image.iter().any(|s| s.mark == Mark::Raw),
-        "the image with attributes stays raw source"
+        .find(|b| matches!(b.kind, BlockKind::Image { .. }));
+    assert_eq!(
+        image.map(|b| b.text.as_str()),
+        Some("Stomatal conductance"),
+        "the picture is a block, its text the caption"
+    );
+    let inside = doc.blocks().iter().find(|b| b.depth == 1);
+    assert_eq!(
+        inside.map(|b| b.text.as_str()),
+        Some("Figures still use the July data.")
     );
 }
 
@@ -162,4 +176,160 @@ fn reference_links_and_definitions_are_kept_as_written() {
 fn a_list_starting_at_three_stays_raw_so_its_numbers_survive() {
     let out = write(&read(FOREIGN[1]));
     assert!(out.contains("3. three\n4. four"), "{out}");
+}
+
+#[test]
+fn pandoc_fenced_divs_keep_their_lines() {
+    for src in [
+        // Content inside, a class instead of attributes, colons after the attributes.
+        "::: warning\nTwo lines\nof text.\n\n- and a list\n:::\n",
+        "::::: {.note #n1} :::::\nOuter\n\n::: inner\nInner\n:::\n:::::\n",
+        // A closing fence right after the text, then more text.
+        "Before.\n\n::: {#refs}\n:::\n\nAfter.\n",
+    ] {
+        let once = write(&read(src));
+        assert_eq!(once, src, "{src:?}");
+    }
+    let doc = read("::: {#refs}\n:::\n");
+    assert_eq!(doc.blocks().len(), 1);
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Raw);
+}
+
+#[test]
+fn colons_that_are_not_a_fenced_div_are_read_as_usual() {
+    // Unclosed: an ordinary paragraph. In a code block: code.
+    let doc = read("::: not closed\n\nText.\n");
+    assert_eq!(doc.blocks()[0].kind, BlockKind::Paragraph);
+    let src = "```\n::: inside code\n:::\n```\n\nText.\n";
+    let doc = read(src);
+    assert_eq!(doc.blocks().len(), 2);
+    assert_eq!(write(&doc), src);
+}
+
+/// Canonical files for the blocks of M2 and M3, one per case.
+const BLOCKS: &[&str] = &[
+    // Callouts: other kinds, folded, empty, nested, with every sort of content.
+    "> [!warning]- Attention à *ça*\n> Texte.\n>\n> - un\n>   - deux\n>\n> ```sh\n> ls\n>\n> cd\n> ```\n>\n> > [!tip]+\n> > Dedans.\n\nAprès.\n",
+    "> [!abstract]\n\n> Une citation, pas le contenu.\n",
+    "> [!note]\n> ---\n>\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n>\n> : Légende {#tbl:x}\n",
+    // Footnotes: several paragraphs and blocks, a label in words, a note in a callout.
+    "Texte[^1] et[^long-note].\n\n[^1]: Premier paragraphe.\n\n    Second, avec `code`.\n\n    - liste\n\n[^long-note]: Autre.\n",
+    "> [!note]\n> Voir[^1].\n\n[^1]: Une note.\n",
+    // A note nothing refers to, and one defined twice: both stay.
+    "Rien.\n\n[^seule]: Jamais citée.\n",
+    "Texte[^1].\n\n[^1]: Une.\n\n[^1]: Deux fois.\n",
+    // Display math: on one line, on several, with lines that look like lists or headings.
+    "$$ g_s = g_0 + m \\frac{A \\cdot h}{c_s} $$ {#eq:model}\n",
+    "$$\na\n- b\n= c \\\\\n# d\n$$\n\nSuite.\n",
+    // Tables: alignment, empty cells, pipes, marks, math, line breaks; text that looks like a caption.
+    "| a |\n|---|\n| b |\n\n: En $\\mu$g \\{#x}\n",
+    "| a |\n|---|\n| b |\n\n: En $\\mu$g {#tbl:mu}\n",
+    "| Plot | Irrigation | Yield (t/ha) |\n|------|:----------:|-------------:|\n| A    | yes        | 8.2          |\n| B    | no         | 6.9          |\n\n: Yield per plot {#tbl:yield}\n",
+    "| a \\| b | **c**      | `d\\|e`    |\n|--------|:-----------|----------|\n|        | $x_1$[^1]  | un<br>deux |\n\n[^1]: n\n",
+    "| a |\n|---|\n| 1 |\n\n\\: pas une légende\n",
+    "| [[Note\\|alias]] | b |\n|-----------------|---|\n| 1               | 2 |\n",
+    // Code: no language, tildes for an info string with a backtick, a long fence.
+    "```\n\nligne\n\n```\n\n````md\n```\nx\n```\n````\n",
+    // Pictures: formatted caption, spaces in the path, none.
+    "![Une *belle* image](<a b.png>)\n\n![](attachments/x.png){width=50% align=center}\n",
+    // Inline elements stay as written.
+    "Voir @fig:gs, [[Note#Titre|ici]] et $a$$b$ [^1][^2].\n\n[^1]: a\n\n[^2]: b\n",
+    // A quote whose text looks like a callout.
+    "> \\[!note] cité\n",
+];
+
+#[test]
+fn canonical_blocks_round_trip_byte_for_byte() {
+    for src in BLOCKS {
+        // The table with a line break is padded by the writer: compare from the second save on.
+        let once = write(&read(src));
+        if src.contains("<br>") {
+            assert_eq!(write(&read(&once)), once);
+            assert!(
+                once.contains("un<br>deux") && once.contains("`d\\|e`"),
+                "{once}"
+            );
+        } else {
+            assert_eq!(&once, src);
+        }
+    }
+}
+
+#[test]
+fn the_new_blocks_are_not_raw() {
+    for src in BLOCKS {
+        for b in read(src).blocks() {
+            let twice = b.text.starts_with("[^1]: Deux fois");
+            assert!(b.kind != BlockKind::Raw || twice, "{:?} in {src:?}", b.text);
+        }
+    }
+}
+
+#[test]
+fn a_table_row_with_too_many_cells_stays_raw() {
+    let src = "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n";
+    assert_eq!(write(&read(src)), src);
+}
+
+/// Lines that open, close and interrupt blocks, to put together at random.
+const LINES: &[&str] = &[
+    "",
+    "",
+    "",
+    "alpha beta",
+    "gamma[^1]",
+    "    indented",
+    "- item",
+    "  - nested",
+    "1. one",
+    "> quoted",
+    "> [!note]- Title",
+    "> - listed",
+    "> > deeper",
+    "[^1]: definition",
+    "[^2]: orphan",
+    "    continued",
+    "$$",
+    "$$ tex $$ {#eq:e}",
+    "```rust",
+    "```",
+    "| h | i |",
+    "|---|:-:|",
+    "| c | d |",
+    ": caption {#tbl:t}",
+    "![cap](p.png){#fig:f width=3cm}",
+    "::: note",
+    ":::",
+    "---",
+    "===",
+    "# heading {#sec:s}",
+    "<div>html",
+    "</div>",
+    "<!-- comment",
+    "[r]: https://example.org",
+    "*open **marks",
+    "$a$ and $b",
+];
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4000))]
+    /// Whatever the file, no word is lost or repeated, and the second save changes nothing.
+    #[test]
+    fn no_word_is_lost_from_any_file(lines in proptest::collection::vec(0..LINES.len(), 1..14)) {
+        let src: String = lines.iter().map(|i| format!("{}\n", LINES[*i])).collect();
+        let once = write(&read(&src));
+        let words = |s: &str| {
+            let mut w: Vec<String> = s
+                .split(|c: char| !c.is_alphanumeric())
+                // List numbers are written again from 1.
+                .filter(|w| w.chars().any(char::is_alphabetic))
+                .map(str::to_owned)
+                .collect();
+            w.sort();
+            w
+        };
+        proptest::prop_assert_eq!(words(&src), words(&once), "from:\n{}\nto:\n{}", src, once);
+        let twice = write(&read(&once));
+        proptest::prop_assert_eq!(&once, &twice, "from:\n{}", src);
+    }
 }

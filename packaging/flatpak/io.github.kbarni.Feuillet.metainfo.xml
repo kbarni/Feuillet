@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kbarni.Feuillet</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Feuillet</name>
+  <summary>Write documents saved as plain Markdown files</summary>
+  <summary xml:lang="fr">Écrire des documents enregistrés en fichiers Markdown</summary>
+  <developer id="io.github.kbarni">
+    <name>kbarni</name>
+  </developer>
+  <description>
+    <p>
+      Feuillet is a word processor for plain Markdown files. You write in blocks, with a menu under the / key
+      and a toolbar on the selection, and never see the syntax. Documents stay ordinary .md files in your own
+      folders.
+    </p>
+    <p>
+      It works offline: no account, no server and no telemetry.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.kbarni.Feuillet.desktop</launchable>
+  <url type="homepage">https://github.com/kbarni/Feuillet</url>
+  <url type="bugtracker">https://github.com/kbarni/Feuillet/issues</url>
+  <content_rating type="oars-1.1" />
+</component>

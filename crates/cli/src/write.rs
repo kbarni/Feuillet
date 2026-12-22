@@ -11,7 +11,7 @@ use feuillet_store::{OpenFile, Saved, is_document};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
 
-use crate::library::{Error, Library, PropertyValue, content_hash, new_block};
+use crate::library::{Error, Library, PropertyValue, content_hash};
 
 /// A document after a change.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -36,11 +36,6 @@ impl Library {
         let path = self.new_path(name)?;
         let name = self.name_of(&path);
         let doc = feuillet_md::read(markdown);
-        if loses_footnote(markdown, doc.blocks()) {
-            return Err(Error::Invalid(
-                "the text has a footnote that nothing refers to; it would be lost".to_owned(),
-            ));
-        }
         let text = feuillet_md::write(&doc);
         let failed = |e| Error::Write(name.clone(), e);
         let mut file = OpenFile::create(&path).map_err(failed)?;
@@ -166,21 +161,17 @@ impl Library {
             return Err(Error::Changed(name));
         }
         let old = loaded.doc.blocks();
-        if loses_footnote(&loaded.text, old) {
-            return Err(Error::Invalid(format!(
-                "{name} has a footnote that nothing refers to, which Feuillet can't keep when it saves; \
-                 nothing was written"
-            )));
-        }
         let edit = change(&loaded.doc)?;
+        // Text goes where the block it replaces was, or into the callout or footnote of the block after it.
+        let depth = old.get(edit.replaced.start).map_or(0, |b| b.depth);
         let before = written_blocks(&old[..edit.replaced.start]);
         let after = written_blocks(&old[edit.replaced.end..]);
         let front_matter = edit.front_matter.as_deref();
-        let text = splice(front_matter, &before, edit.markdown, &after).ok_or_else(|| {
+        let text = splice(front_matter, &before, edit.markdown, depth, &after).ok_or_else(|| {
             Error::Invalid(
                 "this would change or lose text when the file is read again; nothing was written. Is a \
-                 code block, comment or HTML tag left open, or a footnote without its reference? Add or \
-                 remove both in one edit"
+                 code block, comment or HTML tag left open, or the head of a callout or footnote removed \
+                 without its content? Add or remove both in one edit"
                     .to_owned(),
             )
         })?;
@@ -232,7 +223,11 @@ fn written_blocks(blocks: &[Block]) -> Vec<NewBlock> {
             BlockKind::Paragraph | BlockKind::Quote | BlockKind::ListItem { checked: None, .. }
         ) && feuillet_md::collapse_breaks(&b.text, &b.spans).0.is_empty()
     };
-    blocks.iter().filter(|b| !empty(b)).map(new_block).collect()
+    blocks
+        .iter()
+        .filter(|b| !empty(b))
+        .map(NewBlock::from)
+        .collect()
 }
 
 fn range(doc: &Document, start: usize, count: usize) -> Result<Range<usize>, Error> {
@@ -245,38 +240,49 @@ fn range(doc: &Document, start: usize, count: usize) -> Result<Range<usize>, Err
     }
 }
 
-/// The file with `markdown` between the blocks `before` and `after`. `None` if those would not read back as
+/// The file with `markdown`, `depth` containers deep, between the blocks `before` and `after`. `None` if those would not read back as
 /// they were, or if part of `markdown` would be lost.
 fn splice(
     front_matter: Option<&str>,
     before: &[NewBlock],
     markdown: &str,
+    depth: u8,
     after: &[NewBlock],
 ) -> Option<String> {
-    let mut all = before.to_vec();
+    let mut new = Vec::new();
     if !markdown.trim().is_empty() {
-        // Read in its place, so that its footnote references find their notes. The blank line first
-        // keeps a leading `---` a divider: front matter only exists at the start of a file.
+        // Read in its place, so that something left open is seen to reach the blocks after it. The blank
+        // line first keeps a leading `---` a divider: front matter only exists at the start of a file.
         let head = feuillet_md::write_blocks(None, before);
         let tail = feuillet_md::write_blocks(None, after);
         let around = feuillet_md::read(&format!("\n{head}\n{markdown}\n\n{tail}"));
-        let new = between(&written_blocks(around.blocks()), before, after)?.to_vec();
+        // What follows may be inside a container that this text doesn't show: only the last check knows.
+        new = between(&written_blocks(around.blocks()), before, after, false)?.to_vec();
         if new.is_empty() {
             return None;
         }
-        all.extend(new);
+        for b in &mut new {
+            b.depth = b.depth.saturating_add(depth);
+        }
     }
-    all.extend_from_slice(after);
+    let all = [before, &new, after].concat();
     if all.is_empty() && front_matter.is_none() {
         return Some(String::new());
     }
     let text = feuillet_md::write_blocks(front_matter, &all);
     let doc = feuillet_md::read(&text);
-    between(&written_blocks(doc.blocks()), before, after)?;
-    let kept = doc.front_matter.as_deref() == front_matter
-        && !loses_footnote(markdown, doc.blocks())
-        && !loses_footnote(&text, doc.blocks());
-    kept.then_some(text)
+    let read = written_blocks(doc.blocks());
+    let kept = same(between(&read, before, after, true)?, &new, true);
+    (kept && doc.front_matter.as_deref() == front_matter).then_some(text)
+}
+
+/// Whether two lists of blocks have the same content, in the same callouts and footnotes if `nested`.
+/// Nesting in a list depends on the item above, so it may rightly change next to an edit.
+fn same(a: &[NewBlock], b: &[NewBlock], nested: bool) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.kind == b.kind && a.text == b.text && (!nested || a.depth == b.depth))
 }
 
 /// What is between `before` and `after` in `all`, if it starts and ends with them.
@@ -284,23 +290,9 @@ fn between<'a>(
     all: &'a [NewBlock],
     before: &[NewBlock],
     after: &[NewBlock],
+    nested: bool,
 ) -> Option<&'a [NewBlock]> {
-    // Nesting depends on the item above, so it may rightly change next to an edit.
-    let same = |a: &[NewBlock], b: &[NewBlock]| {
-        a.iter()
-            .zip(b)
-            .all(|(a, b)| a.kind == b.kind && a.text == b.text)
-    };
     let end = all.len().checked_sub(after.len())?;
     let new = all.get(before.len()..end)?;
-    (same(all, before) && same(&all[end..], after)).then_some(new)
-}
-
-/// Whether a footnote written in `text` is missing from the blocks read from it. The Markdown reader drops
-/// a note that nothing refers to, so writing the blocks back would delete it.
-fn loses_footnote(text: &str, blocks: &[Block]) -> bool {
-    text.lines()
-        .map(str::trim)
-        .filter(|l| l.starts_with("[^") && l.contains("]:"))
-        .any(|l| !blocks.iter().any(|b| b.text.contains(l)))
+    (same(&all[..before.len()], before, nested) && same(&all[end..], after, nested)).then_some(new)
 }

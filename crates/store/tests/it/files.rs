@@ -1,7 +1,8 @@
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use feuillet_store::{DiskState, OpenFile, Prefs, Saved, write_atomic};
+use feuillet_store::{DiskState, OpenFile, Prefs, Saved, Theme, write_atomic};
 
 /// Moves a file's modification time, as a slow external edit would; some file systems keep only seconds.
 fn age(path: &std::path::Path, secs: u64) -> std::io::Result<()> {
@@ -113,6 +114,12 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
         p.opened(&dir.path().join(name));
     }
     assert_eq!(p.recent, [dir.path().join("a.md"), dir.path().join("b.md")]);
+    p.save(&path)?;
+    p.toggle_favourite(Path::new("/n/b.md"));
+    p.theme = Theme::Dark;
+    p.use_library(Path::new("/n"));
+    p.moved(Path::new("/n/b.md"), Some(Path::new("/n/c.md")));
+    assert_eq!(p.favourites, [Path::new("/n/c.md")]);
     p.save(&path)?;
     assert_eq!(Prefs::load(&path), p);
     assert_eq!(

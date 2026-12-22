@@ -13,6 +13,8 @@ fn open(lib: &Path, file: Option<&str>) -> Harness<'static, App> {
     let app = App::with_library(Some(lib.to_path_buf()), file.map(|f| lib.join(f)), None);
     let mut h = Harness::builder()
         .with_size([1000.0, 600.0])
+        // The library is read in the background, which may ask for more frames.
+        .with_max_steps(40)
         .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
     h.run();
     h
@@ -85,6 +87,62 @@ fn a_pdf_export_writes_a_pdf_and_a_pdf_is_not_imported() -> Res {
         h.state()
             .notice()
             .is_some_and(|n| n.contains("Can't import"))
+    );
+    Ok(())
+}
+
+/// A 1×1 PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xff, 0xff, 0x3f,
+    0x00, 0x05, 0xfe, 0x02, 0xfe, 0x0d, 0xef, 0x46, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+#[test]
+fn an_export_takes_pictures_from_the_document_folder_and_says_which_are_missing() -> Res {
+    let lib = tempfile::tempdir()?;
+    let dir = lib.path().join("projet");
+    fs::create_dir_all(dir.join("attachments"))?;
+    fs::write(dir.join("attachments/fig.png"), PNG)?;
+    fs::write(
+        dir.join("article.md"),
+        "![Figure](attachments/fig.png)\n\nEt ![perdue](attachments/absente.png).\n",
+    )?;
+    let out = tempfile::tempdir()?;
+    let html = out.path().join("article.html");
+    let mut h = open(lib.path(), Some("projet/article.md"));
+    h.state_mut().export_to(&html, Format::Html);
+    h.run();
+    let page = fs::read_to_string(&html)?;
+    assert_eq!(page.matches("<img ").count(), 1);
+    assert!(page.contains("perdue"));
+    let notice = h.state().notice().unwrap_or_default().to_owned();
+    assert!(
+        notice.contains("Exported") && notice.contains("(1)"),
+        "{notice}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_web_page_imports_as_a_new_markdown_file() -> Res {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("note.md"), "Texte\n")?;
+    let page = dir.path().join("page.htm");
+    fs::write(
+        &page,
+        "<html><head><title>Page</title></head><body><h1>Bilan</h1><p>Un <em>mot</em>.</p></body></html>",
+    )?;
+    let mut h = open(dir.path(), Some("note.md"));
+    let new = h.state_mut().import_from(&page).ok_or("import failed")?;
+    h.run();
+    assert_eq!(new, dir.path().join("page.md"));
+    let text = fs::read_to_string(&new)?;
+    assert!(
+        text.contains("# Bilan") && text.contains("Un *mot*."),
+        "{text}"
     );
     Ok(())
 }

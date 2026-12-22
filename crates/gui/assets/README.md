@@ -2,6 +2,7 @@
 
 - `icon-256.png` is built into the binary as the window icon. `icon-512.png`, `icon-128.png` and
   `icon-64.png` are the same picture for desktop integration and packages.
+- `feuillet.ico` is the same picture for Windows (16 to 256 px), used by the installer and its shortcuts.
 - `feuillet.desktop` describes the app to Linux desktops. Its name matches the window's app id (`feuillet`),
   which is how Wayland desktops show the icon. To install them for your user:
 

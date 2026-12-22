@@ -2,24 +2,47 @@
 //! selection for the whole document, so a selection can span blocks. Edits go through
 //! [`feuillet_core::Editor`] commands only (CLAUDE.md, rule 12).
 
+mod callout;
+mod code;
+mod complete;
 mod find;
+mod footnote;
+mod formula;
 mod handles;
+pub mod highlight;
+mod image;
 mod layout;
+mod links;
+mod math;
+mod parts;
+mod picker;
+mod pictures;
+mod table;
+mod widgets;
 
 use std::sync::Arc;
 
-use egui::text::{CCursor, CharIndex, Galley};
+use egui::text::{CCursor, CharIndex};
 use egui::{
     Area, Event, EventFilter, Frame, ImeEvent, Key, Modifiers, Order, Pos2, Rect, RichText, Role,
     ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
+use feuillet_core::inline;
 use feuillet_core::slash::{self, SlashEntry};
 use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
 use crate::commands::Command;
 use crate::i18n::tr;
 use crate::theme::Tokens;
-use layout::{Layout, Marker, Placed};
+pub use image::Desk;
+use image::ImageState;
+pub use layout::Count;
+use layout::{Env, Folds, Layout, Marker, Placed};
+use parts::Part;
+use pictures::Pictures;
+pub use widgets::new_callout;
+
+pub use links::Request;
 
 /// Two presses closer than this (seconds) and this distance (points) count as a double or triple click.
 const MULTI_CLICK_TIME: f64 = 0.4;
@@ -63,9 +86,35 @@ pub struct Stats {
     pub painted: usize,
 }
 
+/// Where a paste looks for HTML, besides the text egui hands over.
+#[derive(Clone, Debug, Default)]
+pub enum HtmlClipboard {
+    /// Nowhere: pastes use the text (tests, unless they set HTML).
+    #[default]
+    None,
+    /// The system clipboard (the app).
+    System,
+    /// This HTML (tests).
+    Fixed(String),
+}
+
+impl HtmlClipboard {
+    fn read(&self) -> Option<String> {
+        match self {
+            HtmlClipboard::None => None,
+            HtmlClipboard::System => arboard::Clipboard::new().ok()?.get().html().ok(),
+            HtmlClipboard::Fixed(html) => Some(html.clone()),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct EditorView {
     pub editor: Editor,
+    /// Where pastes look for HTML.
+    pub html_clipboard: HtmlClipboard,
+    /// A message for the user (what a paste couldn't bring in), for the app to show.
+    pub notice: Option<String>,
     layout: Layout,
     /// Screen position of the document's top-left corner in the last frame.
     origin: Pos2,
@@ -97,13 +146,37 @@ pub struct EditorView {
     refocus: bool,
     /// The find bar, when open.
     find: Option<find::FindBar>,
-    /// The block whose handle is being dragged, and the gap it would drop into.
-    handle_drag: Option<(BlockId, Option<usize>)>,
+    /// The block whose handle is being dragged, and the gap it would drop into, with the depth it gets.
+    handle_drag: Option<(BlockId, Option<(usize, u8)>)>,
     /// The block menu: the block it acts on, where it opens, and the pass it opened in.
     block_menu: Option<(BlockId, Pos2, u64)>,
     /// Where the block handle was drawn last frame; presses there are the handle's, not the text's.
     handle_rect: Option<Rect>,
+    folds: Folds,
+    widgets: widgets::Widgets,
+    /// Where pictures to insert come from.
+    pub desk: Desk,
+    pub(crate) pictures: Pictures,
+    image: ImageState,
+    table_ui: table::TableUi,
+    /// The library, for links.
+    links: links::Links,
+    /// What the editor wants the app to do about a link.
+    pub request: Option<Request>,
+    /// The list that completes a link being typed.
+    complete: Option<complete::Complete>,
+    /// How far the page is scrolled, and where to scroll it next.
+    scroll: f32,
+    scroll_wanted: Option<f32>,
+    /// The formulas drawn, and what is open for the one being edited.
+    formulas: math::Formulas,
+    suggesting: Option<formula::Suggesting>,
+    labelling: Option<formula::LabelEdit>,
+    /// The inline formula whose preview was closed.
+    preview_closed: Option<Pos>,
     pub stats: Stats,
+    /// What was selected when it was last counted.
+    selected: Option<((u64, Selection), Count)>,
 }
 
 impl EditorView {
@@ -111,6 +184,8 @@ impl EditorView {
         let editor_sel = editor.selection();
         Self {
             editor,
+            html_clipboard: HtmlClipboard::None,
+            notice: None,
             layout: Layout::default(),
             origin: Pos2::ZERO,
             preedit: None,
@@ -133,7 +208,23 @@ impl EditorView {
             handle_drag: None,
             block_menu: None,
             handle_rect: None,
+            folds: Folds::default(),
+            widgets: widgets::Widgets::default(),
+            desk: Desk::None,
+            pictures: Pictures::default(),
+            image: ImageState::default(),
+            table_ui: table::TableUi::default(),
+            links: links::Links::default(),
+            request: None,
+            complete: None,
+            scroll: 0.0,
+            scroll_wanted: None,
+            formulas: math::Formulas::default(),
+            suggesting: None,
+            labelling: None,
+            preview_closed: None,
             stats: Stats::default(),
+            selected: None,
         }
     }
 
@@ -148,10 +239,22 @@ impl EditorView {
             .auto_shrink(false)
             .show_viewport(ui, |ui, viewport| {
                 self.viewport_height = viewport.height();
+                self.scroll = viewport.top();
+                if let Some(y) = self.scroll_wanted.take() {
+                    let by = vec2(0.0, viewport.top() - y);
+                    ui.scroll_with_delta_animation(by, egui::style::ScrollAnimation::none());
+                    // The offset counts from the next pass: don't show this one.
+                    ui.ctx().request_discard("scrolling to a remembered place");
+                    self.scroll = y;
+                }
                 let full_w = ui.available_width();
                 let width = (full_w - 2.0 * tokens.page_margin).clamp(120.0, tokens.page_width);
                 let left = ((full_w - width) / 2.0).max(tokens.page_margin.min(full_w / 2.0));
 
+                let page = viewport.translate(vec2(0.0, -tokens.page_margin));
+                let in_view = self.pictures_in_view(page);
+                self.pictures
+                    .update(ui.ctx(), self.editor.doc(), &in_view, now);
                 self.relayout(ui, width, tokens);
                 let total = vec2(
                     full_w,
@@ -169,6 +272,19 @@ impl EditorView {
                 }
 
                 if !self.focus_requested || std::mem::take(&mut self.refocus) {
+                    if !response.has_focus() {
+                        // The key that brought the focus here (Enter on a document in the sidebar, on a
+                        // search result…) was for what had it before.
+                        // An open popover still has to see its Escape.
+                        let popover = self.link.is_some()
+                            || self.labelling.is_some()
+                            || self.table_ui.is_open()
+                            || self.image.is_open()
+                            || self.widgets.is_open();
+                        if !popover {
+                            ui.input_mut(|i| i.events.retain(|e| !is_activation(e)));
+                        }
+                    }
                     response.request_focus();
                     self.focus_requested = true;
                 }
@@ -187,12 +303,17 @@ impl EditorView {
                     });
                     self.handle_keyboard(ui, width, tokens);
                 }
+                self.handle_drops(ui, width, tokens);
                 self.handle_pointer(ui, &response, width, tokens);
                 self.relayout(ui, width, tokens);
 
                 self.paint(ui, viewport, tokens);
+                self.link_hover(ui, &response);
                 // After the page's own response, so the handle gets the pointer over it.
+                self.picture_widgets(ui, id, width, page, tokens);
                 self.block_handles(ui, id, width, tokens);
+                self.block_widgets(ui, id, tokens);
+                self.table_buttons(ui, id, tokens);
 
                 let caret = self
                     .caret_rect(self.editor.selection().head)
@@ -233,6 +354,8 @@ impl EditorView {
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
                 self.block_menu(ui);
+                self.image_popover(ui, id);
+                self.table_menu(ui, tokens);
             });
     }
 
@@ -266,13 +389,46 @@ impl EditorView {
     }
 
     fn relayout(&mut self, ui: &Ui, width: f32, tokens: &Tokens) {
-        let preedit = self
-            .preedit
-            .as_deref()
-            .map(|p| (self.editor.selection().head, p));
-        self.stats.laid_out =
-            self.layout
-                .update(ui.ctx(), self.editor.doc(), width, tokens, preedit);
+        self.reveal_caret();
+        self.formulas.poll(ui.ctx());
+        let head = self.editor.selection().head;
+        let env = Env {
+            tokens,
+            folds: &self.folds,
+            pictures: &self.pictures,
+            preedit: self.preedit.as_deref().map(|p| (head, p)),
+            active: self.active_token(),
+            links: &self.links,
+            formulas: &self.formulas,
+            quiet: self.formula_unfinished(),
+        };
+        self.stats.laid_out = self.layout.update(ui.ctx(), self.editor.doc(), width, &env);
+    }
+
+    /// The inline element the caret is on, by its start: it shows its source, to be edited.
+    fn active_token(&self) -> Option<Pos> {
+        let head = self.editor.selection().head;
+        let b = self.editor.doc().get(head.block)?;
+        if let BlockKind::Math { .. } = b.kind {
+            return Some(Pos::new(b.id, 0));
+        }
+        inline::tokens(b)
+            .iter()
+            .find(|f| f.start <= head.offset && head.offset <= f.end)
+            .map(|f| Pos::new(b.id, f.start))
+    }
+
+    /// Opens the folded callouts the caret is in: the caret is never hidden.
+    fn reveal_caret(&mut self) {
+        let doc = self.editor.doc();
+        let mut at = doc.index_of(self.editor.selection().head.block);
+        while let Some(i) = at.and_then(|i| doc.container_of(i)) {
+            let b = &doc.blocks()[i];
+            if self.folds.is_folded(b) {
+                self.folds.set(b.id, false);
+            }
+            at = Some(i);
+        }
     }
 
     /// Runs an editor command (from a shortcut, the toolbar or the palette). App commands
@@ -280,12 +436,20 @@ impl EditorView {
     pub fn run_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
         match cmd {
             Command::Link => self.open_link_editor(),
+            Command::EquationLabel => self.open_label_editor(),
+            Command::InsertImage => self.insert_image_dialog(now),
+            Command::ImageProperties => self.open_image_properties(),
+            Command::Table(_) | Command::TableMenu if !self.in_table() => self.not_in_table(),
+            Command::TableMenu => self.open_table_menu(ctx, table::Focus::Actions),
+            Command::FollowLink => self.follow_link(ctx),
+            Command::CopyBlockLink => self.copy_block_link(ctx, now),
             Command::PastePlain => {
                 self.plain_paste = Some(ctx.cumulative_pass_nr());
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
             }
             _ if cmd.is_find() => self.run_find_command(cmd),
             _ if cmd.is_app() => return,
+            _ if self.run_block_command(ctx, cmd, now) => {}
             _ => {
                 cmd.run(&mut self.editor, now);
                 self.after_edit();
@@ -307,14 +471,63 @@ impl EditorView {
         }
     }
 
+    /// Shows another version of the document (a reload, a version from the history) as one undo step.
+    /// Menus and popovers that point into the old text close; folds stay.
+    pub fn replace_document(
+        &mut self,
+        blocks: Vec<NewBlock>,
+        front_matter: Option<String>,
+        now: f64,
+    ) {
+        self.editor.replace_document(blocks, front_matter, now);
+        // The link popover has the keyboard focus while it is open.
+        self.refocus |=
+            self.link.take().is_some() | self.labelling.take().is_some() | self.widgets.close();
+        self.suggesting = None;
+        self.preview_closed = None;
+        self.formulas.forget_last();
+        self.slash = None;
+        self.complete = None;
+        self.block_menu = None;
+        self.handle_drag = None;
+        self.drag = None;
+        self.h_pos = None;
+        self.end_of_row = None;
+    }
+
     /// Gives the editor keyboard focus on the next frame.
     pub fn focus(&mut self) {
         self.refocus = true;
     }
 
+    /// The numbers of the document's figures, tables, equations and footnotes.
+    pub fn numbers(&self) -> &feuillet_core::numbering::Numbers {
+        self.layout.numbers()
+    }
+
     /// Words in the document, kept up to date by the layout pass.
-    pub fn word_count(&self) -> usize {
-        self.layout.words()
+    pub fn count(&self) -> Count {
+        self.layout.count()
+    }
+
+    /// Words and characters selected; `None` when nothing is. Counted again only when that changes.
+    pub fn selected_count(&mut self) -> Option<Count> {
+        let sel = self.editor.selection();
+        if sel.is_caret() {
+            return None;
+        }
+        let now = (self.editor.doc().revision(), sel);
+        if self.selected.is_none_or(|(at, _)| at != now) {
+            let mut n = Count::default();
+            let doc = self.editor.doc();
+            for (i, b) in doc.blocks().iter().enumerate() {
+                if let Some((from, to, _)) = sel.range_in_block(doc, i) {
+                    n = n + layout::count_in(b, from, to);
+                }
+            }
+            self.selected = Some((now, n));
+        }
+        self.selected.map(|(_, n)| n)
     }
 
     /// Where a document position is on screen (the caret's top), as of the last frame. Used by tests and,
@@ -331,25 +544,32 @@ impl EditorView {
         self.layout.blocks().get(i).map(|p| (i, p))
     }
 
-    /// The caret rectangle for `pos`, in document coordinates.
-    fn caret_rect(&self, pos: Pos) -> Option<Rect> {
-        let (_, p) = self.placed(pos)?;
-        let mut offset = pos.offset;
-        if p.has_preedit
-            && let Some(pre) = &self.preedit
-        {
-            offset += text::char_len(pre);
-        }
-        let mut cc = self.cc(pos);
-        cc.index = CharIndex(offset);
-        let r = p.galley.pos_from_cursor(cc);
-        Some(r.translate(vec2(p.x, p.top)))
+    /// The part of its block that shows `pos`, and the block's place.
+    fn part(&self, pos: Pos) -> Option<(usize, &Placed, &Part)> {
+        let (i, b) = self.placed(pos)?;
+        let p = b.parts.get(parts::part_of(&b.parts, pos.offset))?;
+        Some((i, b, p))
     }
 
-    /// The galley cursor for a position, with its row affinity (see [`EditorView::end_of_row`]).
-    fn cc(&self, pos: Pos) -> CCursor {
+    /// The caret rectangle for `pos`, in document coordinates.
+    fn caret_rect(&self, pos: Pos) -> Option<Rect> {
+        let (_, b, p) = self.part(pos)?;
+        let mut cc = self.cc(p, pos);
+        if b.has_preedit
+            && pos == self.editor.selection().head
+            && let Some(pre) = &self.preedit
+        {
+            cc.index = CharIndex(cc.index.0 + text::char_len(pre));
+        }
+        let r = p.galley.pos_from_cursor(cc);
+        Some(r.translate(vec2(b.x, b.top) + p.at))
+    }
+
+    /// The galley cursor for a position in part `p`, with its row affinity (see
+    /// [`EditorView::end_of_row`]).
+    fn cc(&self, p: &Part, pos: Pos) -> CCursor {
         CCursor {
-            index: CharIndex(pos.offset),
+            index: CharIndex(p.map.shown(pos.offset)),
             prefer_next_row: self.end_of_row != Some(pos),
         }
     }
@@ -368,59 +588,74 @@ impl EditorView {
     /// Like [`EditorView::hit`], also returning the row affinity of the hit.
     fn hit_affine(&self, local: Pos2) -> (Pos, bool) {
         let blocks = self.layout.blocks();
-        let i = blocks
-            .partition_point(|b| b.top + b.height < local.y)
-            .min(blocks.len().saturating_sub(1));
-        match blocks.get(i) {
-            Some(b) => {
-                let c = b
-                    .galley
-                    .cursor_from_pos(vec2(local.x - b.x, local.y - b.top));
-                (Pos::new(b.id, c.index.0), c.prefer_next_row)
-            }
-            None => (self.editor.selection().head, true),
-        }
+        let i = blocks.partition_point(|b| b.top + b.height < local.y);
+        let shown = (i..blocks.len())
+            .chain((0..i.min(blocks.len())).rev())
+            .find(|&i| !blocks[i].hidden);
+        let Some(b) = shown.map(|i| &blocks[i]) else {
+            return (self.editor.selection().head, true);
+        };
+        let at = local - pos2(b.x, b.top);
+        let p = &b.parts[parts::nearest(&b.parts, at)];
+        self.cursor_in(b, p, at - p.at)
     }
 
-    /// Up or down one visual line, crossing into the next block at the same x.
+    /// The document position (and row affinity) nearest to a point of a part's galley.
+    fn cursor_in(&self, b: &Placed, p: &Part, at: Vec2) -> (Pos, bool) {
+        let c = p.galley.cursor_from_pos(at);
+        let offset = p.map.offset(c.index.0).clamp(p.start, p.end);
+        (Pos::new(b.id, offset), c.prefer_next_row)
+    }
+
+    /// Up or down one visual line, crossing into the next cell row or block at the same x.
     fn vertical(&self, pos: Pos, down: bool) -> (Pos, Option<f32>, bool) {
-        let Some((i, p)) = self.placed(pos) else {
+        let Some((i, b, p)) = self.part(pos) else {
             return (pos, None, true);
         };
-        let cc = self.cc(pos);
+        let cc = self.cc(p, pos);
         let row = p.galley.layout_from_cursor(cc).row;
         let x = self
             .h_pos
-            .unwrap_or_else(|| p.x + p.galley.pos_from_cursor(cc).center().x);
-        let blocks = self.layout.blocks();
+            .unwrap_or_else(|| b.x + p.at.x + p.galley.pos_from_cursor(cc).center().x);
         let inside = if down {
             row + 1 < p.galley.rows.len()
         } else {
             row > 0
         };
-        if inside {
-            let (nc, _) = if down {
-                p.galley.cursor_down_one_row(&cc, Some(x - p.x))
-            } else {
-                p.galley.cursor_up_one_row(&cc, Some(x - p.x))
-            };
-            return (Pos::new(p.id, nc.index.0), Some(x), nc.prefer_next_row);
-        }
-        let next = if down {
-            blocks.get(i + 1)
-        } else {
-            i.checked_sub(1).and_then(|j| blocks.get(j))
+        let row_y = |p: &Part, row: usize| {
+            let r = p.galley.rows.get(row);
+            r.map_or(0.0, |r| (r.min_y() + r.max_y()) / 2.0)
         };
-        match next {
-            Some(n) => {
-                let r = if down {
-                    n.galley.rows.first()
+        if inside {
+            let next = if down { row + 1 } else { row - 1 };
+            let at = vec2(x - b.x - p.at.x, row_y(p, next));
+            let (pos, next_row) = self.cursor_in(b, p, at);
+            return (pos, Some(x), next_row);
+        }
+        // The next row of cells in this block, or the first or last one of the next block shown.
+        let here = parts::part_of(&b.parts, pos.offset);
+        let blocks = self.layout.blocks();
+        let next = parts::vertical(&b.parts, Some(here), down, x - b.x)
+            .map(|k| (b, k))
+            .or_else(|| {
+                let n = if down {
+                    blocks[i + 1..].iter().find(|n| !n.hidden)
                 } else {
-                    n.galley.rows.last()
+                    blocks[..i].iter().rev().find(|n| !n.hidden)
+                }?;
+                Some((n, parts::vertical(&n.parts, None, down, x - n.x)?))
+            });
+        match next {
+            Some((n, k)) => {
+                let p = &n.parts[k];
+                let row = if down {
+                    0
+                } else {
+                    p.galley.rows.len().saturating_sub(1)
                 };
-                let y = r.map_or(0.0, |r| (r.min_y() + r.max_y()) / 2.0);
-                let nc = n.galley.cursor_from_pos(vec2(x - n.x, y));
-                (Pos::new(n.id, nc.index.0), Some(x), nc.prefer_next_row)
+                let at = vec2(x - n.x - p.at.x, row_y(p, row));
+                let (pos, next_row) = self.cursor_in(n, p, at);
+                (pos, Some(x), next_row)
             }
             // Past the first or last line: go to the start or end of the document.
             None => {
@@ -436,20 +671,25 @@ impl EditorView {
 
     /// Start or end of the visual line (wrapped row) the position is on.
     fn line_edge(&self, pos: Pos, end: bool) -> Pos {
-        let Some((_, p)) = self.placed(pos) else {
+        let Some((_, b, p)) = self.part(pos) else {
             return pos;
         };
-        let row = p.galley.layout_from_cursor(self.cc(pos)).row;
+        let row = p.galley.layout_from_cursor(self.cc(p, pos)).row;
         let start: usize = p.galley.rows[..row]
             .iter()
             .map(|r| r.char_count_including_newline().0)
             .sum();
-        let offset = if end {
+        let shown = if end {
             start + p.galley.rows[row].char_count_excluding_newline().0
         } else {
             start
         };
-        Pos::new(p.id, offset)
+        let mut offset = p.map.offset(shown).clamp(p.start, p.end);
+        // Past an element drawn as nothing at the end of the text.
+        if end && row + 1 == p.galley.rows.len() {
+            offset = p.end;
+        }
+        Pos::new(b.id, offset)
     }
 
     fn page(&self, pos: Pos, down: bool) -> Pos {
@@ -485,6 +725,9 @@ impl EditorView {
                     self.paste(&s, plain, now);
                     self.after_edit();
                 }
+                Event::PasteImage(image) => {
+                    self.paste_bitmap(&image, now);
+                }
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     if text.is_empty() {
                         self.preedit = None;
@@ -508,11 +751,17 @@ impl EditorView {
                     modifiers,
                     ..
                 } if self.preedit.is_none() => {
-                    if self.slash_key(key, modifiers, now) {
+                    if self.slash_key(key, modifiers, now)
+                        || self.completion_key(key, modifiers, now)
+                        || self.image_key(key, modifiers, now)
+                    {
                         continue;
                     }
                     // Vertical moves need the layout of the current text.
                     self.relayout(ui, width, tokens);
+                    if self.formula_key(key, modifiers, now) {
+                        continue;
+                    }
                     self.key(ui, key, modifiers, now);
                 }
                 _ => {}
@@ -527,8 +776,14 @@ impl EditorView {
 
     /// Typed text: goes through the Markdown shortcuts, and a `/` at the start of a word opens the menu.
     fn type_text(&mut self, t: &str, now: f64) {
+        self.unselect_image();
+        if t == "#" {
+            self.complete_before_hash(now);
+        }
         self.editor.type_text(t, now);
         self.after_edit();
+        self.update_completion();
+        self.suggest_commands(t);
         if t != "/" {
             return;
         }
@@ -537,7 +792,9 @@ impl EditorView {
             return;
         };
         let before: Vec<char> = b.text.chars().take(head.offset).collect();
+        // A block of another kind can't go in a cell.
         let opens = b.kind.is_text()
+            && !matches!(b.kind, BlockKind::Table(_))
             && before.last() == Some(&'/')
             && before
                 .len()
@@ -612,10 +869,16 @@ impl EditorView {
     fn apply_slash(&mut self, entry: &SlashEntry, now: f64) {
         if let Some(menu) = self.slash.take() {
             let head = self.editor.selection().head;
+            if self.slash_image(menu.at, head, &entry.action, now) {
+                return;
+            }
             self.editor
                 .convert_typed(menu.at, head, entry.action.clone(), now);
             self.after_edit();
             self.refocus = true;
+            if entry.action == feuillet_core::BlockAction::Footnote {
+                self.open_note(self.editor.selection().head);
+            }
         }
     }
 
@@ -629,8 +892,9 @@ impl EditorView {
         self.last_copy = Some((text, blocks));
     }
 
-    /// Pastes text: what was copied here comes back exactly; other text is read as Markdown, unless it is
-    /// plain paragraphs (or `plain` is set), which are inserted as typed.
+    /// Pastes: what was copied here comes back exactly; HTML on the clipboard (from a browser or a word
+    /// processor) becomes blocks; other text is read as Markdown. Plain paragraphs (or a paste with
+    /// `plain` set) are inserted as typed.
     fn paste(&mut self, s: &str, plain: bool, now: f64) {
         if !plain
             && let Some((text, blocks)) = &self.last_copy
@@ -640,6 +904,18 @@ impl EditorView {
             self.editor.insert_fragment(&blocks, now);
             return;
         }
+        if self.paste_tabs(s, plain, now) {
+            return;
+        }
+        if !plain && self.paste_files(now) {
+            return;
+        }
+        if !plain
+            && let Some(html) = self.html_clipboard.read()
+            && self.paste_html(&html, now)
+        {
+            return;
+        }
         if !plain {
             let doc = feuillet_md::read(s);
             let simple = doc
@@ -647,21 +923,56 @@ impl EditorView {
                 .iter()
                 .all(|b| b.kind == BlockKind::Paragraph && b.spans.is_empty());
             if doc.front_matter.is_none() && !doc.is_empty() && !simple {
-                let blocks: Vec<NewBlock> = doc
-                    .blocks()
-                    .iter()
-                    .map(|b| NewBlock {
-                        kind: b.kind.clone(),
-                        text: b.text.clone(),
-                        spans: b.spans.clone(),
-                        indent: b.indent,
-                    })
-                    .collect();
+                let blocks: Vec<NewBlock> = doc.blocks().iter().map(NewBlock::from).collect();
                 self.editor.insert_fragment(&blocks, now);
                 return;
             }
         }
         self.editor.insert_text(s, now);
+    }
+
+    /// Inserts HTML as blocks, and says what it couldn't bring in. `false` (nothing inserted) when it
+    /// holds only plain paragraphs: the text is pasted instead, as typed.
+    fn paste_html(&mut self, html: &str, now: f64) -> bool {
+        let imported = feuillet_interop::import_html(html);
+        // Tables and code come as Markdown source: read them into blocks.
+        let doc = &feuillet_md::read(&feuillet_md::write(&imported.doc));
+        let simple = doc
+            .blocks()
+            .iter()
+            .all(|b| b.kind == BlockKind::Paragraph && b.spans.is_empty());
+        if doc.is_empty() || (simple && imported.losses.is_empty()) {
+            return false;
+        }
+        let blocks: Vec<NewBlock> = doc
+            .blocks()
+            .iter()
+            .filter(|b| !(b.kind == BlockKind::Paragraph && b.text.is_empty()))
+            .map(NewBlock::from)
+            .collect();
+        if !blocks.is_empty() {
+            self.editor.insert_fragment(&blocks, now);
+        }
+        let l = &imported.losses;
+        let lost = l.images + l.equations + l.objects;
+        if lost > 0 {
+            let mut parts = Vec::new();
+            if l.images > 0 {
+                parts.push(format!("{} ({})", tr("images"), l.images));
+            }
+            if l.equations > 0 {
+                parts.push(format!(
+                    "{} ({})",
+                    tr("equations, kept as text"),
+                    l.equations
+                ));
+            }
+            if l.objects > 0 {
+                parts.push(format!("{} ({})", tr("other objects"), l.objects));
+            }
+            self.notice = Some(format!("{} {}.", tr("Not pasted:"), parts.join(", ")));
+        }
+        true
     }
 
     fn open_link_editor(&mut self) {
@@ -703,8 +1014,14 @@ impl EditorView {
     }
 
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
-        if let Some(cmd) = Command::for_key(key, m) {
+        // A table's shortcuts keep their usual meaning elsewhere.
+        let applies = |c: &Command| !matches!(c, Command::Table(_)) || self.in_table();
+        if let Some(cmd) = Command::for_key(key, m).filter(applies) {
             self.run_command(ui.ctx(), cmd, now);
+            return;
+        }
+        if self.block_key(key, m, now) {
+            ui.ctx().request_repaint();
             return;
         }
         let ed = &mut self.editor;
@@ -786,7 +1103,9 @@ impl EditorView {
 
         // A press on a menu, toolbar or popover above the page belongs to it.
         let on_page = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
-        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos));
+        let on_handle = self.handle_rect.is_some_and(|r| r.contains(pos))
+            || self.table_ui.contains(pos)
+            || self.widgets.at(pos);
         if pressed && on_page && !on_handle && response.contains_pointer() {
             response.request_focus();
             if self.preedit.take().is_some() {
@@ -802,6 +1121,9 @@ impl EditorView {
                 _ => 1,
             };
             self.last_press = Some((time, pos, count));
+            if !mods.shift && self.press_on_picture(ui, pos) {
+                return;
+            }
             if count == 1 && !mods.shift && self.click_extras(ui, pos, mods, time) {
                 return;
             }
@@ -816,6 +1138,8 @@ impl EditorView {
                         .get(hit.block)
                         .map_or("", |b| b.text.as_str());
                     let (a, b) = text::word_at(t, hit.offset);
+                    let (first, last) = self.editor.cell_bounds(hit);
+                    let (a, b) = (a.max(first), b.min(last));
                     let (s, e) = (Pos::new(hit.block, a), Pos::new(hit.block, b));
                     (
                         Selection { anchor: s, head: e },
@@ -823,8 +1147,9 @@ impl EditorView {
                     )
                 }
                 3 => {
-                    let len = self.editor.doc().get(hit.block).map_or(0, |b| b.char_len());
-                    let (s, e) = (Pos::new(hit.block, 0), Pos::new(hit.block, len));
+                    // The whole block, or the cell in a table.
+                    let (a, b) = self.editor.cell_bounds(hit);
+                    let (s, e) = (Pos::new(hit.block, a), Pos::new(hit.block, b));
                     (
                         Selection { anchor: s, head: e },
                         DragMode::Block { start: s, end: e },
@@ -856,7 +1181,7 @@ impl EditorView {
                     let t = doc.get(hit.block).map_or("", |b| b.text.as_str());
                     let (a, b) = match mode {
                         DragMode::Word { .. } => text::word_at(t, hit.offset),
-                        _ => (0, text::char_len(t)),
+                        _ => self.editor.cell_bounds(hit),
                     };
                     if forward {
                         Selection {
@@ -899,7 +1224,8 @@ impl EditorView {
         let tokens_size = self.layout.check_side();
         for b in self.layout.blocks() {
             let at = pos2(b.x, b.top) + origin;
-            if matches!(b.marker, Marker::Check(_))
+            if !b.hidden
+                && matches!(b.marker, Marker::Check(_))
                 && check_rect(b, at, tokens_size).expand(3.0).contains(pos)
             {
                 let id = b.id;
@@ -909,6 +1235,9 @@ impl EditorView {
             }
         }
         if mods.command {
+            if self.follow_under(ui, pos) {
+                return true;
+            }
             let hit = self.hit(pos - origin);
             if let Some((_, _, url)) = self.editor.link_at(hit)
                 && !url.is_empty()
@@ -957,6 +1286,15 @@ impl EditorView {
             if let Some(e) = chosen {
                 self.apply_slash(&e, now);
             }
+        }
+
+        // Not while the search box or another panel has the keyboard.
+        if focused || ctx.memory(|m| m.focused().is_none()) {
+            self.completion_popup(ui, id, tokens, now);
+        }
+
+        if self.formula_overlays(ui, id, tokens) {
+            return;
         }
 
         // The link popover, under the selection.
@@ -1077,6 +1415,9 @@ impl EditorView {
                                 Command::NumberedList,
                                 Command::Checklist,
                                 Command::Quote,
+                                Command::Callout,
+                                Command::Toggle,
+                                Command::CodeBlock,
                             ] {
                                 let label = match cmd.shortcut_text(ui.ctx()) {
                                     Some(s) => format!("{}\t{s}", cmd.name()),
@@ -1126,7 +1467,7 @@ impl EditorView {
         shown.sort_unstable();
         shown.dedup();
 
-        let a11y = ui.new_child(
+        let mut a11y = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(ui.max_rect())
                 .accessibility_parent(id),
@@ -1136,24 +1477,41 @@ impl EditorView {
             let (Some(p), Some(block)) = (blocks.get(i), doc.blocks().get(i)) else {
                 continue;
             };
+            if p.hidden {
+                continue;
+            }
             let at = pos2(p.x, p.top) + origin;
             let node = block_node_id(id, p.id);
-            let r = a11y.interact(
-                Rect::from_min_size(at, p.galley.size()),
-                node,
-                Sense::hover(),
-            );
+            let size = p
+                .parts
+                .iter()
+                .fold(Rect::NOTHING, |r, part| r.union(part.area))
+                .size();
+            let r = a11y.interact(Rect::from_min_size(at, size), node, Sense::hover());
             let role = match block.kind {
                 BlockKind::Paragraph => Role::Paragraph,
                 BlockKind::Heading(_) => Role::Heading,
                 BlockKind::ListItem { .. } => Role::ListItem,
                 BlockKind::Quote => Role::Blockquote,
                 BlockKind::Divider => Role::Splitter,
-                BlockKind::Raw => Role::Code,
+                BlockKind::Code { .. } | BlockKind::Raw => Role::Code,
+                BlockKind::Math { .. } => Role::Math,
+                BlockKind::Table(_) => Role::Table,
+                BlockKind::Image { .. } => Role::Figure,
+                BlockKind::Callout { .. } => Role::Note,
+                BlockKind::FootnoteDef { .. } => Role::DocEndnote,
             };
-            r.widget_info(|| match block.kind {
+            r.widget_info(|| match &block.kind {
                 BlockKind::Divider => WidgetInfo::labeled(role, true, tr("Divider")),
                 BlockKind::Raw => WidgetInfo::labeled(role, true, tr("Markdown source")),
+                BlockKind::Code { info } => WidgetInfo::labeled(role, true, code::label(info)),
+                BlockKind::Callout { .. } => WidgetInfo::labeled(role, true, callout::label(block)),
+                BlockKind::FootnoteDef { label } => {
+                    let number = self.layout.numbers().footnote(label);
+                    WidgetInfo::labeled(role, true, footnote::label(number, label))
+                }
+                BlockKind::Math { .. } => WidgetInfo::labeled(role, true, tr("Formula")),
+                BlockKind::Image { .. } => WidgetInfo::labeled(role, true, self.image_name(block)),
                 _ => WidgetInfo::new(role),
             });
             ctx.accesskit_node_builder(node, |n| match block.kind {
@@ -1166,15 +1524,33 @@ impl EditorView {
                 } else {
                     egui::accesskit::Toggled::False
                 }),
+                ref k if widgets::is_toggle(k) => n.set_expanded(!self.folds.is_folded(block)),
+                BlockKind::Math { .. } => n.set_value(block.text.clone()),
                 _ => {}
             });
-            egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
-                &ctx,
-                node,
-                None,
-                egui::emath::TSTransform::from_translation(at.to_vec2()),
-                &p.galley,
-            );
+            self.expose_formulas(&mut a11y, node, p, at);
+            if let Some(t) = &p.table {
+                self.expose_table(&mut a11y, id, p, t, (top, bottom));
+                continue;
+            }
+            for (k, part) in p.parts.iter().enumerate() {
+                let node = part_node_id(node, p, k);
+                egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
+                    &ctx,
+                    node,
+                    None,
+                    egui::emath::TSTransform::from_translation(at.to_vec2() + part.at),
+                    &part.galley,
+                );
+            }
+        }
+        for (i, b) in blocks.iter().enumerate().skip(first) {
+            if b.top > bottom {
+                break;
+            }
+            if !b.hidden {
+                self.expose_links(&a11y, id, i);
+            }
         }
         let anchor = self.text_position(id, sel.anchor);
         let focus = self.text_position(id, sel.head);
@@ -1189,8 +1565,8 @@ impl EditorView {
     /// it, as egui splits long rows) and the char index in it.
     fn text_position(&self, editor: egui::Id, pos: Pos) -> Option<egui::accesskit::TextPosition> {
         const RUN: usize = 255; // egui's MAX_CHARS_PER_TEXT_RUN
-        let (_, p) = self.placed(pos)?;
-        let lc = p.galley.layout_from_cursor(self.cc(pos));
+        let (_, b, p) = self.part(pos)?;
+        let lc = p.galley.layout_from_cursor(self.cc(p, pos));
         let col = lc.column.0;
         let chunk = if col > 0 && col.is_multiple_of(RUN) {
             col / RUN - 1
@@ -1198,10 +1574,14 @@ impl EditorView {
             col / RUN
         };
         Some(egui::accesskit::TextPosition {
-            node: block_node_id(editor, p.id)
-                .with(lc.row)
-                .with(chunk)
-                .accesskit_id(),
+            node: part_node_id(
+                block_node_id(editor, b.id),
+                b,
+                parts::part_of(&b.parts, pos.offset),
+            )
+            .with(lc.row)
+            .with(chunk)
+            .accesskit_id(),
             character_index: col - chunk * RUN,
         })
     }
@@ -1220,16 +1600,23 @@ impl EditorView {
         let doc = self.editor.doc();
         let origin = self.origin.to_vec2();
         let mut painted = 0;
+        self.paint_callouts(painter, tokens);
         for (i, b) in blocks.iter().enumerate().skip(first) {
             if b.top > bottom {
                 break;
             }
+            if b.hidden {
+                continue;
+            }
             painted += 1;
             let at = pos2(b.x, b.top) + origin;
             if b.marker == Marker::Raw {
-                let w = b.galley.job.wrap.max_width.max(b.galley.size().x);
+                let w = b.width();
                 let r = Rect::from_min_size(at, vec2(w, b.height)).expand2(vec2(8.0, 4.0));
                 painter.rect_filled(r, 4.0, tokens.raw_bg);
+            }
+            if let Some(t) = &b.table {
+                table::paint_back(painter, t, at, tokens);
             }
             if let Some(bar) = &self.find {
                 for (from, to, current) in bar.in_block(b.id) {
@@ -1238,65 +1625,67 @@ impl EditorView {
                     } else {
                         tokens.find_match
                     };
-                    for r in selection_rects(&b.galley, from, to, false, 0.0) {
-                        painter.rect_filled(r.translate(at.to_vec2()), 2.0, color);
+                    for p in b.parts.iter().filter(|p| p.start <= from && to <= p.end) {
+                        for r in parts::selection_rects(p, from, to, None) {
+                            painter.rect_filled(r.translate(at.to_vec2()), 2.0, color);
+                        }
                     }
                 }
             }
             if let Some((from, to, nl)) = sel.range_in_block(doc, i) {
-                for r in selection_rects(&b.galley, from, to, nl, tokens.body_size * 0.35) {
-                    painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
+                let in_table = b.table.is_some();
+                let more = nl || i > 0 && sel.range_in_block(doc, i - 1).is_some();
+                let nl = (nl && !in_table).then_some(tokens.body_size * 0.35);
+                for p in &b.parts {
+                    let rects = if in_table {
+                        table::cell_selection(p, from, to, more)
+                    } else {
+                        parts::selection_rects(p, from, to, nl)
+                    };
+                    for r in rects {
+                        painter.rect_filled(r.translate(at.to_vec2()), 0.0, tokens.selection);
+                    }
                 }
             }
+            // Whole in a selection that goes on past it.
+            let tinted = sel.range_in_block(doc, i).is_some_and(|(_, _, nl)| nl);
+            self.paint_picture(painter, b, at, tinted, tokens);
             paint_marker(painter, b, at, tokens);
-            painter.galley(at, Arc::clone(&b.galley), tokens.text);
+            if let Some(t) = &b.table {
+                table::paint_front(painter, t, at, tokens);
+            }
+            for p in &b.parts {
+                // Most cells of a long table are out of view.
+                if b.table.is_some() && !ui.clip_rect().intersects(p.area.translate(at.to_vec2())) {
+                    continue;
+                }
+                painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
+                math::paint(painter, at + p.at, p, tokens);
+            }
         }
         self.stats.painted = painted;
     }
 }
 
-/// Selection rectangles for chars `from..to` of a galley, in galley coordinates. `newline` adds a sliver
-/// after the last row to show that the block break is selected too.
-fn selection_rects(
-    galley: &Galley,
-    from: usize,
-    to: usize,
-    newline: bool,
-    nl_width: f32,
-) -> Vec<Rect> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let last = galley.rows.len().saturating_sub(1);
-    for (ri, row) in galley.rows.iter().enumerate() {
-        let len = row.char_count_excluding_newline().0;
-        let end = start + len;
-        let (a, b) = (from.max(start), to.min(end));
-        let extra = if newline && ri == last { nl_width } else { 0.0 };
-        if a < b || (a == b && extra > 0.0 && b == end) {
-            let x0 = row.pos.x + row.x_offset(CharIndex(a - start));
-            let x1 = row.pos.x + row.x_offset(CharIndex(b - start)) + extra;
-            out.push(Rect::from_x_y_ranges(x0..=x1, row.min_y()..=row.max_y()));
-        }
-        start += row.char_count_including_newline().0;
+/// Whether an event is a key that presses the focused button, or closes a panel.
+fn is_activation(e: &Event) -> bool {
+    match e {
+        Event::Key {
+            key, pressed: true, ..
+        } => matches!(key, Key::Enter | Key::Space | Key::Escape),
+        Event::Text(t) => t == " ",
+        _ => false,
     }
-    out
 }
 
 /// Where a checklist box is drawn, for painting and clicks.
 fn check_rect(b: &Placed, at: Pos2, side: f32) -> Rect {
-    let mid_y = at.y + first_row_height(b, side) / 2.0;
+    let mid_y = at.y + b.first_row_height(side) / 2.0;
     Rect::from_center_size(pos2(at.x - b.indent * 0.58, mid_y), Vec2::splat(side))
 }
 
-fn first_row_height(b: &Placed, fallback: f32) -> f32 {
-    b.galley
-        .rows
-        .first()
-        .map_or(fallback, |r| r.max_y() - r.min_y())
-}
-
 fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) {
-    let mid_y = at.y + first_row_height(b, tokens.body_size) / 2.0;
+    let mid_y = at.y + b.first_row_height(tokens.body_size) / 2.0;
     let x = at.x - b.indent;
     match &b.marker {
         Marker::None | Marker::Raw => {}
@@ -1344,7 +1733,7 @@ fn paint_marker(painter: &egui::Painter, b: &Placed, at: Pos2, tokens: &Tokens) 
             painter.rect_filled(r, 1.5, tokens.quote_bar);
         }
         Marker::Divider => {
-            let w = b.galley.job.wrap.max_width;
+            let w = b.width();
             let y = at.y + b.height / 2.0;
             painter.hline(at.x..=at.x + w, y, Stroke::new(1.0, tokens.divider));
         }
@@ -1374,6 +1763,16 @@ fn clipboard_text(blocks: &[NewBlock]) -> String {
             let md = feuillet_md::write_blocks(None, blocks);
             md.strip_suffix('\n').map(str::to_owned).unwrap_or(md)
         }
+    }
+}
+
+/// The accessibility node id of a part of block `b`, whose node is `block`: the block's own for its first
+/// part, except in a table, where cells are nodes inside it.
+fn part_node_id(block: egui::Id, b: &Placed, part: usize) -> egui::Id {
+    if part == 0 && b.table.is_none() {
+        block
+    } else {
+        block.with(part)
     }
 }
 

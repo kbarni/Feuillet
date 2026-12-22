@@ -6,12 +6,20 @@
 //! over, so the UI can say so instead of dropping it silently.
 
 mod brand;
+mod cite;
+mod epub;
 mod flow;
+mod images;
+mod latex;
+mod math;
 mod pdf;
+mod refs;
+mod tex;
 
 use feuillet_core::Document;
 
 pub use flow::{from_flow, to_flow};
+pub use images::load_from;
 
 /// The formats Feuillet reads and writes besides Markdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -20,21 +28,24 @@ pub enum Format {
     Docx,
     /// PDF, typeset with typst. Export only.
     Pdf,
-    /// OpenDocument text (LibreOffice). Export only for now.
+    /// OpenDocument text (LibreOffice).
     Odt,
-    /// A standalone web page. Export only for now.
+    /// A web page.
     Html,
     /// A LaTeX article that compiles with any TeX distribution. Export only.
     Latex,
+    /// An EPUB 3 e-book. Export only.
+    Epub,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [
+    pub const ALL: [Format; 6] = [
         Format::Docx,
         Format::Pdf,
         Format::Odt,
         Format::Html,
         Format::Latex,
+        Format::Epub,
     ];
 
     /// The file extension, without the dot.
@@ -45,16 +56,20 @@ impl Format {
             Format::Odt => "odt",
             Format::Html => "html",
             Format::Latex => "tex",
+            Format::Epub => "epub",
         }
     }
 
     /// Whether files in this format can be imported.
     pub fn imports(self) -> bool {
-        self == Format::Docx
+        matches!(self, Format::Docx | Format::Html | Format::Odt)
     }
 
     /// The format of a file name's extension.
     pub fn from_extension(ext: &str) -> Option<Format> {
+        if ext.eq_ignore_ascii_case("htm") {
+            return Some(Format::Html);
+        }
         Format::ALL
             .into_iter()
             .find(|f| f.extension().eq_ignore_ascii_case(ext))
@@ -102,27 +117,90 @@ pub struct Imported {
     pub losses: Losses,
 }
 
-/// Writes the document in `format`.
-pub fn export(doc: &Document, format: Format) -> Result<Vec<u8>, Error> {
-    let flow = to_flow(doc);
+/// An exported file.
+#[derive(Debug)]
+pub struct Exported {
+    pub bytes: Vec<u8>,
+    /// What didn't come out as the document asks; the file is written all the same.
+    pub problems: Vec<Problem>,
+}
+
+/// Something an export couldn't do as the document asks, for the UI to say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// Images that couldn't go in the file (not found, outside the document's folder, not a picture,
+    /// or on the network), shown as their alt text instead.
+    MissingImages(usize),
+    /// Citation groups in a document with no `bibliography:`, left as written.
+    NoBibliography(usize),
+    /// A bibliography file that couldn't be read.
+    Bibliography { file: String, error: String },
+    /// A `csl:` style that is neither bundled nor a readable `.csl` file; the default style is used.
+    UnknownStyle(String),
+    /// Cited keys the bibliography doesn't have; their citations are left as written.
+    UnknownCitations(Vec<String>),
+    /// Formulas that use something Feuillet can't read, left as their source.
+    Formulas(usize),
+    /// Cross-references (`@fig:x`) and footnotes (`[^x]`) to nothing in the document, left as written.
+    UnknownReferences(Vec<String>),
+}
+
+/// Writes the document in `format`. `load` gives the bytes of a file the document refers to (an image,
+/// a bibliography, a citation style) from the path it writes (see [`load_from`]), or `None`.
+pub fn export(
+    doc: &Document,
+    format: Format,
+    load: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<Exported, Error> {
+    // Block ids (` ^id`) name blocks for links between Markdown files; a reader never sees them.
+    let doc = &feuillet_core::anchors::without_block_ids(doc);
+    let mut built = flow::build(doc, load);
+    built
+        .problems
+        .extend(math::refused(&built.formulas, format));
+    let bytes = write(doc, &built, format)?;
+    Ok(Exported {
+        bytes,
+        problems: built.problems,
+    })
+}
+
+fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>, Error> {
+    let office;
+    let flow = if matches!(format, Format::Pdf | Format::Latex) {
+        &built.flow
+    } else {
+        office = math::office(&built.flow, &built.formulas);
+        &office
+    };
     match format {
         Format::Docx => {
             brand::docx();
-            let word = craft_flow::to_doc(&flow);
+            let word = craft_flow::to_doc(flow);
             craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => pdf::pdf(&flow, lang(doc).as_deref()),
+        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref()),
         Format::Odt => {
-            let bytes =
-                craft_odf::text::export(&craft_flow::to_doc(&flow)).map_err(Error::Write)?;
+            let bytes = craft_odf::text::export(&craft_flow::to_doc(flow)).map_err(Error::Write)?;
             brand::odt(bytes)
         }
+        // craft's HTML and LaTeX writers drop footnotes: they become notes at the end.
         Format::Html => {
             let lang = lang(doc).unwrap_or_else(|| "en".to_owned());
+            let flow = flow::endnotes(flow);
             Ok(brand::html(craft_html::doc::export_flow(&flow, &lang)).into_bytes())
         }
+        Format::Epub => {
+            let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S").to_string();
+            epub::epub(flow, lang(doc).as_deref(), &now)
+        }
         Format::Latex => {
-            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(&flow))).into_bytes())
+            let mut flow = flow::endnotes(flow);
+            math::mark(&mut flow);
+            let (flow, marks) = latex::mark(&flow, &built.sources);
+            let tex = brand::latex(craft_latex::export(&craft_flow::to_doc(&flow)));
+            let tex = latex::finish(tex, &marks, lang(doc).as_deref());
+            Ok(math::finish(tex, &built.formulas).into_bytes())
         }
     }
 }
@@ -146,9 +224,19 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
         Format::Docx => {
             craft_flow::begin_import();
             let word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
-            craft_flow::from_doc(&word)
+            // With its footnotes and endnotes, which craft leaves out unless asked.
+            let opts = craft_flow::FlowOpts {
+                notes: true,
+                ..craft_flow::FlowOpts::default()
+            };
+            craft_flow::from_doc_with(&word, opts)
         }
-        Format::Pdf | Format::Odt | Format::Html | Format::Latex => {
+        Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes))),
+        Format::Odt => {
+            craft_flow::begin_import();
+            craft_odf::text::parse(bytes).map_err(Error::Read)?
+        }
+        Format::Pdf | Format::Latex | Format::Epub => {
             return Err(Error::Read(format!(
                 "{} files can't be imported yet",
                 format.extension()
@@ -157,4 +245,29 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
     };
     let (doc, losses) = from_flow(&flow);
     Ok(Imported { doc, losses })
+}
+
+/// Reads HTML (a web page, or what a browser or a word processor puts on the clipboard) into a new
+/// document. Pictures aren't brought over yet: each `<img>` counts as a lost image.
+pub fn import_html(html: &str) -> Imported {
+    let html = fragment(html);
+    let flow = craft_html::doc::parse(html);
+    let (doc, mut losses) = from_flow(&flow);
+    let lower = html.to_ascii_lowercase();
+    losses.images = losses.images.max(lower.matches("<img").count());
+    Imported { doc, losses }
+}
+
+/// The part of clipboard HTML that was copied: between the `StartFragment`/`EndFragment` comments when
+/// present (Windows' clipboard format, and some browsers), without the header Windows puts before it.
+fn fragment(html: &str) -> &str {
+    if let Some((_, rest)) = html.split_once("<!--StartFragment-->")
+        && let Some((inner, _)) = rest.split_once("<!--EndFragment-->")
+    {
+        return inner;
+    }
+    if html.starts_with("Version:") {
+        return html.find('<').map_or("", |i| &html[i..]);
+    }
+    html
 }

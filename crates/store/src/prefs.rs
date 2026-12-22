@@ -1,17 +1,46 @@
-//! Preferences, in the config folder (PRIVACY.md): the library folder and recently opened documents. A
-//! plain `key=value` text file, so it can be read and edited by hand.
+//! Preferences, in the config folder (PRIVACY.md): settings, the library folders, recently opened
+//! documents and favourites. A plain `key=value` text file, so it can be read and edited by hand.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 const RECENT_MAX: usize = 20;
+const LIBRARIES_MAX: usize = 10;
+
+/// The colours of the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    /// Light or dark, as the system is.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+
+    /// Its name in the file.
+    fn key(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
+    pub theme: Theme,
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
+    /// In the order they were added.
+    pub favourites: Vec<PathBuf>,
+    /// The library folders used before, most recent first; the present one is among them.
+    pub libraries: Vec<PathBuf>,
 }
 
 impl Prefs {
@@ -28,9 +57,17 @@ impl Prefs {
         let mut p = Self::default();
         for line in text.lines() {
             match line.split_once('=') {
+                Some(("theme", v)) => {
+                    let named = Theme::ALL.into_iter().find(|t| t.key() == v.trim());
+                    p.theme = named.unwrap_or_default();
+                }
                 Some(("library", v)) if !v.is_empty() => p.library = Some(PathBuf::from(v)),
                 Some(("recent", v)) if !v.is_empty() && p.recent.len() < RECENT_MAX => {
                     p.recent.push(PathBuf::from(v));
+                }
+                Some(("favourite", v)) if !v.is_empty() => p.favourites.push(PathBuf::from(v)),
+                Some(("used-library", v)) if !v.is_empty() && p.libraries.len() < LIBRARIES_MAX => {
+                    p.libraries.push(PathBuf::from(v));
                 }
                 _ => {}
             }
@@ -43,6 +80,9 @@ impl Prefs {
             fs::create_dir_all(dir)?;
         }
         let mut text = String::from("# Feuillet preferences\n");
+        if self.theme != Theme::default() {
+            text.push_str(&format!("theme={}\n", self.theme.key()));
+        }
         let mut line = |key: &str, p: &Path| {
             let v = p.to_string_lossy();
             // A path with a line break can't be written in this format; it is left out.
@@ -56,6 +96,12 @@ impl Prefs {
         for r in &self.recent {
             line("recent", r);
         }
+        for f in &self.favourites {
+            line("favourite", f);
+        }
+        for l in &self.libraries {
+            line("used-library", l);
+        }
         crate::save::write_atomic(path, text.as_bytes())
     }
 
@@ -64,5 +110,37 @@ impl Prefs {
         self.recent.retain(|p| p != doc);
         self.recent.insert(0, doc.to_path_buf());
         self.recent.truncate(RECENT_MAX);
+    }
+
+    /// Makes `root` the library.
+    pub fn use_library(&mut self, root: &Path) {
+        self.library = Some(root.to_path_buf());
+        self.libraries.retain(|p| p != root);
+        self.libraries.insert(0, root.to_path_buf());
+        self.libraries.truncate(LIBRARIES_MAX);
+    }
+
+    /// Adds a document to the favourites, or takes it out.
+    pub fn toggle_favourite(&mut self, doc: &Path) {
+        if self.favourites.iter().any(|p| p == doc) {
+            self.favourites.retain(|p| p != doc);
+        } else {
+            self.favourites.push(doc.to_path_buf());
+        }
+    }
+
+    /// A document has another path, or (`None`) is gone.
+    pub fn moved(&mut self, old: &Path, new: Option<&Path>) {
+        for list in [&mut self.recent, &mut self.favourites] {
+            match new {
+                Some(n) => {
+                    list.retain(|p| p != n);
+                    for p in list.iter_mut().filter(|p| *p == old) {
+                        *p = n.to_path_buf();
+                    }
+                }
+                None => list.retain(|p| p != old),
+            }
+        }
     }
 }

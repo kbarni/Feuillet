@@ -10,6 +10,16 @@ use std::path::{Path, PathBuf};
 /// Writes `bytes` to `path` atomically. A symbolic link is followed, so the file it points to is
 /// replaced and the link kept. The document keeps its permissions; a new one gets the default ones.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write(path, bytes, false)
+}
+
+/// As [`write_atomic`], for a new file only the user can read (Unix; on Windows the user's own folders
+/// already are).
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write(path, bytes, true)
+}
+
+fn write(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     let target = match fs::canonicalize(path) {
         Ok(real) => real,
         Err(e) if e.kind() == io::ErrorKind::NotFound => path.to_path_buf(),
@@ -24,7 +34,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file path"))?;
     let permissions = fs::metadata(&target).ok().map(|m| m.permissions());
 
-    let (tmp_path, mut tmp) = create_temp(dir, &name.to_string_lossy())?;
+    let (tmp_path, mut tmp) = create_temp(dir, &name.to_string_lossy(), private)?;
     let result = (|| {
         tmp.write_all(bytes)?;
         if let Some(p) = permissions {
@@ -42,11 +52,19 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// A new, hidden temporary file next to the document (`.name.feuillet-N.tmp`).
-fn create_temp(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+pub(crate) fn create_temp(dir: &Path, name: &str, private: bool) -> io::Result<(PathBuf, File)> {
     let pid = std::process::id();
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
     for n in 0..1000u32 {
         let path = dir.join(format!(".{name}.feuillet-{pid}-{n}.tmp"));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        match options.open(&path) {
             Ok(f) => return Ok((path, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -59,7 +77,7 @@ fn create_temp(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
 }
 
 /// Flushes the folder entry, so the rename itself survives a crash (Unix; Windows has no such call).
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     #[cfg(not(unix))]

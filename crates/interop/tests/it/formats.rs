@@ -3,6 +3,8 @@
 use feuillet_core::{BlockKind, Document, NewBlock};
 use feuillet_interop::{Format, export, import};
 
+use crate::no_images;
+
 fn doc() -> Document {
     let mut d = Document::from_blocks(vec![
         NewBlock::new(BlockKind::Heading(1), "Été & co"),
@@ -20,7 +22,9 @@ fn doc() -> Document {
 }
 
 fn text(format: Format) -> Result<String, Box<dyn std::error::Error>> {
-    Ok(String::from_utf8(export(&doc(), format)?)?)
+    Ok(String::from_utf8(
+        export(&doc(), format, &no_images)?.bytes,
+    )?)
 }
 
 #[test]
@@ -32,14 +36,16 @@ fn every_export_names_feuillet_and_never_the_library_it_came_from()
         Format::Html,
         Format::Latex,
         Format::Pdf,
+        Format::Epub,
     ] {
-        let bytes = export(&doc(), format)?;
+        let bytes = export(&doc(), format, &no_images)?.bytes;
         let haystack = String::from_utf8_lossy(&bytes);
         assert!(!haystack.contains("WordCraft"), "{format:?}");
         // Zipped formats: the parts that name the writer.
         let part = match format {
             Format::Docx => Some("docProps/app.xml"),
             Format::Odt => Some("meta.xml"),
+            Format::Epub => Some("OEBPS/content.opf"),
             _ => None,
         };
         if let Some(part) = part {
@@ -80,9 +86,43 @@ fn html_and_latex_carry_the_text_safely() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn only_word_files_are_imported() {
-    for format in [Format::Pdf, Format::Odt, Format::Html, Format::Latex] {
+fn word_opendocument_and_web_pages_are_the_formats_imported() {
+    assert!(Format::Docx.imports() && Format::Odt.imports() && Format::Html.imports());
+    for format in [Format::Pdf, Format::Latex, Format::Epub] {
         assert!(!format.imports());
         assert!(import(b"anything", format).is_err());
     }
+}
+
+#[test]
+fn a_web_page_has_feuillets_style_sheet_not_crafts() -> Result<(), Box<dyn std::error::Error>> {
+    let page = text(Format::Html)?;
+    assert_eq!(page.matches("<style>").count(), 1);
+    assert!(
+        !page.contains("Aptos") && !page.contains("Calibri"),
+        "{page}"
+    );
+    assert!(page.contains("max-width:42em"));
+    Ok(())
+}
+
+#[test]
+fn table_columns_keep_their_alignment() -> Result<(), Box<dyn std::error::Error>> {
+    let md = "| a | b | c |\n|---|:-:|--:|\n| 1 | 2 | 3 |\n";
+    let doc = feuillet_md::read(md);
+    let none = |_: &str| None;
+    for format in [Format::Docx, Format::Odt] {
+        let back = import(&export(&doc, format, &none)?.bytes, format)?.doc;
+        assert_eq!(back.first().kind, doc.first().kind, "{format:?}");
+    }
+    // On a PDF page, a short text moves right when its wide column is centred or on the right.
+    let pdf = |align: &str| {
+        let wide = "une colonne assez large";
+        let md = format!("| {wide} |\n|{align}|\n| x |\n");
+        export(&feuillet_md::read(&md), Format::Pdf, &none).map(|e| e.bytes)
+    };
+    let (left, center, right) = (pdf("---")?, pdf(":-:")?, pdf("--:")?);
+    assert!(left != center && center != right && left != right);
+    assert_eq!(left, pdf("---")?, "the same document gives the same file");
+    Ok(())
 }

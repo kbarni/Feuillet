@@ -22,7 +22,7 @@ const INSTRUCTIONS: &str = "The user's Feuillet library: a folder of Markdown do
 
 const WRITING: &str = " Editing: each edit takes the hash of the version it was made for, from read_document or \
     from the previous edit, and is refused if the file has changed since; then read it again. Block numbers \
-    after an edited place shift. The user may have the document open: change only what was asked for.";
+    after an edited place shift. Text put before a block of a callout or footnote goes inside it too. The user may have the document open: change only what was asked for.";
 
 const READING: &str = " This server can't change documents.";
 

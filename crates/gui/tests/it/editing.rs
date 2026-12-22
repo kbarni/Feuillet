@@ -113,7 +113,7 @@ fn undo_after_typing_restores_the_text() {
 }
 
 /// Writes a screenshot of the sample document to `$FEUILLET_SHOT` (a PNG path), for looking at the
-/// rendering. Does nothing without the variable.
+/// rendering, or of the Markdown file `$FEUILLET_SHOT_MD`. Does nothing without the variable.
 #[test]
 fn screenshot_of_the_sample() {
     let Ok(path) = std::env::var("FEUILLET_SHOT") else {
@@ -125,10 +125,18 @@ fn screenshot_of_the_sample() {
         .wgpu()
         .build_ui_state(
             |ui, app: &mut App| app.ui(ui),
-            App::new(feuillet_gui::sample::document(1000)),
+            match std::env::var("FEUILLET_SHOT_MD") {
+                // Opened as a file, so its pictures are found.
+                Ok(md) => App::with_library(None, Some(md.into()), None),
+                Err(_) => App::new(feuillet_gui::sample::document(1000)),
+            },
         );
     let faces = feuillet_gui::fonts::install(&h.ctx);
     h.state_mut().set_faces(faces);
+    h.run();
+    // Pictures are read in the background.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    h.run();
     h.run();
     // Select from inside the formatted paragraph into the next block, to show a cross-block selection.
     let (from, to) = (screen(&h, 1, 20), screen(&h, 2, 10));

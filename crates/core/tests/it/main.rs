@@ -1,8 +1,15 @@
 //! Behaviour tests for the editing core.
 
+mod anchors;
 mod blocks;
+mod containers;
+mod diff;
 mod editing;
+mod figure;
 mod formatting;
+mod kinds;
+mod math;
 mod props;
-mod reload;
+mod replace;
+mod tables;
 mod undo_props;

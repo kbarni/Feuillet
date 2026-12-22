@@ -1,10 +1,10 @@
-//! Export and import (`Ctrl+E`, "Import a Word document…"): the file dialogs, and the work behind them,
+//! Export and import ("Export as Word document", "Import a document…"): the file dialogs, and the work behind them,
 //! which tests call directly. Export writes only the file the user chose; import writes the new Markdown
 //! document in the library (or next to the open document) under a name that isn't taken, then opens it.
 
 use std::path::{Path, PathBuf};
 
-use feuillet_interop::{Format, Losses};
+use feuillet_interop::{Format, Losses, Problem};
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -22,6 +22,7 @@ impl App {
             Format::Odt => (tr("Export as OpenDocument text"), tr("OpenDocument text")),
             Format::Html => (tr("Export as web page"), tr("Web page")),
             Format::Latex => (tr("Export as LaTeX"), tr("LaTeX document")),
+            Format::Epub => (tr("Export as e-book"), tr("EPUB e-book")),
         };
         let current = self.document_path();
         let stem = current.as_deref().and_then(Path::file_stem).map_or_else(
@@ -44,25 +45,50 @@ impl App {
         self.export_to(&path, format);
     }
 
-    /// Writes the document to `path` in `format`, and says how it went.
+    /// Writes the document to `path` in `format`, with the pictures it shows (from its folder,
+    /// the library, the web, and those the user asked to see), and says how it went.
     pub fn export_to(&mut self, path: &Path, format: Format) {
-        let result = feuillet_interop::export(self.view.editor.doc(), format)
+        let dir = self
+            .document_path()
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let library = self.library_root();
+        let pictures = &mut self.view.pictures;
+        pictures.set_place(dir.as_deref(), library.as_deref());
+        pictures.web.clone_from(&self.web);
+        pictures.fetch_all(self.view.editor.doc());
+        let load = |dest: &str| {
+            dir.as_deref()
+                .and_then(|d| feuillet_interop::load_from(d)(dest))
+                .or_else(|| pictures.load(dest))
+        };
+        let result = feuillet_interop::export(self.view.editor.doc(), format, &load)
             .map_err(|e| e.to_string())
-            .and_then(|bytes| {
-                feuillet_store::write_atomic(path, &bytes).map_err(|e| e.to_string())
+            .and_then(|out| {
+                feuillet_store::write_atomic(path, &out.bytes)
+                    .map(|()| out.problems)
+                    .map_err(|e| e.to_string())
             });
         self.set_notice(match result {
-            Ok(()) => format!("{} {}", tr("Exported to"), path.display()),
+            Ok(problems) => {
+                let mut msg = format!("{} {}.", tr("Exported to"), path.display());
+                for p in &problems {
+                    msg.push(' ');
+                    msg.push_str(&problem_text(p));
+                }
+                msg
+            }
             Err(e) => format!("{} {}: {e}", tr("Can't export to"), path.display()),
         });
     }
 
     /// Asks for a file to import, then imports it.
     pub(crate) fn import_dialog(&mut self) {
-        let format = Format::Docx;
         let Some(path) = rfd::FileDialog::new()
-            .set_title(tr("Import a Word document"))
-            .add_filter(tr("Word document"), &[format.extension()])
+            .set_title(tr("Import a document"))
+            .add_filter(
+                tr("Word, OpenDocument or web page"),
+                &["docx", "odt", "html", "htm"],
+            )
             .pick_file()
         else {
             return;
@@ -120,6 +146,42 @@ impl App {
         }
         self.set_notice(msg);
         Some(dest)
+    }
+}
+
+/// Something an export couldn't do as the document asks, in words.
+fn problem_text(p: &Problem) -> String {
+    match p {
+        Problem::Formulas(n) => format!(
+            "{} ({n}).",
+            tr("Formulas this format can't take are left as their source")
+        ),
+        Problem::MissingImages(n) => format!(
+            "{} ({n}).",
+            tr("Images that can't be found or loaded are shown as their description")
+        ),
+        Problem::NoBibliography(n) => format!(
+            "{} ({n}).",
+            tr("Citations are left as written: the document names no bibliography file")
+        ),
+        Problem::Bibliography { file, error } => {
+            format!("{} {file}: {error}.", tr("Can't read the bibliography"))
+        }
+        Problem::UnknownStyle(name) => format!(
+            "{} \"{name}\"; {}",
+            tr("Unknown citation style"),
+            tr("the default style (APA) is used.")
+        ),
+        Problem::UnknownCitations(keys) => format!(
+            "{} {}.",
+            tr("Not in the bibliography, left as written:"),
+            keys.join(", ")
+        ),
+        Problem::UnknownReferences(labels) => format!(
+            "{} {}.",
+            tr("References to nothing in the document, left as written:"),
+            labels.join(", ")
+        ),
     }
 }
 

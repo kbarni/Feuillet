@@ -319,6 +319,16 @@ impl Writer {
                         lit(&img.alt)
                     );
                 }
+                Inline::Note { blocks, .. } => {
+                    let body: Vec<String> = blocks
+                        .iter()
+                        .filter_map(|b| match b {
+                            FBlock::Para(p) => Some(self.inlines(&p.inlines)),
+                            FBlock::Table(_) => None,
+                        })
+                        .collect();
+                    let _ = write!(out, "#footnote[{}]", body.join(" "));
+                }
                 _ => {}
             }
         }

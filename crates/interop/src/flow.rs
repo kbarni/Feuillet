@@ -5,6 +5,8 @@
 //! a checklist item starts with ☐ or ☒; title, author, tags, description and date of the front matter
 //! become the file's properties. An image becomes the picture itself, at the width its attributes give;
 //! a paragraph that is only an image is a centred figure with its alt text as the caption (as in Pandoc).
+//! Citations come out in the document's style, and the bibliography where `::: {#refs}` stands or at the
+//! end (see [`crate::cite`]).
 //!
 //! In: the reverse. Code paragraphs become one fenced code block, tables become Markdown tables (as `Raw`
 //! blocks), and what has no place in a Markdown document is counted in [`Losses`].
@@ -16,7 +18,8 @@ use craft_wordmodel::{Align, Rgb};
 use feuillet_core::props::{self, Value};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 
-use crate::{Losses, images};
+use crate::cite::{self, Runs};
+use crate::{Losses, Problem, images};
 
 /// The background a highlight is written with (and any background read back as a highlight).
 const HIGHLIGHT: Rgb = Rgb(255, 240, 120);
@@ -27,13 +30,20 @@ const CHECKED: char = '☒';
 
 // ---- out -------------------------------------------------------------------------------------------
 
-/// The flow of a document, with the pictures `load` gives for its images' paths, and how many images
-/// had no picture (not found, not a picture, or remote), shown as their alt text instead.
-pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow, usize) {
+/// The flow of a document, with the files `load` gives for its images, bibliography and citation
+/// style, and what couldn't be done as the document asks.
+pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow, Vec<Problem>) {
     let mut blocks = Vec::new();
     let mut lists = Lists::default();
+    let mut problems = Vec::new();
+    let mut cited = cite::cite(doc, load, &mut problems);
     let mut missing = 0;
-    for b in doc.blocks() {
+    for (i, b) in doc.blocks().iter().enumerate() {
+        if cited.refs_at == Some(i) {
+            lists.end();
+            blocks.extend(cited.bibliography.iter().map(|r| FBlock::Para(para_of(r))));
+            continue;
+        }
         let list_id = match &b.kind {
             BlockKind::ListItem { ordered, .. } => lists.id(b.indent.min(8), *ordered),
             _ => {
@@ -76,7 +86,28 @@ pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow,
                     }
                     _ => None,
                 };
-                push_inlines(&mut p, &b.text, &b.spans, &pics);
+                let mut subs: Vec<Sub> = pics
+                    .into_iter()
+                    .map(|pic| Sub {
+                        start: pic.start,
+                        end: pic.end,
+                        content: Content::Picture {
+                            img: pic.img,
+                            alt: pic.alt,
+                        },
+                    })
+                    .collect();
+                for c in cited.cites.remove(&i).unwrap_or_default() {
+                    subs.push(Sub {
+                        start: c.start,
+                        end: c.end,
+                        content: Content::Cite {
+                            runs: c.runs,
+                            note: c.note,
+                        },
+                    });
+                }
+                push_inlines(&mut p, &b.text, &b.spans, &subs);
                 if let Some(caption) = caption {
                     p.align = Some(Align::Center);
                     p.keep_next = true;
@@ -99,11 +130,116 @@ pub fn to_flow(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> (Flow,
             }
         }
     }
+    if cited.refs_at.is_none() && !cited.bibliography.is_empty() {
+        if let Some(title) = &cited.title {
+            let mut h = Para {
+                kind: Kind::Heading(1),
+                ..Para::default()
+            };
+            h.push_text(title, &Fmt::default());
+            blocks.push(FBlock::Para(h));
+        }
+        blocks.extend(cited.bibliography.iter().map(|r| FBlock::Para(para_of(r))));
+    }
+    if missing > 0 {
+        problems.insert(0, Problem::MissingImages(missing));
+    }
     let flow = Flow {
         blocks,
         meta: meta_of(doc.front_matter.as_deref()),
     };
-    (flow, missing)
+    (flow, problems)
+}
+
+/// The flow with its footnotes as numbered notes after a rule at the end, for writers that drop
+/// footnotes (HTML, LaTeX).
+pub fn endnotes(flow: &Flow) -> Flow {
+    fn walk(blocks: &mut [FBlock], notes: &mut Vec<Vec<FBlock>>) {
+        for b in blocks {
+            match b {
+                FBlock::Para(p) => {
+                    for i in &mut p.inlines {
+                        if let Inline::Note { blocks, .. } = i {
+                            notes.push(std::mem::take(blocks));
+                            let mark = Fmt {
+                                sup: true,
+                                ..Fmt::default()
+                            };
+                            *i = Inline::Text(notes.len().to_string(), mark);
+                        }
+                    }
+                }
+                FBlock::Table(t) => {
+                    for row in &mut t.rows {
+                        for cell in row {
+                            walk(&mut cell.blocks, notes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = flow.clone();
+    let mut notes = Vec::new();
+    walk(&mut out.blocks, &mut notes);
+    if notes.is_empty() {
+        return out;
+    }
+    out.blocks.push(FBlock::Para(Para {
+        kind: Kind::Rule,
+        ..Para::default()
+    }));
+    for (n, blocks) in notes.into_iter().enumerate() {
+        let mut p = Para::default();
+        p.push_text(&format!("{}. ", n + 1), &Fmt::default());
+        for b in blocks {
+            if let FBlock::Para(q) = b {
+                p.inlines.extend(q.inlines);
+            }
+        }
+        out.blocks.push(FBlock::Para(p));
+    }
+    out
+}
+
+/// What replaces chars `start..end` of a block's text in the flow.
+struct Sub {
+    start: usize,
+    end: usize,
+    content: Content,
+}
+
+enum Content {
+    /// An image: the picture, or its alt text when it couldn't be loaded.
+    Picture {
+        img: Option<craft_flow::Img>,
+        alt: String,
+    },
+    /// A citation: text, then a footnote in a note style.
+    Cite { runs: Runs, note: Option<Runs> },
+}
+
+/// A paragraph of formatted runs.
+fn para_of(runs: &Runs) -> Para {
+    let mut p = Para::default();
+    for (t, f) in runs {
+        p.push_text(t, f);
+    }
+    p
+}
+
+/// `base` with what `add` sets on top.
+fn merge(base: &Fmt, add: &Fmt) -> Fmt {
+    let mut f = base.clone();
+    f.bold |= add.bold;
+    f.italic |= add.italic;
+    f.underline |= add.underline;
+    f.sup |= add.sup;
+    f.sub |= add.sub;
+    if add.link.is_some() {
+        f.link.clone_from(&add.link);
+    }
+    f
 }
 
 /// An image of a block's text: chars `start..end` hold its source and its attributes.
@@ -200,17 +336,17 @@ impl Lists {
     }
 }
 
-/// The text with its marks as formatted runs. Images are `pics`; other raw inline source (a footnote…)
-/// goes through craft-markdown in the formatting around it.
-fn push_inlines(p: &mut Para, text: &str, marks: &[Span], pics: &[Picture]) {
+/// The text with its marks as formatted runs, with `subs` (images, citations) in place of their source;
+/// other raw inline source (a footnote…) goes through craft-markdown in the formatting around it.
+fn push_inlines(p: &mut Para, text: &str, marks: &[Span], subs: &[Sub]) {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let byte = |c: usize| chars.get(c).map_or(text.len(), |(b, _)| *b);
     let mut cuts: Vec<usize> = vec![0, chars.len()];
     for s in marks {
         cuts.extend([s.start.min(chars.len()), s.end.min(chars.len())]);
     }
-    for pic in pics {
-        cuts.extend([pic.start, pic.end.min(chars.len())]);
+    for sub in subs {
+        cuts.extend([sub.start.min(chars.len()), sub.end.min(chars.len())]);
     }
     cuts.sort_unstable();
     cuts.dedup();
@@ -239,11 +375,33 @@ fn push_inlines(p: &mut Para, text: &str, marks: &[Span], pics: &[Picture]) {
                 Mark::Raw => raw = true,
             }
         }
-        if let Some(pic) = pics.iter().find(|pic| pic.start <= a && b <= pic.end) {
-            if a == pic.start {
-                match &pic.img {
-                    Some(img) => p.inlines.push(Inline::Image(img.clone())),
-                    None => p.push_text(&pic.alt, &fmt),
+        if let Some(sub) = subs.iter().find(|s| s.start <= a && b <= s.end) {
+            if a != sub.start {
+                continue;
+            }
+            match &sub.content {
+                Content::Picture { img: Some(img), .. } => {
+                    p.inlines.push(Inline::Image(img.clone()));
+                }
+                Content::Picture { img: None, alt } => p.push_text(alt, &fmt),
+                Content::Cite { runs, note } => {
+                    for (t, f) in runs {
+                        p.push_text(t, &merge(&fmt, f));
+                    }
+                    if let Some(note) = note {
+                        // A note mark sits right after the word: `text [@a]` loses its space.
+                        if runs.is_empty()
+                            && let Some(Inline::Text(t, _)) = p.inlines.last_mut()
+                        {
+                            t.truncate(t.trim_end().len());
+                        }
+                        p.inlines.push(Inline::Note {
+                            endnote: false,
+                            custom: String::new(),
+                            blocks: vec![FBlock::Para(para_of(note))],
+                            fmt: Fmt::default(),
+                        });
+                    }
                 }
             }
         } else if raw {

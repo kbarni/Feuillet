@@ -6,6 +6,7 @@
 //! over, so the UI can say so instead of dropping it silently.
 
 mod brand;
+mod cite;
 mod flow;
 mod images;
 mod pdf;
@@ -108,24 +109,36 @@ pub struct Imported {
 #[derive(Debug)]
 pub struct Exported {
     pub bytes: Vec<u8>,
-    /// Images that couldn't go in the file (not found, outside the document's folder, not a picture, or
-    /// on the network), and are shown as their alt text instead.
-    pub missing_images: usize,
+    /// What didn't come out as the document asks; the file is written all the same.
+    pub problems: Vec<Problem>,
 }
 
-/// Writes the document in `format`. `load` gives the bytes of a picture from the path the document
-/// writes (see [`load_from`]), or `None`.
+/// Something an export couldn't do as the document asks, for the UI to say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// Images that couldn't go in the file (not found, outside the document's folder, not a picture,
+    /// or on the network), shown as their alt text instead.
+    MissingImages(usize),
+    /// Citation groups in a document with no `bibliography:`, left as written.
+    NoBibliography(usize),
+    /// A bibliography file that couldn't be read.
+    Bibliography { file: String, error: String },
+    /// A `csl:` style that is neither bundled nor a readable `.csl` file; the default style is used.
+    UnknownStyle(String),
+    /// Cited keys the bibliography doesn't have; their citations are left as written.
+    UnknownCitations(Vec<String>),
+}
+
+/// Writes the document in `format`. `load` gives the bytes of a file the document refers to (an image,
+/// a bibliography, a citation style) from the path it writes (see [`load_from`]), or `None`.
 pub fn export(
     doc: &Document,
     format: Format,
     load: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Exported, Error> {
-    let (flow, missing_images) = to_flow(doc, load);
+    let (flow, problems) = to_flow(doc, load);
     let bytes = write(doc, &flow, format)?;
-    Ok(Exported {
-        bytes,
-        missing_images,
-    })
+    Ok(Exported { bytes, problems })
 }
 
 fn write(doc: &Document, flow: &craft_flow::Flow, format: Format) -> Result<Vec<u8>, Error> {
@@ -140,12 +153,15 @@ fn write(doc: &Document, flow: &craft_flow::Flow, format: Format) -> Result<Vec<
             let bytes = craft_odf::text::export(&craft_flow::to_doc(flow)).map_err(Error::Write)?;
             brand::odt(bytes)
         }
+        // craft's HTML and LaTeX writers drop footnotes: they become notes at the end.
         Format::Html => {
             let lang = lang(doc).unwrap_or_else(|| "en".to_owned());
-            Ok(brand::html(craft_html::doc::export_flow(flow, &lang)).into_bytes())
+            let flow = flow::endnotes(flow);
+            Ok(brand::html(craft_html::doc::export_flow(&flow, &lang)).into_bytes())
         }
         Format::Latex => {
-            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(flow))).into_bytes())
+            let flow = flow::endnotes(flow);
+            Ok(brand::latex(craft_latex::export(&craft_flow::to_doc(&flow))).into_bytes())
         }
     }
 }

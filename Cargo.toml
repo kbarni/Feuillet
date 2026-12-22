@@ -29,6 +29,8 @@ typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-layout = "0.15.1"
 typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fonts"] }
+# Citations: the engine typst itself uses, with its bundled CSL styles and locales.
+hayagriva = "0.10.1"
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"

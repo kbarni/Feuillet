@@ -30,8 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(std::path::Path::new("."))
         .to_path_buf();
     let out = feuillet_interop::export(&doc, format, &feuillet_interop::load_from(&dir))?;
-    if out.missing_images > 0 {
-        eprintln!("images not embedded: {}", out.missing_images);
+    for problem in &out.problems {
+        eprintln!("{problem:?}");
     }
     let bytes = out.bytes;
     eprintln!(

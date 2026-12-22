@@ -26,7 +26,9 @@ title, author and tags from its properties (Word and OpenDocument files also its
 the format's own place for them: document properties, the web page's `<head>`, or the PDF information of a
 LaTeX file. Images the document shows are copied into the exported file (except LaTeX), as they are,
 with any metadata they contain; only images inside the document's own folder are read, and an image on the
-web is never downloaded for an export: it appears as its description. The open
+web is never downloaded for an export: it appears as its description. The same goes for a bibliography
+and a citation style the document names (`bibliography:`, `csl:`): they are read from the document's folder
+only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 

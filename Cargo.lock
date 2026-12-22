@@ -1889,6 +1889,7 @@ dependencies = [
  "craft-wordmodel",
  "feuillet-core",
  "feuillet-md",
+ "hayagriva",
  "proptest",
  "tempfile",
  "typst",

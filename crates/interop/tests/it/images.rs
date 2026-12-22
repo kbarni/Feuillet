@@ -1,7 +1,7 @@
 //! Images in exports: the picture goes in the file, at the width its attributes give; an image that can't
 //! be loaded is reported and shown as its alt text.
 
-use feuillet_interop::{Format, export, import, load_from};
+use feuillet_interop::{Format, Problem, export, import, load_from};
 
 use crate::no_images;
 
@@ -19,11 +19,21 @@ fn fig(dest: &str) -> Option<Vec<u8>> {
     (dest == "attachments/fig.png").then(|| PNG.to_vec())
 }
 
+fn missing(problems: &[Problem]) -> usize {
+    problems
+        .iter()
+        .map(|p| match p {
+            Problem::MissingImages(n) => *n,
+            _ => 0,
+        })
+        .sum()
+}
+
 type Res<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn html(md: &str, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Res<(String, usize)> {
     let out = export(&feuillet_md::read(md), Format::Html, load)?;
-    Ok((String::from_utf8(out.bytes)?, out.missing_images))
+    Ok((String::from_utf8(out.bytes)?, missing(&out.problems)))
 }
 
 const FIGURE: &str =
@@ -34,7 +44,7 @@ fn a_figure_goes_in_the_file_with_its_caption_and_without_its_attributes() -> Re
     let doc = feuillet_md::read(FIGURE);
     for format in [Format::Docx, Format::Odt, Format::Html, Format::Pdf] {
         let out = export(&doc, format, &fig)?;
-        assert_eq!(out.missing_images, 0, "{format:?}");
+        assert_eq!(missing(&out.problems), 0, "{format:?}");
     }
     // The Word file holds a picture: reading it back finds one.
     let docx = export(&doc, Format::Docx, &fig)?.bytes;

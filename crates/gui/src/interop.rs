@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use feuillet_interop::{Format, Losses};
+use feuillet_interop::{Format, Losses, Problem};
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -58,17 +58,18 @@ impl App {
             .map_err(|e| e.to_string())
             .and_then(|out| {
                 feuillet_store::write_atomic(path, &out.bytes)
-                    .map(|()| out.missing_images)
+                    .map(|()| out.problems)
                     .map_err(|e| e.to_string())
             });
         self.set_notice(match result {
-            Ok(0) => format!("{} {}", tr("Exported to"), path.display()),
-            Ok(missing) => format!(
-                "{} {}. {} ({missing}).",
-                tr("Exported to"),
-                path.display(),
-                tr("Images not found in the document's folder, or on the web, are shown as their description")
-            ),
+            Ok(problems) => {
+                let mut msg = format!("{} {}.", tr("Exported to"), path.display());
+                for p in &problems {
+                    msg.push(' ');
+                    msg.push_str(&problem_text(p));
+                }
+                msg
+            }
             Err(e) => format!("{} {}: {e}", tr("Can't export to"), path.display()),
         });
     }
@@ -136,6 +137,35 @@ impl App {
         }
         self.set_notice(msg);
         Some(dest)
+    }
+}
+
+/// Something an export couldn't do as the document asks, in words.
+fn problem_text(p: &Problem) -> String {
+    match p {
+        Problem::MissingImages(n) => format!(
+            "{} ({n}).",
+            tr(
+                "Images not found in the document's folder, or on the web, are shown as their description"
+            )
+        ),
+        Problem::NoBibliography(n) => format!(
+            "{} ({n}).",
+            tr("Citations are left as written: the document names no bibliography file")
+        ),
+        Problem::Bibliography { file, error } => {
+            format!("{} {file}: {error}.", tr("Can't read the bibliography"))
+        }
+        Problem::UnknownStyle(name) => format!(
+            "{} \"{name}\"; {}",
+            tr("Unknown citation style"),
+            tr("the default style (APA) is used.")
+        ),
+        Problem::UnknownCitations(keys) => format!(
+            "{} {}.",
+            tr("Not in the bibliography, left as written:"),
+            keys.join(", ")
+        ),
     }
 }
 

@@ -3,7 +3,7 @@
 //!
 //! What is read (PRIVACY.md): files in the document's folder or the library. A picture elsewhere on the
 //! disk is not even looked for until the user asks to see it, so a document received from someone else
-//! can't probe the disk, and one on the web is never loaded: the app has no code that could.
+//! can't probe the disk. One on the web is fetched (`crate::web`), like a browser does.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Cursor};
@@ -18,6 +18,8 @@ use feuillet_store::attachments;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use resvg::{tiny_skia, usvg};
 
+use crate::web::{self, Web};
+
 /// The longest side of a texture, in pixels: enough for the text column on a dense screen.
 const MAX_SIDE: u32 = 2048;
 /// What the textures of pictures off the screen may take, in bytes.
@@ -26,6 +28,8 @@ const BUDGET: usize = 192 * 1024 * 1024;
 const MAX_FILE: u64 = 256 * 1024 * 1024;
 /// Seconds between looks at the files of pictures on the screen, to show their changes.
 const CHECK: f64 = 2.0;
+/// Pictures fetched from the web at the same time: a slow server doesn't hold up the others.
+const FETCHERS: usize = 4;
 
 /// A picture as the document names it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -87,12 +91,22 @@ pub enum Status {
     Missing,
     /// The file is there, but isn't a picture that can be shown.
     Unreadable,
-    /// On the web: the server's name.
+    /// Somewhere that isn't loaded from (not a web address, or no network code): the server's name.
     Remote(String),
+    /// On the web, but the server didn't give it.
+    Unreachable,
     /// Outside the document's folder and the library.
     Outside,
     /// The document has no file yet, so no folder to look in.
     NoFolder,
+}
+
+/// Where a picture is.
+#[derive(Clone, Debug)]
+enum Place {
+    /// The files it may be, the best first.
+    Files(Vec<PathBuf>),
+    Web(Web),
 }
 
 /// A file's change marker.
@@ -101,7 +115,7 @@ type Stamp = (Option<SystemTime>, u64);
 #[derive(Debug)]
 struct Job {
     source: Source,
-    files: Vec<PathBuf>,
+    place: Place,
     known: Option<(PathBuf, Stamp)>,
     decode: bool,
     ctx: Context,
@@ -152,7 +166,12 @@ pub struct Pictures {
     entries: HashMap<Source, Entry>,
     /// Pictures outside the folders the user asked to see, while the document is open.
     allowed: HashSet<Source>,
-    worker: Option<(Sender<Job>, Receiver<Done>)>,
+    /// The threads that read: the first for files, the others for the web.
+    workers: Vec<Option<(Sender<Job>, Receiver<Done>)>>,
+    /// Which of them fetches next.
+    turn: usize,
+    /// Fetches pictures on the web; without it they are only named.
+    pub web: Option<Web>,
     /// Counts what changes the layout: a size known, a picture gone.
     rev: u64,
     /// The pictures of the document, as of a revision.
@@ -213,24 +232,82 @@ impl Pictures {
     }
 
     pub fn status(&self, source: &Source) -> Status {
-        if let Err(s) = self.files(source) {
-            return s;
-        }
+        let on_web = match self.place(source) {
+            Err(s) => return s,
+            Ok(p) => matches!(p, Place::Web(_)),
+        };
         match self.entries.get(source) {
             None => Status::Loading,
             Some(e) => match e.state {
                 State::Loading => Status::Loading,
                 State::Ready(size) => Status::Ready(size, e.texture.clone()),
+                State::Missing if on_web => Status::Unreachable,
                 State::Missing => Status::Missing,
                 State::Unreadable => Status::Unreadable,
             },
         }
     }
 
-    /// The files a picture may be, the best first; or why it isn't looked for.
-    fn files(&self, source: &Source) -> Result<Vec<PathBuf>, Status> {
+    /// Forgets that a picture couldn't be read, to try again.
+    pub fn retry(&mut self, source: &Source) {
+        self.entries.remove(source);
+        self.rev += 1;
+    }
+
+    /// Fetches the pictures of `doc` that are on the web and not loaded yet, for an export. Waits.
+    pub fn fetch_all(&self, doc: &feuillet_core::Document) {
+        let Some(web) = &self.web else { return };
+        let urls: Vec<String> = doc
+            .blocks()
+            .iter()
+            .flat_map(|b| {
+                let inline = tokens(b).into_iter().filter_map(|f| match f.token {
+                    Token::Image { url, .. } => Some(url),
+                    _ => None,
+                });
+                Source::of(b).map(|s| s.url).into_iter().chain(inline)
+            })
+            .filter(|url| web::address(url).is_some() && web.kept(url).is_none())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        web.get_all(&urls);
+    }
+
+    /// A picture's bytes for an export, by the path or address written in the document (without its
+    /// escapes, for a path): from the library, the web when it was fetched, or anywhere when the user
+    /// asked to see it.
+    pub fn load(&self, dest: &str) -> Option<Vec<u8>> {
+        if let Some(web) = self.web.as_ref().filter(|_| web::address(dest).is_some()) {
+            return web.kept(dest).map(|b| b.to_vec());
+        }
+        let dir = self.dir.as_deref()?;
+        if remote(dest).is_some() || !attachments::is_picture(Path::new(dest)) {
+            return None;
+        }
+        let escaped = dest.replace('%', "%25");
+        let escaped = escaped.strip_prefix("file://").unwrap_or(&escaped);
+        let path = attachments::locate(dir, self.library.as_deref(), escaped).or_else(|| {
+            let path = attachments::outside(dir, escaped)?;
+            let shown = |s: &Source| {
+                let url = s.url.strip_prefix("file://").unwrap_or(&s.url);
+                attachments::outside(dir, url).as_ref() == Some(&path)
+            };
+            self.allowed.iter().any(shown).then_some(path)
+        })?;
+        if std::fs::metadata(&path).ok()?.len() > MAX_FILE {
+            return None;
+        }
+        std::fs::read(path).ok()
+    }
+
+    /// Where to read a picture, or why it isn't looked for.
+    fn place(&self, source: &Source) -> Result<Place, Status> {
         if let Some(host) = remote(&source.url) {
-            return Err(Status::Remote(host));
+            return match &self.web {
+                Some(w) if web::address(&source.url).is_some() => Ok(Place::Web(w.clone())),
+                _ => Err(Status::Remote(host)),
+            };
         }
         let dir = self.dir.as_deref().ok_or(Status::NoFolder)?;
         let library = self.library.as_deref();
@@ -244,7 +321,7 @@ impl Pictures {
             return if found.is_empty() {
                 Err(Status::Outside)
             } else {
-                Ok(found)
+                Ok(Place::Files(found))
             };
         }
         let url = source.url.strip_prefix("file://").unwrap_or(&source.url);
@@ -252,9 +329,9 @@ impl Pictures {
             return Err(Status::Missing);
         }
         match attachments::locate(dir, library, url) {
-            Some(p) => Ok(vec![p]),
+            Some(p) => Ok(Place::Files(vec![p])),
             None if self.allowed.contains(source) => attachments::outside(dir, url)
-                .map(|p| vec![p])
+                .map(|p| Place::Files(vec![p]))
                 .ok_or(Status::Missing),
             None => Err(Status::Outside),
         }
@@ -284,9 +361,9 @@ impl Pictures {
         let mut shown = false;
         for (block, source) in std::mem::take(&mut self.sources) {
             let on_screen = visible.contains(&block);
-            if let Ok(files) = self.files(&source) {
-                shown |= on_screen;
-                self.request(ctx, &source, files, on_screen, now);
+            if let Ok(place) = self.place(&source) {
+                shown |= on_screen && matches!(place, Place::Files(_));
+                self.request(ctx, &source, place, on_screen, now);
             }
             self.sources.push((block, source));
         }
@@ -296,14 +373,7 @@ impl Pictures {
         }
     }
 
-    fn request(
-        &mut self,
-        ctx: &Context,
-        source: &Source,
-        files: Vec<PathBuf>,
-        on_screen: bool,
-        now: f64,
-    ) {
+    fn request(&mut self, ctx: &Context, source: &Source, place: Place, on_screen: bool, now: f64) {
         let known = self.entries.contains_key(source);
         let e = self.entries.entry(source.clone()).or_insert(Entry {
             state: State::Loading,
@@ -317,23 +387,32 @@ impl Pictures {
             e.seen = now;
         }
         let pixels = on_screen && e.texture.is_none() && matches!(e.state, State::Ready(_));
-        let due = on_screen && now - e.checked >= CHECK;
+        // A picture from the web is fetched once.
+        let web = matches!(place, Place::Web(_));
+        let due = on_screen && !web && now - e.checked >= CHECK;
         if e.busy || (known && !pixels && !due) {
             return;
         }
         let job = Job {
             source: source.clone(),
-            files,
+            place,
             // Without its pixels, the file is read again even if it is the same.
             known: e.file.clone().filter(|_| !pixels),
             decode: on_screen,
             ctx: ctx.clone(),
         };
-        if self.worker.is_none() {
-            self.worker = start();
+        let n = if web {
+            self.turn = (self.turn + 1) % FETCHERS;
+            1 + self.turn
+        } else {
+            0
+        };
+        self.workers.resize_with(1 + FETCHERS, || None);
+        let worker = &mut self.workers[n];
+        if worker.is_none() {
+            *worker = start();
         }
-        let sent = self
-            .worker
+        let sent = worker
             .as_ref()
             .is_some_and(|(jobs, _)| jobs.send(job).is_ok());
         e.busy = sent;
@@ -344,10 +423,9 @@ impl Pictures {
     }
 
     fn receive(&mut self, ctx: &Context) {
-        let Some((_, results)) = &self.worker else {
-            return;
-        };
-        for done in results.try_iter() {
+        let results = self.workers.iter().flatten();
+        let done: Vec<Done> = results.flat_map(|(_, r)| r.try_iter()).collect();
+        for done in done {
             let Some(e) = self.entries.get_mut(&done.source) else {
                 continue;
             };
@@ -467,7 +545,18 @@ fn read(job: &Job, send: &dyn Fn(File, Found, bool) -> bool) -> (File, Found) {
             .filter(std::fs::Metadata::is_file)?;
         Some((p.clone(), (m.modified().ok(), m.len())))
     };
-    let Some(file) = job.files.iter().find_map(stamp) else {
+    let files = match &job.place {
+        Place::Files(files) => files,
+        Place::Web(web) => {
+            let Some(bytes) = web.get(&job.source.url) else {
+                return (None, Found::Missing);
+            };
+            let start = &bytes[..bytes.len().min(1024)];
+            let vector = start.windows(4).any(|w| w == b"<svg");
+            return (None, decode(&bytes, vector, None, job.decode, send));
+        }
+    };
+    let Some(file) = files.iter().find_map(stamp) else {
         return (None, Found::Missing);
     };
     if job.known.as_ref() == Some(&file) {
@@ -483,16 +572,27 @@ fn read(job: &Job, send: &dyn Fn(File, Found, bool) -> bool) -> (File, Found) {
     let vector = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    let found = decode(&bytes, vector, Some(&file), job.decode, send);
+    (Some(file), found)
+}
+
+/// Decodes a picture read from `file` or the web, and sends its size as soon as it is known.
+fn decode(
+    bytes: &[u8],
+    vector: bool,
+    file: Option<&(PathBuf, Stamp)>,
+    pixels: bool,
+    send: &dyn Fn(File, Found, bool) -> bool,
+) -> Found {
     let mut on_size = |size: Vec2| {
-        send(Some(file.clone()), Found::Size(size), false);
+        send(file.cloned(), Found::Size(size), false);
     };
     let found = if vector {
-        read_svg(&bytes, job.decode, &mut on_size)
+        read_svg(bytes, pixels, &mut on_size)
     } else {
-        read_bitmap(&bytes, job.decode, &mut on_size)
+        read_bitmap(bytes, pixels, &mut on_size)
     };
-    let found = found.unwrap_or(Found::Unreadable);
-    (Some(file), found)
+    found.unwrap_or(Found::Unreadable)
 }
 
 /// The size first (from the header, at once), then the pixels.
@@ -593,12 +693,15 @@ mod tests {
         for url in ["../../a.png", "/etc/a.png", "file:///etc/a.png"] {
             let s = source(url);
             assert!(matches!(p.status(&s), Status::Outside), "{url}");
-            assert!(p.files(&s).is_err());
+            assert!(p.place(&s).is_err());
             p.allow(&s);
-            assert!(p.files(&s).is_ok(), "{url}");
+            assert!(p.place(&s).is_ok(), "{url}");
         }
         let web = source("https://example.org/a.png");
         p.allow(&web);
-        assert!(matches!(p.status(&web), Status::Remote(_)), "never loaded");
+        assert!(
+            matches!(p.status(&web), Status::Remote(_)),
+            "no network code"
+        );
     }
 }

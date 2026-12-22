@@ -36,7 +36,7 @@ pub struct TableLayout {
     /// Column and row edges, relative to the block's corner: one more than there are columns and rows.
     xs: Vec<f32>,
     ys: Vec<f32>,
-    /// The caption under the grid; its offsets are its own, not the block's.
+    /// The caption above the grid; its offsets are its own, not the block's.
     caption: Option<Part>,
     /// The references in the caption and the table's own number, as shown.
     pub refs: Vec<(Token, String)>,
@@ -73,9 +73,11 @@ impl TableLayout {
         self.ys.len() - 1
     }
 
-    fn size(&self) -> Vec2 {
+    /// The grid's place, below the caption, relative to the block's corner.
+    fn grid(&self) -> Rect {
         let end = |v: &[f32]| v.last().copied().unwrap_or(0.0);
-        vec2(end(&self.xs), end(&self.ys))
+        let top = self.ys.first().copied().unwrap_or(0.0);
+        Rect::from_min_max(pos2(0.0, top), pos2(end(&self.xs), end(&self.ys)))
     }
 }
 
@@ -146,7 +148,10 @@ pub fn table_parts(
     }
 
     let mut parts = Vec::with_capacity(grid.len() * cols);
-    let mut ys = vec![0.0];
+    // The caption stands above the grid, as in exports.
+    let (caption, refs) = caption(text, t, width, 0.0);
+    let top = caption.as_ref().map_or(0.0, |c| c.area.bottom() + pad);
+    let mut ys = vec![top];
     for line in placed {
         let y = ys[ys.len() - 1];
         let from = parts.len();
@@ -183,13 +188,8 @@ pub fn table_parts(
         ys.push(y + height);
     }
 
-    let mut height = ys[ys.len() - 1];
-    let (caption, refs) = caption(text, t, width, height + pad);
-    if let Some(c) = &caption {
-        height = c.area.bottom();
-    }
-    // Some air before the next block, which the grid lines and the caption would touch otherwise.
-    height += pad;
+    // Some air before the next block, which the grid lines would touch otherwise.
+    let height = ys[ys.len() - 1] + pad;
     let layout = TableLayout {
         xs,
         ys,
@@ -377,21 +377,21 @@ fn caption(
 
 /// Paints what goes under a table's text and selection: the header's background.
 pub fn paint_back(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &Tokens) {
-    let head = Rect::from_min_max(pos2(0.0, 0.0), pos2(t.size().x, t.ys[1]));
+    let head = Rect::from_min_max(t.grid().min, pos2(t.grid().right(), t.ys[1]));
     painter.rect_filled(head.translate(at.to_vec2()), 0.0, tokens.table_head);
 }
 
 /// Paints the grid lines and the caption.
 pub fn paint_front(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &Tokens) {
     let stroke = Stroke::new(1.0, tokens.divider);
-    let size = t.size();
+    let grid = t.grid().translate(at.to_vec2());
     for x in &t.xs {
-        painter.vline(at.x + x, at.y..=at.y + size.y, stroke);
+        painter.vline(at.x + x, grid.y_range(), stroke);
     }
     let clip = painter.clip_rect();
     for y in t.ys.iter().map(|y| at.y + y) {
         if clip.y_range().contains(y) {
-            painter.hline(at.x..=at.x + size.x, y, stroke);
+            painter.hline(grid.x_range(), y, stroke);
         }
     }
     if let Some(c) = &t.caption {
@@ -537,7 +537,7 @@ impl EditorView {
         };
         let (caption, label) = (t.caption.clone(), t.attrs.id.clone().unwrap_or_default());
         let anchor = match self.table_at(block) {
-            Some((b, t, at)) => Rect::from_min_size(at, vec2(t.size().x, b.height)),
+            Some((b, t, at)) => Rect::from_min_size(at, vec2(t.grid().right(), b.height)),
             None => Rect::from_min_size(self.origin, Vec2::ZERO),
         };
         self.table_ui.menu = Some(TableMenu {
@@ -570,7 +570,7 @@ impl EditorView {
             let Some((_, t, at)) = self.table_at(block) else {
                 continue;
             };
-            let grid = Rect::from_min_size(at, t.size());
+            let grid = t.grid().translate(at.to_vec2());
             // Beside the first row in view.
             let y = grid.top().max(clip.top() + 4.0);
             if y + BUTTON <= grid.bottom().max(grid.top() + BUTTON) && y < clip.bottom() {
@@ -793,7 +793,7 @@ impl EditorView {
                 continue;
             }
             let row_id = node.with(("row", r));
-            let area = Rect::from_min_max(pos2(0.0, t.ys[r]), pos2(t.size().x, t.ys[r + 1]));
+            let area = Rect::from_min_max(pos2(0.0, t.ys[r]), pos2(t.grid().right(), t.ys[r + 1]));
             let row =
                 child(ui, node).interact(area.translate(at.to_vec2()), row_id, Sense::hover());
             row.widget_info(|| WidgetInfo::new(Role::Row));

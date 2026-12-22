@@ -2,9 +2,9 @@
 //! should hold the picture itself. The model keeps the image as a `Raw` span and its Pandoc attributes as
 //! the plain text right after it; this module recognises the pair and loads the picture.
 //!
-//! Only files inside the document's folder are read (relative paths that don't climb out of it), and
-//! nothing is ever fetched from the network: a document received from someone else can't pull other
-//! files of the user's into an export.
+//! Nothing is fetched from the network here, and [`load_from`] reads only files inside the document's
+//! folder (relative paths that don't climb out of it). The app's own loader decides what else a picture
+//! can be: a document received from someone else must not pull other files of the user's into an export.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -53,7 +53,12 @@ pub fn parse(s: &str) -> Option<Source> {
     } else {
         inner.split_whitespace().next().unwrap_or("").to_owned()
     };
-    let dest = String::from_utf8(craft_flow::percent_decode(&dest)).ok()?;
+    let dest = if is_remote(&dest) {
+        // A web address stays as it is, escapes included.
+        dest
+    } else {
+        String::from_utf8(craft_flow::percent_decode(&dest)).ok()?
+    };
     Some(Source {
         alt: plain_alt(alt),
         dest,

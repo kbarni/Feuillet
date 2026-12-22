@@ -19,6 +19,7 @@ use crate::properties::{Change, Properties};
 use crate::session::{Session, Status};
 use crate::sidebar::{Action, Library};
 use crate::theme::Tokens;
+use crate::web::Web;
 
 #[derive(Debug)]
 pub struct App {
@@ -54,6 +55,8 @@ pub struct App {
     pub html_clipboard: HtmlClipboard,
     /// Where pictures come from: the file dialog and the clipboard's files (handed over the same way).
     pub desk: Desk,
+    /// Fetches the pictures documents show from the web; `None` fetches nothing (tests).
+    pub web: Option<Web>,
 }
 
 impl App {
@@ -80,6 +83,7 @@ impl App {
             faces: None,
             html_clipboard: HtmlClipboard::None,
             desk: Desk::None,
+            web: None,
         }
     }
 
@@ -349,6 +353,7 @@ impl App {
                 } else if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
                     self.view.desk.clone_from(&self.desk);
+                    self.view.pictures.web.clone_from(&self.web);
                     self.view.pictures.set_place(
                         self.session.as_ref().and_then(|s| s.path().parent()),
                         self.library.as_ref().map(|l| l.root.as_path()),

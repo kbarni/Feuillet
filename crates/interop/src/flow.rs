@@ -307,7 +307,6 @@ fn pictures(text: &str, marks: &[Span], load: &dyn Fn(&str) -> Option<Vec<u8>>) 
         let end = end + attr_len;
         let data = match craft_flow::data_uri(&image.dest) {
             Some(d) => Some(d),
-            None if images::is_remote(&image.dest) => None,
             None => load(&image.dest),
         };
         let img = data.and_then(|d| craft_flow::make_img(d, w, h, &image.alt));

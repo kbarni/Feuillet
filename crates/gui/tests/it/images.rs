@@ -2,8 +2,10 @@
 //! loaded from where a document has no business looking.
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
@@ -12,6 +14,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use feuillet_core::{BlockId, BlockKind, Pos, Selection};
 use feuillet_gui::app::App;
 use feuillet_gui::editor::Desk;
+use feuillet_gui::web::Web;
+use feuillet_interop::Format;
 
 type Res<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -44,6 +48,42 @@ fn settle(h: &mut Harness<'_, App>) {
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
     h.run();
+}
+
+/// A server on this computer that gives `picture` for `/a.png`, and nothing else; it keeps the requests.
+fn server(picture: Vec<u8>) -> Res<(String, Arc<Mutex<Vec<String>>>)> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}", listener.local_addr()?);
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = String::new();
+            for line in BufReader::new(&stream).lines() {
+                match line {
+                    Ok(l) if !l.is_empty() => request.push_str(&(l + "\n")),
+                    _ => break,
+                }
+            }
+            let found = request.starts_with("GET /a.png");
+            let (status, body) = if found {
+                ("200 OK", picture.as_slice())
+            } else {
+                ("404 Not Found", &[][..])
+            };
+            if let Ok(mut seen) = seen.lock() {
+                seen.push(request);
+            }
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body);
+        }
+    });
+    Ok((address, requests))
 }
 
 fn written(h: &Harness<'_, App>) -> String {
@@ -300,6 +340,64 @@ fn pictures_on_the_web_or_outside_the_folder_are_not_loaded_by_themselves() -> R
     settle(&mut h);
     assert_eq!(rect(&h, 1).size(), egui::vec2(100.0, 50.0));
     assert!(written(&h) == text, "looking changes nothing");
+    Ok(())
+}
+
+#[test]
+fn a_picture_on_the_web_is_shown_and_exported_and_the_request_says_nothing_of_the_document() -> Res
+{
+    let dir = tempfile::tempdir()?;
+    picture(&dir.path().join("a.png"), 90, 40)?;
+    let bytes = fs::read(dir.path().join("a.png"))?;
+    fs::remove_file(dir.path().join("a.png"))?;
+    let (address, requests) = server(bytes.clone())?;
+    let text = format!("![Web]({address}/a.png)\n\n![Perdue]({address}/b.png)\n");
+    let mut h = open(dir.path(), &text)?;
+    assert!(requests.lock().is_ok_and(|r| r.is_empty()), "off in tests");
+    h.state_mut().web = Some(Web::default());
+    settle(&mut h);
+    assert_eq!(rect(&h, 0).size(), egui::vec2(90.0, 40.0));
+    h.get_by_label("Try again");
+    assert_eq!(written(&h), text);
+
+    let out = dir.path().join("out.docx");
+    h.state_mut().export_to(&out, Format::Docx);
+    let docx = fs::read(&out)?;
+    let inside = docx.windows(bytes.len()).any(|w| w == bytes);
+    assert!(inside, "the picture itself is in the export");
+    let requests = requests.lock().map_err(|_| "poisoned")?;
+    let of = |path: &str| requests.iter().filter(|r| r.contains(path)).count();
+    assert_eq!(of("GET /a.png"), 1, "kept in memory: {requests:?}");
+    let told = ["Referer", "Cookie", "doc.md"];
+    assert!(!requests.iter().any(|r| told.iter().any(|t| r.contains(t))));
+    Ok(())
+}
+
+#[test]
+fn an_export_takes_pictures_of_the_library_and_those_the_user_asked_to_see() -> Res {
+    let root = tempfile::tempdir()?;
+    let (library, dir) = (root.path().join("lib"), root.path().join("lib/notes"));
+    fs::create_dir_all(&dir)?;
+    picture(&library.join("voisine.png"), 30, 20)?;
+    picture(&root.path().join("dehors.png"), 50, 20)?;
+    let file = dir.join("doc.md");
+    fs::write(&file, "![A](../voisine.png)\n\n![B](../../dehors.png)\n")?;
+    let app = App::with_library(Some(library), Some(file), None);
+    let mut h = Harness::builder()
+        .with_size([800.0, 700.0])
+        .with_max_steps(40)
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    settle(&mut h);
+    let out = root.path().join("out.docx");
+    let missing = |h: &mut Harness<'_, App>| {
+        h.state_mut().export_to(&out, Format::Docx);
+        h.state().notice().is_some_and(|n| n.contains("(1)"))
+    };
+    assert!(missing(&mut h), "a picture outside waits for the user");
+    h.run();
+    h.get_by_label("Show it this time").click();
+    settle(&mut h);
+    assert!(!missing(&mut h));
     Ok(())
 }
 

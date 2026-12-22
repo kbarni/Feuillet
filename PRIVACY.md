@@ -30,15 +30,15 @@ title, author and tags from its properties (Word and OpenDocument files also its
 the format's own place for them: document properties, the web page's `<head>`, or the PDF information of a
 LaTeX file; an e-book (EPUB) also records the date and time of the export, which the format requires.
 Images the document shows are copied into the exported file (except LaTeX), as they are,
-with any metadata they contain; only images inside the document's own folder are read, and an image on the
-web is never downloaded for an export: it appears as its description. The same goes for a bibliography
-and a citation style the document names (`bibliography:`, `csl:`): they are read from the document's folder
-only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing. The open
+with any metadata they contain: images in the document's folder and in your library, images on the web, and an
+image anywhere else only after you asked to see it (below). An image that can't be read appears as its
+description. A bibliography and a citation style the document names (`bibliography:`, `csl:`) are read from the
+document's folder only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 
 PDF export runs entirely inside Feuillet. It reads the fonts installed on your computer to typeset the page
-and never downloads anything (no fonts, no packages). The PDF carries the document's title, author and tags
+and downloads nothing for it (no fonts, no packages). The PDF carries the document's title, author and tags
 as its properties, and no creation date.
 
 To show a document's images, Feuillet reads image files in the document's folder and in your library folder,
@@ -125,16 +125,20 @@ synced. Information written into a document, such as its properties, stays in th
 
 ## Network
 
-Feuillet makes **no network requests on its own** except the optional update check below.
+Feuillet uses the network only for what a document shows, for what you ask for, and for the optional update
+check. It never sends your documents, their names, your settings or logs.
 
+- **Images on the web:** when you open a document that shows an image from a web address
+  (`![](https://…)`), Feuillet fetches that image from its server, as a web browser does; exporting the
+  document fetches those not loaded yet. The server sees your IP address, the address of the image, the time,
+  and that the request comes from Feuillet. It can therefore tell that someone opened a document with that
+  image: keep this in mind with documents you receive from others. Feuillet sends no cookies and nothing about
+  the document. Fetched images are kept in memory until you quit, never on disk (an export contains them).
+- **Links:** clicking a web link opens it in your default browser, whose own privacy policy then applies.
 - **Update check:** off until you turn it on. When on, Feuillet asks the release server over HTTPS whether a
   newer version exists, at startup and when you choose *Check for updates*. The request reveals what any
   web request reveals, such as your IP address and that you use Feuillet. It sends nothing about your
   documents, paths, settings or logs.
-- **Remote images:** an image in a document that points to a web address (`![](https://…)`) is not loaded
-  at all, because loading it would tell that server when you open the document. Feuillet shows a placeholder
-  with the server's name; its *Open in browser* button opens the address in your default browser.
-- **Links:** opening a web link opens it in your default browser.
 - **Downloads you ask for:** if a future version offers downloadable extras (language packs for spelling,
   citation styles), Feuillet fetches them only when you choose to, and says what it is fetching and from
   where. A request for a language pack reveals which language you asked for.

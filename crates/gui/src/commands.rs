@@ -314,13 +314,13 @@ impl Command {
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
             Command::History => k(ctrl_shift, Key::Y),
-            Command::Export => k(ctrl, Key::E),
             Command::Import
             | Command::DeleteHistory
             | Command::ExportPdf
             | Command::ExportOdt
             | Command::ExportEpub
             | Command::ExportHtml
+            | Command::Export
             | Command::ExportLatex => return None,
         })
     }

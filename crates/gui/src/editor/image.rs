@@ -389,6 +389,7 @@ impl EditorView {
                 && inside.button(action).clicked()
             {
                 match status {
+                    Status::Unreachable => self.pictures.retry(&source),
                     Status::Remote(_) => {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(&source.url));
                     }
@@ -551,6 +552,10 @@ fn explain(status: &Status) -> (&'static str, Option<&'static str>) {
         Status::Remote(_) => (
             tr("Image on the web, not loaded:"),
             Some(tr("Open in browser")),
+        ),
+        Status::Unreachable => (
+            tr("This image couldn't be loaded from the web:"),
+            Some(tr("Try again")),
         ),
         Status::Outside => (
             tr("Image outside the document's folder, not loaded:"),

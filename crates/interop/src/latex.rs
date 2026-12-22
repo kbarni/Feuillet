@@ -116,11 +116,12 @@ pub fn finish(tex: String, marks: &Marks, lang: Option<&str>) -> String {
     tex
 }
 
-/// Whether `\includegraphics` takes the path as it is: no character TeX treats specially.
+/// Whether `\includegraphics` takes the path as it is: a file, with no character TeX treats specially.
 fn tex_safe(dest: &str) -> bool {
-    !dest
-        .chars()
-        .any(|c| matches!(c, '{' | '}' | '%' | '#' | '\\' | '$' | '^' | '~' | '&'))
+    !crate::images::is_remote(dest)
+        && !dest
+            .chars()
+            .any(|c| matches!(c, '{' | '}' | '%' | '#' | '\\' | '$' | '^' | '~' | '&'))
 }
 
 /// The `babel` name of a language tag, for the languages pdfLaTeX typesets with its default fonts.

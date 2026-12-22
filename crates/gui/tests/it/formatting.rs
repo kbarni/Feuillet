@@ -5,6 +5,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Pos, Selection, Span};
 use feuillet_gui::app::App;
+use feuillet_gui::commands::{self, Command};
 
 fn harness(blocks: Vec<NewBlock>) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size([800.0, 600.0]).build_ui_state(
@@ -349,4 +350,19 @@ fn plain_html_and_a_plain_paste_insert_the_text() {
     assert_eq!(h.state().view.editor.doc().len(), 1);
     assert_eq!(block(&h, 0).kind, BlockKind::Paragraph);
     assert_eq!(block(&h, 0).text, "Résultats");
+}
+
+#[test]
+fn no_shortcut_belongs_to_two_commands() {
+    let mut seen: Vec<(egui::KeyboardShortcut, Command)> = Vec::new();
+    for c in commands::ALL {
+        // `Tab` and `Shift+Tab` do one thing in a table and another elsewhere.
+        if matches!(c, Command::Table(_)) {
+            continue;
+        }
+        let Some(s) = c.shortcut() else { continue };
+        let other = seen.iter().find(|(o, _)| *o == s);
+        assert!(other.is_none(), "{c:?} and {other:?}");
+        seen.push((s, c));
+    }
 }

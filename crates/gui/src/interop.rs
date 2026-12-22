@@ -1,4 +1,4 @@
-//! Export and import (`Ctrl+E`, "Import a document…"): the file dialogs, and the work behind them,
+//! Export and import ("Export as Word document", "Import a document…"): the file dialogs, and the work behind them,
 //! which tests call directly. Export writes only the file the user chose; import writes the new Markdown
 //! document in the library (or next to the open document) under a name that isn't taken, then opens it.
 
@@ -45,15 +45,21 @@ impl App {
         self.export_to(&path, format);
     }
 
-    /// Writes the document to `path` in `format`, with the pictures of its images from its own folder,
-    /// and says how it went.
+    /// Writes the document to `path` in `format`, with the pictures it shows (from its folder,
+    /// the library, the web, and those the user asked to see), and says how it went.
     pub fn export_to(&mut self, path: &Path, format: Format) {
         let dir = self
             .document_path()
             .and_then(|p| p.parent().map(Path::to_path_buf));
+        let library = self.library_root();
+        let pictures = &mut self.view.pictures;
+        pictures.set_place(dir.as_deref(), library.as_deref());
+        pictures.web.clone_from(&self.web);
+        pictures.fetch_all(self.view.editor.doc());
         let load = |dest: &str| {
             dir.as_deref()
                 .and_then(|d| feuillet_interop::load_from(d)(dest))
+                .or_else(|| pictures.load(dest))
         };
         let result = feuillet_interop::export(self.view.editor.doc(), format, &load)
             .map_err(|e| e.to_string())
@@ -148,9 +154,7 @@ fn problem_text(p: &Problem) -> String {
     match p {
         Problem::MissingImages(n) => format!(
             "{} ({n}).",
-            tr(
-                "Images not found in the document's folder, or on the web, are shown as their description"
-            )
+            tr("Images that can't be found or loaded are shown as their description")
         ),
         Problem::NoBibliography(n) => format!(
             "{} ({n}).",

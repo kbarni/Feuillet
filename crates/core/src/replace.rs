@@ -2,11 +2,10 @@
 //! as one undo step that edits only what changed: the other blocks keep their ids, so the caret, the folds
 //! and the layout of what didn't change stay as they are.
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use crate::diff;
+use crate::diff::{self, Step, WordCounts};
 use crate::editor::Editor;
 use crate::history::EditKind;
 use crate::id::BlockId;
@@ -14,12 +13,6 @@ use crate::model::{Block, Document, NewBlock};
 use crate::ops::{Op, OpError};
 use crate::selection::{Pos, Selection};
 use crate::text::char_len;
-
-/// The most pairs of blocks compared for likeness between two unchanged ones; past it, blocks are paired in
-/// order.
-const MAX_PAIRS: usize = 4096;
-/// The share of words two blocks must have in common (out of 100) to be versions of the same block.
-const ALIKE: u32 = 30;
 
 /// A block compared by its content.
 struct Content<'a>(&'a Block);
@@ -43,15 +36,6 @@ impl Hash for Content<'_> {
         self.0.indent.hash(state);
         self.0.depth.hash(state);
     }
-}
-
-/// What becomes of the blocks between two unchanged ones, in document order (indices in the old and new
-/// documents).
-#[derive(Clone, Copy, Debug)]
-enum Step {
-    Edit(usize, usize),
-    Insert(usize),
-    Remove(usize),
 }
 
 impl Editor {
@@ -217,52 +201,24 @@ fn moved(offset: usize, changes: &[diff::Change], old_at: &[usize], new_at: &[us
 fn pair(old: &[Block], new: &[Block], change: diff::Change) -> Vec<Step> {
     let (a, b) = (change.old, change.new);
     let (n, m) = (a.len(), b.len());
-    if (n, m) == (1, 1) || n * m > MAX_PAIRS {
+    if (n, m) == (1, 1) || n * m > diff::MAX_PAIRS {
         return in_order(old, new, a, b);
     }
-    let words_a: Vec<_> = a.clone().map(|i| word_counts(&old[i])).collect();
-    let words_b: Vec<_> = b.clone().map(|j| word_counts(&new[j])).collect();
-    let score: Vec<Vec<u32>> = (0..n)
-        .map(|i| {
-            (0..m)
-                .map(|j| {
-                    if !can_become(&old[a.start + i], &new[b.start + j]) {
-                        return 0;
-                    }
-                    let s = likeness(&words_a[i], &words_b[j]);
-                    if s >= ALIKE { s } else { 0 }
-                })
-                .collect()
-        })
+    let words_a: Vec<_> = old[a.clone()]
+        .iter()
+        .map(|b| WordCounts::of(&b.text))
         .collect();
-    // best[i][j]: the best total for the blocks from i and from j on.
-    let mut best = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            let paired = match score[i][j] {
-                0 => 0,
-                s => s + best[i + 1][j + 1],
-            };
-            best[i][j] = paired.max(best[i + 1][j]).max(best[i][j + 1]);
-        }
-    }
-    let (mut i, mut j) = (0, 0);
-    let mut out = Vec::with_capacity(n + m);
-    while i < n || j < m {
-        let (x, y) = (a.start + i, b.start + j);
-        if i < n && j < m && score[i][j] > 0 && best[i][j] == score[i][j] + best[i + 1][j + 1] {
-            out.push(Step::Edit(x, y));
-            i += 1;
-            j += 1;
-        } else if i < n && (j == m || best[i][j] == best[i + 1][j]) {
-            out.push(Step::Remove(x));
-            i += 1;
+    let words_b: Vec<_> = new[b.clone()]
+        .iter()
+        .map(|b| WordCounts::of(&b.text))
+        .collect();
+    diff::align(a.clone(), b.clone(), |i, j| {
+        if can_become(&old[i], &new[j]) {
+            words_a[i - a.start].likeness(&words_b[j - b.start])
         } else {
-            out.push(Step::Insert(y));
-            j += 1;
+            0
         }
-    }
-    out
+    })
 }
 
 /// Pairs blocks by their place alone.
@@ -286,29 +242,4 @@ fn in_order(old: &[Block], new: &[Block], a: Range<usize>, b: Range<usize>) -> V
 fn can_become(a: &Block, b: &Block) -> bool {
     (a.kind.converts() && b.kind.converts() && a.kind.is_container() == b.kind.is_container())
         || std::mem::discriminant(&a.kind) == std::mem::discriminant(&b.kind)
-}
-
-fn word_counts(b: &Block) -> (HashMap<&str, u32>, u32) {
-    let mut counts = HashMap::new();
-    let mut total = 0;
-    for w in diff::words(&b.text) {
-        if !w.trim().is_empty() {
-            *counts.entry(w).or_insert(0) += 1;
-            total += 1;
-        }
-    }
-    (counts, total)
-}
-
-/// The share of words two blocks have in common, out of 100.
-fn likeness(a: &(HashMap<&str, u32>, u32), b: &(HashMap<&str, u32>, u32)) -> u32 {
-    let most = a.1.max(b.1);
-    if most == 0 {
-        return 100;
-    }
-    let common: u32 =
-        a.0.iter()
-            .map(|(w, n)| b.0.get(w).map_or(0, |m| *n.min(m)))
-            .sum();
-    common * 100 / most
 }

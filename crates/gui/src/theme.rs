@@ -26,6 +26,11 @@ pub struct Tokens {
     /// Background of found text, and of the current match.
     pub find_match: Color32,
     pub find_current: Color32,
+    /// Text added and removed between two versions, on their backgrounds.
+    pub diff_added: Color32,
+    pub diff_added_bg: Color32,
+    pub diff_removed: Color32,
+    pub diff_removed_bg: Color32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
@@ -60,6 +65,21 @@ impl Tokens {
             (rgb(0x5a, 0x40, 0x18), rgb(0x9a, 0x5a, 0x10))
         } else {
             (rgb(0xff, 0xdc, 0xa8), rgb(0xff, 0xae, 0x52))
+        };
+        let (diff_added, diff_added_bg, diff_removed, diff_removed_bg) = if v.dark_mode {
+            (
+                rgb(0x9a, 0xd8, 0xa6),
+                rgb(0x1f, 0x3a, 0x27),
+                rgb(0xf4, 0xaa, 0xa0),
+                rgb(0x46, 0x24, 0x21),
+            )
+        } else {
+            (
+                rgb(0x17, 0x62, 0x2c),
+                rgb(0xdd, 0xf2, 0xe0),
+                rgb(0x9e, 0x20, 0x18),
+                rgb(0xfb, 0xe3, 0xe0),
+            )
         };
         let (page_bg, text, muted, link, code_bg, highlight_bg, raw_bg) = if v.dark_mode {
             (
@@ -99,6 +119,10 @@ impl Tokens {
             divider: muted.gamma_multiply(0.6),
             find_match,
             find_current,
+            diff_added,
+            diff_added_bg,
+            diff_removed,
+            diff_removed_bg,
             page_width: 720.0,
             page_margin: 32.0,
             block_gap: 6.0,

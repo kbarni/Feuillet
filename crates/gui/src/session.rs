@@ -1,11 +1,13 @@
 //! The open document's file: autosave 500 ms after the last edit, and a check for changes by other
 //! programs about once a second (design §2.4). With no local edits a change on disk is loaded silently;
-//! with local edits nothing is written until the user chooses which version to keep.
+//! with local edits nothing is written until the user chooses which version to keep. The session also says
+//! when to keep a version of the document in its history.
 
 use std::path::Path;
+use std::time::SystemTime;
 
-use feuillet_core::{Document, Editor, Pos, Selection};
-use feuillet_store::{DiskState, OpenFile, ReadError, Saved};
+use feuillet_core::{Document, Editor, NewBlock};
+use feuillet_store::{DiskState, History, OpenFile, ReadError, Saved};
 
 use crate::editor::EditorView;
 
@@ -15,6 +17,10 @@ pub const AUTOSAVE_DELAY: f64 = 0.5;
 pub const CHECK_INTERVAL: f64 = 1.0;
 /// Seconds before trying again after a failed save.
 const RETRY_DELAY: f64 = 3.0;
+/// Seconds of editing between two versions in the history.
+pub const VERSION_INTERVAL: f64 = 300.0;
+/// A pause longer than this, in seconds, counts as this much editing.
+const EDITING_PAUSE: f64 = 60.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -42,6 +48,13 @@ pub struct Session {
     conflict: Option<String>,
     missing: bool,
     error: Option<String>,
+    /// Where earlier versions are kept; `None` keeps none.
+    history: Option<History>,
+    /// The document revision the last version in the history was taken at.
+    kept_rev: u64,
+    /// Seconds of editing since then.
+    edited_for: f64,
+    history_error: Option<String>,
 }
 
 impl Session {
@@ -57,6 +70,10 @@ impl Session {
             conflict: None,
             missing: false,
             error: None,
+            history: None,
+            kept_rev: rev,
+            edited_for: 0.0,
+            history_error: None,
         }
     }
 
@@ -79,6 +96,63 @@ impl Session {
 
     pub fn path(&self) -> &Path {
         self.file.path()
+    }
+
+    /// Keeps the document's history from now on, starting with its present text if the last version is
+    /// different.
+    pub fn set_history(&mut self, history: History, view: &EditorView) {
+        self.history = Some(history);
+        let text = match self.file.known_text() {
+            // As the file has it, before Feuillet puts it in its own form.
+            Some(t) if view.editor.doc().revision() == self.saved_rev => t.to_owned(),
+            _ => feuillet_md::write(view.editor.doc()),
+        };
+        self.keep_text(&text);
+        self.kept_rev = view.editor.doc().revision();
+    }
+
+    pub fn history(&self) -> Option<&History> {
+        self.history.as_ref()
+    }
+
+    /// Why the last version couldn't be kept.
+    pub fn history_error(&self) -> Option<&str> {
+        self.history_error.as_deref()
+    }
+
+    /// Puts `text` in the history. False when it couldn't be written.
+    fn keep_text(&mut self, text: &str) -> bool {
+        let Some(h) = &self.history else { return true };
+        self.history_error = h
+            .take(self.file.path(), text, SystemTime::now())
+            .err()
+            .map(|e| e.to_string());
+        self.history_error.is_none()
+    }
+
+    /// Puts the document in its history if it changed since the last version. False when it couldn't be
+    /// written.
+    pub fn keep_version(&mut self, view: &EditorView) -> bool {
+        let rev = view.editor.doc().revision();
+        if self.history.is_none() || rev == self.kept_rev {
+            return true;
+        }
+        self.edited_for = 0.0;
+        let kept = self.keep_text(&feuillet_md::write(view.editor.doc()));
+        if kept {
+            self.kept_rev = rev;
+        }
+        kept
+    }
+
+    /// Goes back to `text`, an earlier version, as one undo step. The present state is put in the history
+    /// first; if that fails, nothing changes and the result is false.
+    pub fn restore(&mut self, view: &mut EditorView, text: &str, now: f64) -> bool {
+        if !self.keep_version(view) {
+            return false;
+        }
+        replace_document(view, text, now);
+        true
     }
 
     /// The document's name: its file name without `.md`.
@@ -108,11 +182,12 @@ impl Session {
         let rev = view.editor.doc().revision();
         if rev != self.seen_rev {
             self.seen_rev = rev;
+            self.edited_for += (now - self.last_edit).clamp(0.0, EDITING_PAUSE);
             self.last_edit = now;
         }
         if now - self.last_check >= CHECK_INTERVAL {
             self.last_check = now;
-            self.check(view);
+            self.check(view, now);
         }
         let mut next = CHECK_INTERVAL - (now - self.last_check);
         if self.wants_save(view) {
@@ -123,7 +198,16 @@ impl Session {
                 next = next.min(at - now);
             }
         }
+        if self.edited_for >= VERSION_INTERVAL && now - self.last_edit >= AUTOSAVE_DELAY {
+            self.keep_version(view);
+        }
         next.max(0.01)
+    }
+
+    /// Leaves the document (closing the window, opening another one): saves it and keeps this version.
+    pub fn close(&mut self, view: &mut EditorView, now: f64) {
+        self.flush(view, now);
+        self.keep_version(view);
     }
 
     fn wants_save(&self, view: &EditorView) -> bool {
@@ -158,7 +242,7 @@ impl Session {
         }
     }
 
-    fn check(&mut self, view: &mut EditorView) {
+    fn check(&mut self, view: &mut EditorView, now: f64) {
         if self.missing && self.path().exists() {
             self.missing = false;
         }
@@ -166,7 +250,7 @@ impl Session {
             None => {}
             Some(DiskState::Changed(text)) => {
                 if view.editor.doc().revision() == self.saved_rev {
-                    self.reload(view, &text);
+                    self.reload(view, &text, now);
                 } else {
                     self.conflict = Some(text);
                 }
@@ -176,17 +260,11 @@ impl Session {
         }
     }
 
-    /// Replaces the document with `text` from disk, keeping the caret near where it was.
-    fn reload(&mut self, view: &mut EditorView, text: &str) {
-        let old = view.editor.selection().head;
-        let at = view.editor.doc().index_of(old.block).unwrap_or(0);
-        let mut fresh = EditorView::new(Editor::new(feuillet_md::read(text)));
-        let doc = fresh.editor.doc();
-        if let Some(b) = doc.blocks().get(at.min(doc.len().saturating_sub(1))) {
-            let pos = Pos::new(b.id, old.offset.min(b.char_len()));
-            fresh.editor.set_selection(Selection::caret(pos));
-        }
-        *view = fresh;
+    /// Replaces the document with `text` from disk, as one undo step. The file holds this version, so
+    /// nothing is saved until the next edit (which can be undoing the reload).
+    fn reload(&mut self, view: &mut EditorView, text: &str, now: f64) {
+        self.keep_version(view);
+        replace_document(view, text, now);
         self.file.accept(text);
         self.saved_rev = view.editor.doc().revision();
         self.seen_rev = self.saved_rev;
@@ -196,6 +274,10 @@ impl Session {
 
     /// Resolves a conflict by writing the local version over the file.
     pub fn keep_mine(&mut self, view: &EditorView) {
+        // The other program's version is about to be gone from the disk.
+        if let Some(theirs) = self.conflict.clone() {
+            self.keep_text(&theirs);
+        }
         let text = feuillet_md::write(view.editor.doc());
         match self.file.overwrite(&text) {
             Ok(()) => {
@@ -208,10 +290,16 @@ impl Session {
         }
     }
 
-    /// Resolves a conflict by loading the version on disk; local edits are dropped.
-    pub fn use_disk(&mut self, view: &mut EditorView) {
+    /// Resolves a conflict by loading the version on disk; undo and the history still have the local edits.
+    pub fn use_disk(&mut self, view: &mut EditorView, now: f64) {
         if let Some(text) = self.conflict.take() {
-            self.reload(view, &text);
+            self.reload(view, &text, now);
         }
     }
+}
+
+fn replace_document(view: &mut EditorView, text: &str, now: f64) {
+    let doc = feuillet_md::read(text);
+    let blocks = doc.blocks().iter().map(NewBlock::from).collect();
+    view.replace_document(blocks, doc.front_matter, now);
 }

@@ -4,6 +4,7 @@ pub mod app;
 pub mod commands;
 pub mod editor;
 pub mod fonts;
+pub mod history;
 pub mod i18n;
 mod interop;
 pub mod outline;

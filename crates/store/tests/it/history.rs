@@ -132,7 +132,7 @@ fn foreign_and_damaged_files_do_no_harm() -> Res {
     let history = History::new(dir.path().join("history"));
     history.take(&doc, "un\n", at(0))?;
     let folder = history.folder(&doc);
-    for name in ["notes.md", "12.txt", "-5.md", "99999999999999999999999.md"] {
+    for name in ["notes.md", "12.txt", "-5.md", "9999999999999999.md"] {
         fs::write(folder.join(name), "autre chose")?;
     }
     fs::create_dir(folder.join("34.md"))?;

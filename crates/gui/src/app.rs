@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 
 use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::{Document, Editor};
-use feuillet_store::Prefs;
+use feuillet_store::{History, Prefs};
 
 use crate::commands::{self, Command};
 use crate::editor::{EditorView, HtmlClipboard};
 use crate::fonts::Faces;
+use crate::history::{self, HistoryView};
 use crate::i18n::tr;
 use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
@@ -34,6 +35,10 @@ pub struct App {
     outline_open: bool,
     properties: Properties,
     properties_open: bool,
+    /// Where the documents' earlier versions are kept; `None` keeps none (tests, the sample).
+    history: Option<History>,
+    /// The version history, shown in place of the page.
+    history_view: Option<HistoryView>,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     title: String,
@@ -60,6 +65,8 @@ impl App {
             outline_open: false,
             properties: Properties::default(),
             properties_open: false,
+            history: None,
+            history_view: None,
             notice: None,
             title: String::new(),
             words: 0,
@@ -96,6 +103,20 @@ impl App {
         self.faces = Some(faces);
     }
 
+    /// Keeps earlier versions of the documents in `dir`, from now on.
+    pub fn set_history(&mut self, dir: PathBuf) {
+        self.history = Some(History::new(dir));
+        self.start_history();
+    }
+
+    /// Starts the history of the document just opened.
+    fn start_history(&mut self) {
+        self.history_view = None;
+        if let (Some(h), Some(s)) = (&self.history, &mut self.session) {
+            s.set_history(h.clone(), &self.view);
+        }
+    }
+
     /// The open document's file.
     pub fn path(&self) -> Option<&Path> {
         self.session.as_ref().map(Session::path)
@@ -117,7 +138,7 @@ impl App {
 
     /// Opens a document, after saving the current one.
     pub fn open(&mut self, path: &Path) {
-        self.flush(0.0);
+        self.close_document(0.0);
         match Session::open(path) {
             Ok((session, view)) => {
                 self.view = view;
@@ -128,6 +149,7 @@ impl App {
                     p.opened(path);
                     let _ = p.save(prefs_path);
                 }
+                self.start_history();
             }
             Err(e) => {
                 self.notice = Some(format!("{} {}: {e}", tr("Can't open"), path.display()));
@@ -142,7 +164,7 @@ impl App {
         };
         let path = feuillet_store::free_name(&lib.root, tr("Untitled"));
         lib.refresh();
-        self.flush(0.0);
+        self.close_document(0.0);
         match Session::create(&path) {
             Ok((session, view)) => {
                 self.view = view;
@@ -153,6 +175,7 @@ impl App {
                     p.opened(&path);
                     let _ = p.save(prefs_path);
                 }
+                self.start_history();
             }
             Err(e) => self.notice = Some(format!("{} {}: {e}", tr("Can't create"), path.display())),
         }
@@ -192,6 +215,13 @@ impl App {
         }
     }
 
+    /// Saves the open document and keeps its version, before leaving it.
+    fn close_document(&mut self, now: f64) {
+        if let Some(s) = &mut self.session {
+            s.close(&mut self.view, now);
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut Ui) {
         let tokens = Tokens::new(ui.visuals(), self.faces);
         let now = Self::now(ui);
@@ -221,7 +251,7 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_secs_f64(next));
         }
         if ui.input(|i| i.viewport().close_requested()) {
-            self.flush(now);
+            self.close_document(now);
         }
         self.update_title(ui);
 
@@ -244,7 +274,9 @@ impl App {
                 None => {}
             }
         }
-        if (self.outline_open || self.properties_open) && self.has_doc {
+        if self.history_view.is_some() {
+            self.show_history(ui, now);
+        } else if (self.outline_open || self.properties_open) && self.has_doc {
             let caret = self.view.editor.selection().head.block;
             let mut chosen = None;
             let mut change = None;
@@ -284,7 +316,9 @@ impl App {
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
             .show(ui, |ui| {
-                if self.has_doc {
+                if let Some(h) = &mut self.history_view {
+                    h.show_changes(ui, &tokens, self.view.editor.doc());
+                } else if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
                     self.view.show(ui, &tokens);
                     if let Some(notice) = self.view.notice.take() {
@@ -301,6 +335,73 @@ impl App {
             self.words = words;
             ui.ctx().request_repaint();
         }
+    }
+
+    /// The version history's side panel, and what the user does there.
+    fn show_history(&mut self, ui: &mut Ui, now: f64) {
+        let Some(h) = &mut self.history_view else {
+            return;
+        };
+        let keys = !self.palette.is_open();
+        let mut action = None;
+        Panel::right("history")
+            .resizable(true)
+            .default_size(270.0)
+            .show(ui, |ui| {
+                action = h.show_list(ui, self.view.editor.doc(), keys);
+            });
+        match action {
+            Some(history::Action::Close) => {
+                self.history_view = None;
+                self.view.focus();
+            }
+            Some(history::Action::Restore(version)) => {
+                let Some(s) = &mut self.session else { return };
+                let text = match s.history().map(|h| h.read(s.path(), &version)) {
+                    Some(Ok(text)) => text,
+                    Some(Err(e)) => {
+                        h.set_error(format!("{}: {e}", tr("This version can't be read")));
+                        return;
+                    }
+                    None => return,
+                };
+                if s.restore(&mut self.view, &text, now) {
+                    self.history_view = None;
+                    self.view.focus();
+                } else {
+                    h.set_error(format!(
+                        "{}: {}",
+                        tr("Not restored, because the present text can't be kept in the history"),
+                        s.history_error().unwrap_or_default()
+                    ));
+                }
+            }
+            Some(history::Action::Delete) => {
+                let Some(s) = &self.session else { return };
+                match s.history().map(|h| h.delete(s.path())) {
+                    Some(Err(e)) => h.set_error(format!("{}: {e}", tr("Can't delete the history"))),
+                    _ => h.deleted(),
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Opens the version history of the document.
+    fn open_history(&mut self) -> Option<&mut HistoryView> {
+        if !self.has_doc {
+            return None;
+        }
+        let source = self.session.as_ref().and_then(|s| {
+            let history = s.history()?.clone();
+            Some((history, s.path().to_path_buf()))
+        });
+        let mut view = HistoryView::new(source);
+        // A version that couldn't be kept is said here, where it matters.
+        if let Some(e) = self.session.as_ref().and_then(Session::history_error) {
+            view.set_error(format!("{}: {e}", tr("The last version couldn't be kept")));
+        }
+        Some(self.history_view.insert(view))
     }
 
     fn apply_property_change(&mut self, change: Change, now: f64) {
@@ -339,6 +440,18 @@ impl App {
                     self.properties.focus();
                 } else {
                     self.view.focus();
+                }
+            }
+            Command::History => {
+                if self.history_view.take().is_some() {
+                    self.view.focus();
+                } else {
+                    self.open_history();
+                }
+            }
+            Command::DeleteHistory => {
+                if let Some(h) = self.open_history() {
+                    h.ask_to_delete();
                 }
             }
             Command::ToggleOutline => {
@@ -389,6 +502,8 @@ impl App {
             }
             Some(Item::Command(cmd)) if cmd.is_app() => self.run_app_command(cmd),
             Some(Item::Command(cmd)) => {
+                // Editing commands act on the page, so show it.
+                self.history_view = None;
                 self.view.focus();
                 if self.has_doc {
                     self.view.run_command(ui.ctx(), cmd, now);
@@ -484,10 +599,11 @@ impl App {
             });
         });
         let Some(b) = clicked else { return };
+        let now = Self::now(ui);
         ui.data_mut(|d| d.remove::<bool>(id));
         match (b, &mut self.session) {
             ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
-            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view),
+            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view, now),
             _ => self.notice = None,
         }
         self.view.focus();

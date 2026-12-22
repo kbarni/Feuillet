@@ -105,6 +105,11 @@ impl OpenFile {
         self.known == text.as_bytes()
     }
 
+    /// The text the file held when we last read or wrote it.
+    pub fn known_text(&self) -> Option<&str> {
+        std::str::from_utf8(&self.known).ok()
+    }
+
     /// Looks for changes made by other programs since the last check. `None` when there is nothing new.
     pub fn check(&mut self) -> Option<DiskState> {
         let now = fingerprint(&self.path);

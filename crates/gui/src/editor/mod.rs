@@ -365,6 +365,25 @@ impl EditorView {
         }
     }
 
+    /// Shows another version of the document (a reload, a version from the history) as one undo step.
+    /// Menus and popovers that point into the old text close; folds stay.
+    pub fn replace_document(
+        &mut self,
+        blocks: Vec<NewBlock>,
+        front_matter: Option<String>,
+        now: f64,
+    ) {
+        self.editor.replace_document(blocks, front_matter, now);
+        // The link popover has the keyboard focus while it is open.
+        self.refocus |= self.link.take().is_some();
+        self.slash = None;
+        self.block_menu = None;
+        self.handle_drag = None;
+        self.drag = None;
+        self.h_pos = None;
+        self.end_of_row = None;
+    }
+
     /// Gives the editor keyboard focus on the next frame.
     pub fn focus(&mut self) {
         self.refocus = true;

@@ -16,6 +16,10 @@ use unicode_segmentation::UnicodeSegmentation as _;
 const MAX_EFFORT: usize = 1000;
 /// How many times a passage is split again at the items that are unique within it.
 const MAX_SPLITS: usize = 40;
+/// The most pairs of changed lines (or blocks) compared for likeness in one passage.
+pub(crate) const MAX_PAIRS: usize = 4096;
+/// The share of words, out of 100, that two pieces of text must have in common to be versions of one.
+const ALIKE: u32 = 30;
 
 /// One difference: the items `old` of the first list became the items `new` of the second. Either can be
 /// empty (a pure insertion or deletion), never both.
@@ -273,10 +277,7 @@ pub fn compare(old: &str, new: &str) -> Vec<Hunk> {
             out.push(Hunk::Same(a[at..c.old.start].concat()));
         }
         at = c.old.end;
-        out.push(Hunk::Changed(pieces(
-            &a[c.old].concat(),
-            &b[c.new].concat(),
-        )));
+        out.push(Hunk::Changed(changed_lines(&a[c.old], &b[c.new])));
     }
     if at < a.len() {
         out.push(Hunk::Same(a[at..].concat()));
@@ -305,32 +306,125 @@ fn lines(text: &str) -> Vec<&str> {
     text.split_inclusive('\n').collect()
 }
 
-fn pieces(old: &str, new: &str) -> Vec<(Tag, String)> {
+/// The pieces of a changed passage: a line that was reworded is compared with its new version, the others
+/// are removed or added whole.
+fn changed_lines(old: &[&str], new: &[&str]) -> Vec<(Tag, String)> {
     let mut out: Vec<(Tag, String)> = Vec::new();
-    let mut push = |tag, text: String| {
-        if !text.is_empty() {
-            out.push((tag, text));
+    if old.len() * new.len() > MAX_PAIRS {
+        out.push((Tag::Removed, old.concat()));
+        out.push((Tag::Added, new.concat()));
+        return out;
+    }
+    let words_a: Vec<_> = old.iter().map(|l| WordCounts::of(l)).collect();
+    let words_b: Vec<_> = new.iter().map(|l| WordCounts::of(l)).collect();
+    let steps = align(0..old.len(), 0..new.len(), |i, j| {
+        words_a[i].likeness(&words_b[j])
+    });
+    for step in steps {
+        match step {
+            Step::Edit(i, j) => changed_words(old[i], new[j], &mut out),
+            Step::Remove(i) => out.push((Tag::Removed, old[i].to_owned())),
+            Step::Insert(j) => out.push((Tag::Added, new[j].to_owned())),
+        }
+    }
+    out
+}
+
+fn changed_words(old: &str, new: &str, out: &mut Vec<(Tag, String)>) {
+    let mut push = |tag, words: &[&str]| {
+        if !words.is_empty() {
+            out.push((tag, words.concat()));
         }
     };
     let (a, b) = (words(old), words(new));
-    let changes = diff_words(&a, &b);
-    let kept: usize = {
-        let changed: usize = changes.iter().map(|c| c.old.len()).sum();
-        a.len() - changed
-    };
-    // Text with little in common reads better as one passage replaced by another than word by word.
-    if kept * 3 < a.len().min(b.len()) {
-        push(Tag::Removed, old.to_owned());
-        push(Tag::Added, new.to_owned());
-        return out;
-    }
     let mut at = 0;
-    for c in changes {
-        push(Tag::Same, a[at..c.old.start].concat());
+    for c in diff_words(&a, &b) {
+        push(Tag::Same, &a[at..c.old.start]);
         at = c.old.end;
-        push(Tag::Removed, a[c.old].concat());
-        push(Tag::Added, b[c.new].concat());
+        push(Tag::Removed, &a[c.old]);
+        push(Tag::Added, &b[c.new]);
     }
-    push(Tag::Same, a[at..].concat());
+    push(Tag::Same, &a[at..]);
+}
+
+/// What becomes of the lines (or blocks) of a changed passage, in reading order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Edit(usize, usize),
+    Insert(usize),
+    Remove(usize),
+}
+
+/// The words of a piece of text, to tell how much two pieces have in common.
+pub(crate) struct WordCounts<'a> {
+    counts: HashMap<&'a str, u32>,
+    total: u32,
+}
+
+impl<'a> WordCounts<'a> {
+    pub(crate) fn of(text: &'a str) -> Self {
+        let mut counts = HashMap::new();
+        let mut total = 0;
+        for w in words(text) {
+            if !w.trim().is_empty() {
+                *counts.entry(w).or_insert(0) += 1;
+                total += 1;
+            }
+        }
+        Self { counts, total }
+    }
+
+    /// The share of words the two have in common, out of 100; 0 when it is too small to mean anything. Two
+    /// empty pieces are just alike enough.
+    pub(crate) fn likeness(&self, other: &Self) -> u32 {
+        let most = self.total.max(other.total);
+        if most == 0 {
+            return ALIKE;
+        }
+        let common = |(w, n): (&&str, &u32)| other.counts.get(*w).map_or(0, |m| *n.min(m));
+        let share = self.counts.iter().map(common).sum::<u32>() * 100 / most;
+        if share >= ALIKE { share } else { 0 }
+    }
+}
+
+/// Decides which old item became which new one: the pairs, in order on both sides, with the highest total
+/// `score` (0: can't be a pair). Takes time in proportion to the number of possible pairs.
+pub(crate) fn align(
+    a: Range<usize>,
+    b: Range<usize>,
+    score: impl Fn(usize, usize) -> u32,
+) -> Vec<Step> {
+    let (n, m) = (a.len(), b.len());
+    let scores: Vec<Vec<u32>> = a
+        .clone()
+        .map(|i| b.clone().map(|j| score(i, j)).collect())
+        .collect();
+    // best[i][j]: the best total for the items from i and from j on.
+    let mut best = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            let paired = match scores[i][j] {
+                0 => 0,
+                s => s + best[i + 1][j + 1],
+            };
+            best[i][j] = paired.max(best[i + 1][j]).max(best[i][j + 1]);
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(n + m);
+    while i < n || j < m {
+        let (x, y) = (a.start + i, b.start + j);
+        if i < n && j < m && scores[i][j] > 0 && best[i][j] == scores[i][j] + best[i + 1][j + 1] {
+            out.push(Step::Edit(x, y));
+            i += 1;
+            j += 1;
+        } else if i < n && (j == m || best[i][j] == best[i + 1][j]) {
+            out.push(Step::Remove(x));
+            i += 1;
+        } else {
+            out.push(Step::Insert(y));
+            j += 1;
+        }
+    }
     out
 }

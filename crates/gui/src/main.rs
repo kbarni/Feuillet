@@ -84,7 +84,11 @@ fn library_app(path: Option<PathBuf>) -> App {
             (remembered, last)
         }
     };
-    App::with_library(library, file, prefs_path.map(|p| (p, prefs)))
+    let mut app = App::with_library(library, file, prefs_path.map(|p| (p, prefs)));
+    if let Some(dir) = feuillet_store::History::default_dir() {
+        app.set_history(dir);
+    }
+    app
 }
 
 fn usage(err: &str) -> eframe::Result {

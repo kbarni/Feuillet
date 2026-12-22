@@ -49,6 +49,8 @@ pub enum Command {
     FocusLibrary,
     ToggleOutline,
     ToggleProperties,
+    History,
+    DeleteHistory,
     Export,
     ExportPdf,
     ExportOdt,
@@ -58,9 +60,11 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 46] = [
+pub const ALL: [Command; 48] = [
     Command::ToggleOutline,
     Command::ToggleProperties,
+    Command::History,
+    Command::DeleteHistory,
     Command::Export,
     Command::ExportPdf,
     Command::ExportOdt,
@@ -155,6 +159,8 @@ impl Command {
             Command::FocusLibrary => tr("Go to the library"),
             Command::ToggleOutline => tr("Show or hide the outline"),
             Command::ToggleProperties => tr("Show or hide the properties"),
+            Command::History => tr("Version history"),
+            Command::DeleteHistory => tr("Delete this document's history…"),
             Command::Export => tr("Export as Word document (.docx)…"),
             Command::ExportPdf => tr("Export as PDF…"),
             Command::ExportOdt => tr("Export as OpenDocument text (.odt)…"),
@@ -210,8 +216,10 @@ impl Command {
             Command::FocusLibrary => k(ctrl_shift, Key::E),
             Command::ToggleOutline => k(ctrl_shift, Key::O),
             Command::ToggleProperties => k(ctrl_shift, Key::I),
+            Command::History => k(ctrl_shift, Key::Y),
             Command::Export => k(ctrl, Key::E),
             Command::Import
+            | Command::DeleteHistory
             | Command::ExportPdf
             | Command::ExportOdt
             | Command::ExportEpub
@@ -264,6 +272,8 @@ impl Command {
                 | Command::FocusLibrary
                 | Command::ToggleOutline
                 | Command::ToggleProperties
+                | Command::History
+                | Command::DeleteHistory
                 | Command::Export
                 | Command::ExportPdf
                 | Command::ExportOdt

@@ -77,6 +77,19 @@ fn a_reworded_line_shows_only_its_changed_words() {
 }
 
 #[test]
+fn a_removed_line_is_not_mixed_with_the_reworded_one_before_it() {
+    let hunks = compare(
+        "La vigne pousse bien.\n\nUn passage.\n\nLa fin.\n",
+        "La vigne pousse mal.\n\nLa fin.\n",
+    );
+    let Some(Hunk::Changed(pieces)) = hunks.first() else {
+        unreachable!("{hunks:?}");
+    };
+    assert!(pieces.contains(&(Tag::Added, "mal".into())));
+    assert!(pieces.contains(&(Tag::Removed, "Un passage.\n".into())));
+}
+
+#[test]
 fn long_files_are_compared_whole_even_with_nothing_in_common() {
     // Unlike lines, and lines that all repeat (no unique line to start from).
     let distinct = |s: &str| -> String { (0..10_000).map(|i| format!("{s} {i}\n")).collect() };

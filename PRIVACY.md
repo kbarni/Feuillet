@@ -54,7 +54,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Custom dictionary | Words you added to the spelling dictionary | config |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
 | Library index | Titles, links, backlinks, tasks and a search index of your documents' text | cache |
-| Snapshot history | Earlier versions of your documents, taken every few minutes while you edit | data |
+| Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |
 
 The folders are normally:
@@ -69,9 +69,28 @@ On Linux, the `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` variables 
 Flatpak or other sandbox keeps them inside the sandbox's own folder (for Flatpak,
 `~/.var/app/<app id>/`).
 
-**Snapshots and the library index contain the text of your documents.** They are stored only on your
-computer, with permissions that only your user account can read, but anyone who can read your user folder can
-read them too.
+**The version history and the library index contain the text of your documents.** They are stored only on
+your computer. On Linux, BSD and macOS their folders and files can be read by your user account only (and the
+computer's administrators); on Windows they have the permissions of your user profile. They are not encrypted.
+
+### Version history
+
+Feuillet keeps a version of a document, with its whole text including its properties but not its images:
+
+- when you open it, if its text isn't already the last version kept;
+- after about five minutes of editing, and when you leave it after editing (close the window or open another
+  document);
+- before you restore an earlier version;
+- before a change made by another program replaces what you were editing, or your version replaces theirs.
+
+An identical version is never kept twice in a row. Versions are thinned out when a new one is kept: all of them
+for a day, then the last one of each hour for a week, of each day for three months, and of each week after
+that. One document's versions take 50 MB at most; the oldest are deleted first. There is no other time limit: the
+history of a document stays until you delete it, also after the document itself is moved or deleted. A document
+that is moved or renamed starts a new history.
+
+Inside `history`, each document has a folder with a coded name (computed from its path). The file `path.txt`
+in it says which document it belongs to.
 
 ## Deleting Feuillet's data
 
@@ -79,10 +98,15 @@ Quit Feuillet first.
 
 - **View state and library index:** delete the cache folder. Feuillet rebuilds the index from your documents
   at the next start. You lose only scroll positions and folded blocks.
-- **Snapshot history:** delete the `history` folder inside the data folder. This removes every earlier
-  version of every document. Deleting a document does not delete its snapshots; deleting the history does.
+- **Version history of one document:** with the document open, run *Delete this document's history…* (from
+  the command palette, or the button in *Version history*). This works while Feuillet runs. A new version is kept
+  the next time you edit or open the document.
+- **Version history of every document:** delete the `history` folder inside the data folder. Deleting a
+  document does not delete its versions: for a document that is gone, delete the folder whose `path.txt` names
+  it.
 - **Logs:** delete the `logs` folder inside the data folder.
-- **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch.
+- **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch. On macOS this
+  folder is also the data folder: delete only `prefs.txt` and the dictionary in it to keep the version history.
 
 Deleting Feuillet's data never touches your documents, their attachments, or copies you have shared or
 synced. Information written into a document, such as its properties, stays in the document.

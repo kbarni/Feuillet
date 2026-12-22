@@ -25,6 +25,9 @@ const KEEP_DAILY: u64 = 91 * DAY;
 /// The most one document's versions can take, in bytes; the oldest go first.
 const MAX_SIZE: u64 = 50 * 1024 * 1024;
 
+/// The end of the year 9999, in milliseconds: a larger number isn't a time.
+const LATEST: u64 = 253_402_300_799_999;
+
 const PATH_FILE: &str = "path.txt";
 const EXTENSION: &str = "md";
 
@@ -41,6 +44,11 @@ impl Version {
         UNIX_EPOCH + Duration::from_millis(self.millis)
     }
 
+    /// The same, in milliseconds since 1970.
+    pub fn millis(&self) -> i64 {
+        i64::try_from(self.millis).unwrap_or(i64::MAX)
+    }
+
     fn file(&self) -> String {
         format!("{}.{EXTENSION}", self.millis)
     }
@@ -55,9 +63,7 @@ impl Version {
             millis,
             size: meta.len(),
         };
-        // Beyond what a clock can say, the name isn't a time.
-        UNIX_EPOCH.checked_add(Duration::from_millis(millis))?;
-        (meta.is_file() && name.to_str() == Some(&v.file())).then_some(v)
+        (meta.is_file() && millis <= LATEST && name.to_str() == Some(&v.file())).then_some(v)
     }
 }
 

@@ -2,6 +2,7 @@
 
 mod blocks;
 mod editing;
+mod figure;
 mod formatting;
 mod kinds;
 mod props;

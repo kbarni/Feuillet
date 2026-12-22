@@ -16,6 +16,7 @@ use crate::Error;
 const CSS: &str = "body { font-family: serif; line-height: 1.4; }
 h1, h2, h3, h4, h5, h6 { font-family: sans-serif; line-height: 1.2; }
 p.center { text-align: center; text-indent: 0; }
+p.right { text-align: right; text-indent: 0; }
 img { max-width: 100%; }
 blockquote { margin: 0.5em 1.5em; padding-left: 0.8em; border-left: 2px solid #b4b4b4; }
 pre { white-space: pre-wrap; font-size: 0.9em; }
@@ -288,6 +289,9 @@ impl Writer {
             }
             _ if p.align == Some(Align::Center) => {
                 let _ = writeln!(self.out, "<p class=\"center\">{body}</p>");
+            }
+            _ if p.align == Some(Align::Right) => {
+                let _ = writeln!(self.out, "<p class=\"right\">{body}</p>");
             }
             _ if !body.is_empty() => {
                 let _ = writeln!(self.out, "<p>{body}</p>");

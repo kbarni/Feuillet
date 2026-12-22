@@ -6,12 +6,11 @@ use std::collections::HashMap;
 use egui::text::LayoutJob;
 use egui::{Color32, Context, Stroke, Vec2};
 use feuillet_core::inline::{self, Token};
-use feuillet_core::numbering::{Numbers, Target};
+use feuillet_core::numbering::Numbers;
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
 use super::parts::{Atom, Map, Part};
 use crate::fonts::Faces;
-use crate::i18n::tr;
 use crate::theme::Tokens;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -479,13 +478,7 @@ fn shown(token: &Token, numbers: &Numbers) -> String {
             .map_or_else(|| label.clone(), |n| n.to_string()),
         Token::Wiki(w) => w.shown(),
         Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
-        Token::Ref { label } => match numbers.target(label) {
-            Some(Target::Figure(n)) => format!("{} {n}", tr("Fig.")),
-            Some(Target::Table(n)) => format!("{} {n}", tr("Table")),
-            Some(Target::Equation(n)) => format!("{} {n}", tr("Eq.")),
-            Some(Target::Section(title)) => title.clone(),
-            None => format!("@{label}"),
-        },
+        Token::Ref { label } => numbers.shown(label).unwrap_or_else(|| format!("@{label}")),
         Token::Attrs(_) => String::new(),
     }
 }

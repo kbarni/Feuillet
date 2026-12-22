@@ -261,7 +261,7 @@ impl Editor {
 
     /// Runs `f` as one transaction; `f` returns the selection after the edit. If any op fails, everything
     /// `f` applied is rolled back.
-    fn edit(
+    pub(crate) fn edit(
         &mut self,
         kind: EditKind,
         now: f64,
@@ -320,11 +320,16 @@ impl Editor {
         Ok(())
     }
 
-    fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
+    pub(crate) fn block(&self, id: BlockId) -> Result<&crate::model::Block, OpError> {
         self.doc.get(id).ok_or(OpError::NoSuchBlock(id))
     }
 
-    fn delete_text(&mut self, block: BlockId, from: usize, to: usize) -> Result<(), OpError> {
+    pub(crate) fn delete_text(
+        &mut self,
+        block: BlockId,
+        from: usize,
+        to: usize,
+    ) -> Result<(), OpError> {
         if from >= to {
             return Ok(());
         }
@@ -339,7 +344,7 @@ impl Editor {
         })
     }
 
-    fn insert_plain(
+    pub(crate) fn insert_plain(
         &mut self,
         block: BlockId,
         at: usize,
@@ -365,7 +370,7 @@ impl Editor {
         Ok(len)
     }
 
-    fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
+    pub(crate) fn set_kind_op(&mut self, block: BlockId, to: BlockKind) -> Result<(), OpError> {
         let from = self.block(block)?.kind.clone();
         if to.is_source() {
             self.set_spans_op(block, Vec::new())?;

@@ -169,6 +169,11 @@ fn problem_text(p: &Problem) -> String {
             tr("Not in the bibliography, left as written:"),
             keys.join(", ")
         ),
+        Problem::UnknownReferences(labels) => format!(
+            "{} {}.",
+            tr("References to nothing in the document, left as written:"),
+            labels.join(", ")
+        ),
     }
 }
 

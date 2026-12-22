@@ -8,6 +8,7 @@ mod html;
 mod images;
 mod latex;
 mod props;
+mod refs;
 
 /// An image loader for documents without images: every image is missing.
 pub fn no_images(_: &str) -> Option<Vec<u8>> {

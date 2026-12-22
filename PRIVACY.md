@@ -76,7 +76,7 @@ The folders are normally:
 
 On Linux, the `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` variables change these locations. A
 Flatpak or other sandbox keeps them inside the sandbox's own folder (for Flatpak,
-`~/.var/app/<app id>/`).
+`~/.var/app/io.github.kbarni.Feuillet/`).
 
 **The version history contains the text of your documents.** It is stored only on your computer. On Linux,
 BSD and macOS its folders and files can be read by your user account only (and the

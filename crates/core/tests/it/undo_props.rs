@@ -325,10 +325,10 @@ proptest! {
             prop_assert!(ed.selection().is_valid(ed.doc()), "invalid selection after {:?}", c);
             prop_assert!(!ed.doc().is_empty());
             check_structure(ed.doc())?;
-            // Only the table commands and pastes change a grid.
+            // Only the table commands, pastes and a replaced document change a grid.
             let may_change = matches!(
                 c,
-                Cmd::Table(_) | Cmd::PasteTabs(_) | Cmd::CopyPaste(_) | Cmd::Undo | Cmd::Redo
+                Cmd::Table(_) | Cmd::PasteTabs(_) | Cmd::CopyPaste(_) | Cmd::ReplaceDocument(_) | Cmd::Undo | Cmd::Redo
             );
             for (id, shape) in shapes(ed.doc()) {
                 let old = before.iter().find(|(b, _)| *b == id);

@@ -336,7 +336,8 @@ impl Writer {
                             FBlock::Table(_) => None,
                         })
                         .collect();
-                    let _ = write!(out, "#footnote[{}]", body.join(" "));
+                    // A blank line between paragraphs: a paragraph break in typst markup.
+                    let _ = write!(out, "#footnote[{}]", body.join("\n\n"));
                 }
                 _ => {}
             }

@@ -190,6 +190,9 @@ fn a_pasted_bitmap_becomes_a_file_and_the_same_one_is_kept_once() -> Res {
     assert_eq!(written(&h).matches("![](attachments/image.png)").count(), 2);
     let saved = image::open(dir.path().join("attachments/image.png"))?.into_rgba8();
     assert_eq!(saved.get_pixel(0, 0).0, [255, 0, 0, 255]);
+    // The transparency as it was copied, and nothing else next to the document.
+    assert_eq!(saved.get_pixel(1, 0).0, [0, 0, 255, 128]);
+    assert_eq!(fs::read_dir(dir.path())?.count(), 2);
     assert_eq!(fs::read_dir(dir.path().join("attachments"))?.count(), 1);
     Ok(())
 }

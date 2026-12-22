@@ -125,13 +125,15 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
                     })
                     .collect();
                 for c in cited.cites.remove(&i).unwrap_or_default() {
+                    // In a footnote, a citation a note style would put in a note is written in place.
+                    let (runs, note) = match c.note {
+                        Some(note) if refs.in_note(i) => (note, None),
+                        note => (c.runs, note),
+                    };
                     subs.push(Sub {
                         start: c.start,
                         end: c.end,
-                        content: Content::Cite {
-                            runs: c.runs,
-                            note: c.note,
-                        },
+                        content: Content::Cite { runs, note },
                     });
                 }
                 push_inlines(&mut p, &b.text, &b.spans, &subs);

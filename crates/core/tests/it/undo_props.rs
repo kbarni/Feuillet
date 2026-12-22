@@ -1,6 +1,7 @@
 //! Random edit sequences: the selection stays valid after each step, undoing everything gives back the
 //! original document, and redoing everything gives back the edited one.
 
+use feuillet_core::containers::callout;
 use feuillet_core::table::{self, Table};
 use feuillet_core::{
     Align, Attrs, BlockId, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection,
@@ -36,6 +37,9 @@ enum Cmd {
     Duplicate,
     FrontMatter(Option<String>),
     Insert(u8),
+    /// The commands of callouts, code blocks and footnotes.
+    Block(u8),
+    Drop((usize, usize, u8)),
     ReplaceDocument(Document),
     Image(u8),
     Table(TableAction),
@@ -112,6 +116,10 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         ("[a-c ]{0,4}", "[a-c:]{0,3}").prop_map(|(c, l)| Cmd::Caption(c, l)),
         Just(Cmd::LinkAnchor),
         (0usize..8, 0usize..12).prop_map(Cmd::Complete),
+        // More of these too: there are twelve of them.
+        (0u8..12).prop_map(Cmd::Block),
+        (0u8..12).prop_map(Cmd::Block),
+        (0usize..8, 0usize..9, 0u8..4).prop_map(Cmd::Drop),
     ]
 }
 
@@ -192,6 +200,36 @@ fn pick(ed: &Editor, (b, o): (usize, usize)) -> Pos {
     Pos::new(blk.id, o.min(blk.char_len()))
 }
 
+fn block_command(ed: &mut Editor, n: u8, t: f64) {
+    let block = ed.selection().head.block;
+    let callout_of = ed.callout_of(block).unwrap_or(block);
+    match n {
+        0 => ed.wrap_in_callout(callout("tip", false), t),
+        1 => ed.wrap_in_callout(callout("note", true), t),
+        2 => ed.unwrap_callout(t),
+        3 => ed.set_callout_kind(callout_of, "bug", t),
+        4 => ed.set_collapsible(callout_of, true, t),
+        5 => ed.set_code_language(block, "python", t),
+        6 => ed.turn_into_code(t),
+        7 => {
+            ed.leave_source(t);
+        }
+        8 => {
+            ed.insert_footnote(t);
+        }
+        9 => ed.set_footnote_text("1", "é $x$", t),
+        10 => {
+            ed.delete_unused_footnotes(t);
+        }
+        _ => {
+            for c in "```js".chars() {
+                ed.type_text(&c.to_string(), t);
+            }
+            ed.newline(t);
+        }
+    }
+}
+
 fn run(ed: &mut Editor, c: &Cmd, t: f64) {
     const MOTIONS: [Motion; 8] = [
         Motion::Left,
@@ -265,6 +303,12 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
             let _ = ed.set_table_caption(ed.selection().head.block, caption, label, t);
         }
         Cmd::Insert(n) => ed.insert_block(special(*n), t),
+        Cmd::Block(n) => block_command(ed, *n, t),
+        Cmd::Drop((b, to, depth)) => {
+            let from = pick(ed, (*b, 0)).block;
+            let before = ed.doc().blocks().get(*to).map(|b| b.id);
+            ed.drop_blocks(from, from, before, Some(*depth), t);
+        }
         Cmd::ReplaceDocument(d) => {
             let blocks = d.blocks().iter().map(NewBlock::from).collect();
             ed.replace_document(blocks, d.front_matter.clone(), t);

@@ -26,6 +26,8 @@ rustls.workspace = true
 ureq.workspace = true
 fontique.workspace = true
 nucleo-matcher.workspace = true
+syntect.workspace = true
+two-face.workspace = true
 eframe.workspace = true
 egui.workspace = true
 

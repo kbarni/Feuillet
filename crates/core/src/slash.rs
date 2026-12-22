@@ -2,6 +2,7 @@
 //! translates them and matches the query against both.
 
 use crate::attrs::Attrs;
+use crate::containers::callout;
 use crate::editor::BlockAction;
 use crate::model::{BlockKind, NewBlock};
 use crate::table_edit::new_table;
@@ -80,9 +81,34 @@ pub fn entries() -> Vec<SlashEntry> {
             )),
         ),
         e(
+            "Callout",
+            &["encadré", "note", "attention", "admonition", "warning"],
+            BlockAction::Wrap(callout("note", false)),
+        ),
+        e(
+            "Toggle",
+            &["repliable", "collapsible", "fold", "details", "encadré"],
+            BlockAction::Wrap(callout("note", true)),
+        ),
+        e(
+            "Code block",
+            &["bloc de code", "source", "```", "programme"],
+            BlockAction::Insert(NewBlock::new(
+                BlockKind::Code {
+                    info: String::new(),
+                },
+                "",
+            )),
+        ),
+        e(
             "Table",
             &["tableau", "grid", "grille"],
             BlockAction::Insert(new_table(3, 3)),
+        ),
+        e(
+            "Footnote",
+            &["note de bas de page", "fn", "renvoi"],
+            BlockAction::Footnote,
         ),
     ]
 }

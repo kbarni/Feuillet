@@ -4,7 +4,7 @@
 //! whole section.
 
 use egui::{Key, Modifiers, RichText, Sense, Stroke, Ui};
-use feuillet_core::{BlockId, BlockKind, Document};
+use feuillet_core::{BlockId, BlockKind, Document, containers};
 
 use crate::i18n::tr;
 
@@ -30,12 +30,10 @@ pub fn headings(doc: &Document) -> Vec<Heading> {
         .collect()
 }
 
-/// The heading whose section holds `block`: the last heading at or before it.
+/// The heading whose section holds `block`. A heading in a callout only counts inside that callout.
 pub fn section_of(doc: &Document, headings: &[Heading], block: BlockId) -> Option<usize> {
-    let at = doc.index_of(block)?;
-    headings
-        .iter()
-        .rposition(|h| doc.index_of(h.block).is_some_and(|i| i <= at))
+    let heading = containers::section_of(doc, block)?;
+    headings.iter().position(|h| h.block == heading)
 }
 
 /// What the user did in the outline.

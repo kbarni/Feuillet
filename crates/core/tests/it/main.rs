@@ -2,6 +2,7 @@
 
 mod anchors;
 mod blocks;
+mod containers;
 mod diff;
 mod editing;
 mod figure;

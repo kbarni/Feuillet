@@ -1,14 +1,19 @@
 //! Block layout: one galley per block, cached by block revision and width, stacked vertically. Only
 //! blocks that changed are laid out again, and the whole pass is skipped when nothing changed.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use egui::text::LayoutJob;
 use egui::{Color32, Context, Stroke, Vec2};
 use feuillet_core::inline::{self, Token};
 use feuillet_core::numbering::Numbers;
-use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
+use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, containers, spans, table};
 
+use super::callout::{Boxes, CalloutBox};
+use super::code::code_parts;
+use super::footnote::notes_gap;
+use super::highlight;
 use super::image::{self, Picture};
 use super::links::{Links, Targets};
 use super::parts::{Atom, Map, Part};
@@ -146,6 +151,9 @@ pub struct Layout {
     inputs: Option<Inputs>,
     numbers: Numbers,
     numbers_rev: Option<u64>,
+    width: f32,
+    callouts: Boxes,
+    highlight: RefCell<highlight::Cache>,
 }
 
 impl Layout {
@@ -160,6 +168,16 @@ impl Layout {
     /// The numbers of figures, tables, equations and footnotes, as of the last update.
     pub fn numbers(&self) -> &Numbers {
         &self.numbers
+    }
+
+    /// The width of the text column, as of the last update.
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// The boxes of the callouts, outer ones first.
+    pub fn callouts(&self) -> &[CalloutBox] {
+        self.callouts.all()
     }
 
     /// The side of a checklist box, as of the last update.
@@ -211,6 +229,16 @@ impl Layout {
         if restyle {
             self.blocks.clear();
         }
+        if !same_shape {
+            let mut cache = self.highlight.borrow_mut();
+            cache.retain(|id| doc.index_of(id).is_some());
+        }
+        self.width = width;
+        self.callouts.clear();
+        // Text in a footnote is smaller.
+        let small = tokens.for_notes();
+        let mut note: Option<u8> = None;
+        let notes = containers::notes_start(doc);
 
         let mut laid_out = 0;
         let mut y = 0.0;
@@ -229,10 +257,16 @@ impl Layout {
             if !hidden && env.folds.is_folded(b) {
                 fold = Some(b.depth);
             }
+            if note.is_some_and(|d| b.depth <= d) {
+                note = None;
+            }
+            if note.is_none() && matches!(b.kind, BlockKind::FootnoteDef { .. }) {
+                note = Some(b.depth);
+            }
             let active = env.active.filter(|p| p.block == b.id).map(|p| p.offset);
             let x = tokens.indent(&b.kind, b.indent) + tokens.container_indent * f32::from(b.depth);
             let indent = tokens.indent(&b.kind, 0);
-            let text_w = (width - x).max(40.0);
+            let text_w = (width - x - tokens.right_inset(&b.kind, b.depth)).max(40.0);
             let pre = preedit.filter(|(p, _)| p.block == b.id);
             let picture = image::picture(b, text_w, env.pictures, &self.numbers);
             let fresh = |p: &Placed| {
@@ -268,11 +302,12 @@ impl Layout {
                 let text = BlockText {
                     ctx,
                     block: b,
-                    tokens,
+                    tokens: if note.is_some() { &small } else { tokens },
                     numbers: &self.numbers,
                     targets: &targets,
                     preedit: pre.map(|(p, s)| (p.offset, s)),
                     active,
+                    highlight: &self.highlight,
                 };
                 let (parts, height, table) = match &picture {
                     Some(p) => {
@@ -363,12 +398,14 @@ impl Layout {
                 p.top = y;
                 continue;
             }
-            y += gap;
+            y = self.callouts.close(b.depth, y, tokens);
+            y += gap + notes_gap(doc, notes, i, tokens);
+            y = self.callouts.open(b, y, tokens);
             p.top = y;
             y += p.height;
             prev_kind = Some(&b.kind);
         }
-        self.height = y;
+        self.height = self.callouts.close(0, y, tokens);
         self.words = words;
         self.check_side = tokens.body_size * 0.85;
         laid_out
@@ -387,6 +424,8 @@ pub struct BlockText<'a> {
     pub preedit: Option<(usize, &'a str)>,
     /// The start of the inline element shown as source.
     pub active: Option<usize>,
+    /// Highlighted code, kept from one pass to the next.
+    pub highlight: &'a RefCell<highlight::Cache>,
 }
 
 /// Lays out a block's text in `width`: its parts, the height they take, and a table's grid. `old` is the
@@ -401,6 +440,10 @@ fn block_parts(
         BlockKind::Table(t) => {
             let (parts, height, table) = table_parts(text, t, width, old);
             (parts, height, Some(table))
+        }
+        BlockKind::Code { .. } => {
+            let (parts, height) = code_parts(text, width);
+            (parts, height, None)
         }
         _ => {
             let part = text.part(0, len, width, Vec2::ZERO);

@@ -91,3 +91,25 @@ fn the_outline_works_from_the_keyboard() {
     key(&mut h, Key::O, Modifiers::COMMAND | Modifiers::SHIFT);
     assert!(h.query_by_label("Outline").is_none());
 }
+
+#[test]
+fn a_heading_in_a_callout_is_current_only_inside_it() {
+    let doc = feuillet_md::read(
+        "# A\n\n> [!note] T\n> ## B\n>\n> dedans\n\naprès[^1]\n\n[^1]: Une note.\n",
+    );
+    let heads = feuillet_gui::outline::headings(&doc);
+    let current: Vec<Option<&str>> = doc
+        .blocks()
+        .iter()
+        .map(|b| {
+            let i = feuillet_gui::outline::section_of(&doc, &heads, b.id)?;
+            Some(heads[i].text.as_str())
+        })
+        .collect();
+    let (a, b) = (Some("A"), Some("B"));
+    assert_eq!(
+        current,
+        [a, a, b, b, a, None],
+        "title, callout, B, inside, after, note"
+    );
+}

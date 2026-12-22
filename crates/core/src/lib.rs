@@ -6,10 +6,13 @@
 
 pub mod anchors;
 pub mod attrs;
+pub mod code;
+pub mod containers;
 pub mod diff;
 pub mod editor;
 pub mod figure;
 pub mod find;
+pub mod footnotes;
 pub mod history;
 pub mod id;
 pub mod inline;
@@ -27,6 +30,7 @@ pub mod table_edit;
 pub mod text;
 
 pub use attrs::Attrs;
+pub use containers::Family;
 pub use editor::{BlockAction, Editor, Motion};
 pub use id::BlockId;
 pub use model::{Block, BlockKind, Document, NewBlock};

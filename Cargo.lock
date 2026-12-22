@@ -1938,7 +1938,9 @@ dependencies = [
  "resvg",
  "rfd",
  "rustls",
+ "syntect",
  "tempfile",
+ "two-face",
  "ureq",
 ]
 

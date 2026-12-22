@@ -26,6 +26,9 @@ pub struct Tokens {
     /// Background of found text, and of the current match.
     pub find_match: Color32,
     pub find_current: Color32,
+    /// What pictures are multiplied by, and the ring and grips of a selected one.
+    pub picture_tint: Color32,
+    pub picture_ring: Color32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
@@ -99,6 +102,8 @@ impl Tokens {
             divider: muted.gamma_multiply(0.6),
             find_match,
             find_current,
+            picture_tint: Color32::WHITE,
+            picture_ring: link,
             page_width: 720.0,
             page_margin: 32.0,
             block_gap: 6.0,

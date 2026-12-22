@@ -12,7 +12,10 @@ usage statistics or crash reports.
 
 Each document is a single `.md` file in a folder you chose. Everything that belongs to the document, including
 its properties (front matter such as title, tags, language and bibliography), is written in that file.
-Images you paste or drop into a document are copied into an `attachments/` folder next to it. Feuillet
+Images you insert, paste or drop into a document are copied into an `attachments/` folder next to it, under
+their own name (with a number when another file has it), and a pasted bitmap as `image.png`; an image already in
+the document's folder is used where it is. Each copy is written under a hidden temporary name first, like a
+save. Removing an image from a document, or undoing its insertion, leaves its file in `attachments/`. Feuillet
 writes nothing else into your folders. Opening a document doesn't change it: Feuillet saves a document only
 after you edit it, half a second after your last keystroke. Each save first writes a hidden temporary file
 (`.name.md.feuillet-….tmp`) in the same folder and then renames it over the document, so a crash never leaves
@@ -36,6 +39,12 @@ recently used folders.
 PDF export runs entirely inside Feuillet. It reads the fonts installed on your computer to typeset the page
 and never downloads anything (no fonts, no packages). The PDF carries the document's title, author and tags
 as its properties, and no creation date.
+
+To show a document's images, Feuillet reads image files in the document's folder and in your library folder,
+and looks at the ones on screen again every few seconds to show their changes. An image anywhere else on your
+computer (an absolute path, or one that leads out of these folders) is not looked for or read until you click
+*Show it this time*, and that lasts until you close the document. Decoded images are kept in memory only.
+*Open* and *Show in folder* in an image's properties hand its file or folder to your system's default program.
 
 Keep in mind:
 
@@ -96,8 +105,8 @@ Feuillet makes **no network requests on its own** except the optional update che
   web request reveals, such as your IP address and that you use Feuillet. It sends nothing about your
   documents, paths, settings or logs.
 - **Remote images:** an image in a document that points to a web address (`![](https://…)`) is not loaded
-  automatically, because loading it would tell that server when you open the document. Feuillet shows a
-  placeholder, and loads the image only when you click it.
+  at all, because loading it would tell that server when you open the document. Feuillet shows a placeholder
+  with the server's name; its *Open in browser* button opens the address in your default browser.
 - **Links:** opening a web link opens it in your default browser.
 - **Downloads you ask for:** if a future version offers downloadable extras (language packs for spelling,
   citation styles), Feuillet fetches them only when you choose to, and says what it is fetching and from

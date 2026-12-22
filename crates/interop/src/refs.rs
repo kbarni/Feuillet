@@ -386,8 +386,9 @@ impl Writer<'_> {
             t.caption = String::new();
             self.resolve(&mut text, ctx);
             if let Some(c) = self.caption(label, text) {
+                // Tables start at the left margin: so does what is above them.
                 let role = Role::Caption {
-                    align: Align::Center,
+                    align: Align::Left,
                     before: true,
                 };
                 self.push(c, role, ctx);

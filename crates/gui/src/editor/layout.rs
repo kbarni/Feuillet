@@ -9,7 +9,9 @@ use feuillet_core::inline::{self, Token};
 use feuillet_core::numbering::Numbers;
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, spans, table};
 
+use super::image::{self, Picture};
 use super::parts::{Atom, Map, Part};
+use super::pictures::Pictures;
 use crate::fonts::Faces;
 use crate::theme::Tokens;
 
@@ -59,6 +61,7 @@ impl Folds {
 pub struct Env<'a> {
     pub tokens: &'a Tokens,
     pub folds: &'a Folds,
+    pub pictures: &'a Pictures,
     /// Text being composed, and where.
     pub preedit: Option<(Pos, &'a str)>,
     /// The inline element the caret is on, by its start: it shows its source.
@@ -78,6 +81,8 @@ pub struct Placed {
     /// The text; never empty.
     pub parts: Vec<Part>,
     pub marker: Marker,
+    /// The picture above the text.
+    pub picture: Option<Picture>,
     /// Inside a folded callout: takes no room and is not drawn.
     pub hidden: bool,
     /// The galley shows the input method's preedit text at the caret.
@@ -108,8 +113,15 @@ impl Placed {
 }
 
 /// What a layout was computed from: document revision, width bits, preedit, the style (see [`Style`]),
-/// the element shown as source, and the folds.
-type Inputs = (u64, u32, Option<(Pos, String)>, Style, Option<Pos>, u64);
+/// the element shown as source, the folds, and the pictures.
+type Inputs = (
+    u64,
+    u32,
+    Option<(Pos, String)>,
+    Style,
+    Option<Pos>,
+    (u64, u64),
+);
 
 /// What every galley depends on: text colour, font faces and pixels per point. Galleys refer to fonts by
 /// index, so a galley laid out before the fonts changed draws the wrong glyphs: any change lays out all.
@@ -162,7 +174,7 @@ impl Layout {
             preedit.map(|(p, s)| (p, s.to_owned())),
             (tokens.text, tokens.faces, ctx.pixels_per_point().to_bits()),
             env.active,
-            env.folds.rev,
+            (env.folds.rev, env.pictures.rev()),
         );
         if self.inputs.as_ref() == Some(&inputs) {
             return 0;
@@ -213,12 +225,14 @@ impl Layout {
             let indent = tokens.indent(&b.kind, 0);
             let text_w = (width - x).max(40.0);
             let pre = preedit.filter(|(p, _)| p.block == b.id);
+            let picture = image::picture(b, text_w, env.pictures, &self.numbers);
             let fresh = |p: &Placed| {
                 p.rev == b.rev
                     && p.width_bits == text_w.to_bits()
                     && !p.has_preedit
                     && pre.is_none()
                     && p.active == active
+                    && p.picture == picture
                     && p.refs.iter().all(|(t, s)| *s == shown(t, &self.numbers))
             };
             let reused = if same_shape {
@@ -243,7 +257,10 @@ impl Layout {
                     preedit: pre.map(|(p, s)| (p.offset, s)),
                     active,
                 };
-                let (parts, height) = block_parts(&text, text_w);
+                let (parts, height) = match &picture {
+                    Some(p) => image::parts(&text, text_w, p),
+                    None => block_parts(&text, text_w),
+                };
                 let refs = parts
                     .iter()
                     .flat_map(|p| p.map.atoms())
@@ -258,6 +275,7 @@ impl Layout {
                     indent,
                     parts,
                     marker: Marker::None,
+                    picture,
                     hidden: false,
                     has_preedit: pre.is_some(),
                     rev: b.rev,
@@ -397,7 +415,7 @@ impl BlockText<'_> {
 
     /// The layout job for chars `start..end`: the text in sections by marks, inline elements in their
     /// final form (except the active one), and the input method's preedit text, underlined.
-    fn job(&self, start: usize, end: usize) -> (LayoutJob, Map) {
+    pub(super) fn job(&self, start: usize, end: usize) -> (LayoutJob, Map) {
         let (b, tokens) = (self.block, self.tokens);
         let chars: Vec<char> = b.text.chars().collect();
         let end = end.min(chars.len());

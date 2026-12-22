@@ -1,12 +1,14 @@
 //! Feuillet's files, with no UI: the library folder, crash-safe saves, the open document's link to its
 //! file (to notice changes made by other programs), and preferences. Nothing here writes next to the
-//! user's documents except the documents themselves (CLAUDE.md, rule 23).
+//! user's documents except the documents themselves and their attachments (CLAUDE.md, rule 23).
 
+pub mod attachments;
 pub mod file;
 pub mod library;
 pub mod prefs;
 pub mod save;
 
+pub use attachments::{attach_bytes, attach_file, is_picture};
 pub use file::{DiskState, OpenFile, ReadError, Saved};
 pub use library::{Entry, free_name, is_document, scan, suggested_root};
 pub use prefs::Prefs;

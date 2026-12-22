@@ -28,6 +28,14 @@ impl Editor {
         self.change_image(block, now, |_, attrs| attrs.set(key, value));
     }
 
+    /// Sets or removes a picture's width. A height goes: the picture keeps its proportions.
+    pub fn set_image_width(&mut self, block: BlockId, width: Option<&str>, now: f64) {
+        self.change_image(block, now, |_, attrs| {
+            attrs.set("width", width);
+            attrs.set("height", None);
+        });
+    }
+
     /// Points a picture to another file (or address).
     pub fn set_image_url(&mut self, block: BlockId, to: &str, now: f64) {
         self.change_image(block, now, |url, _| *url = to.to_owned());

@@ -186,6 +186,8 @@ impl Session {
             let pos = Pos::new(b.id, old.offset.min(b.char_len()));
             fresh.editor.set_selection(Selection::caret(pos));
         }
+        // The pictures already read stay: their files haven't changed.
+        fresh.pictures = std::mem::take(&mut view.pictures);
         *view = fresh;
         self.file.accept(text);
         self.saved_rev = view.editor.doc().revision();

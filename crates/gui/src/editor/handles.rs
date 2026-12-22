@@ -23,7 +23,7 @@ impl EditorView {
     }
 
     /// Where a dragged block would land: the index of the block it goes before (`len`: the end).
-    fn drop_gap(&self, y: f32) -> usize {
+    pub(super) fn drop_gap(&self, y: f32) -> usize {
         self.layout
             .blocks()
             .iter()

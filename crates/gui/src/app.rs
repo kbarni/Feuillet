@@ -271,6 +271,10 @@ impl App {
         }
     }
 
+    pub(crate) fn history_view_is_open(&self) -> bool {
+        self.history_view.is_some()
+    }
+
     pub(crate) fn palette_is_open(&self) -> bool {
         self.palette.is_open()
     }
@@ -394,6 +398,7 @@ impl App {
                 None => {}
             }
         }
+        self.show_feedback(ui, &tokens);
         if self.history_view.is_some() {
             self.show_history(ui, now);
         } else if (self.outline_open || self.properties_open) && self.has_doc {

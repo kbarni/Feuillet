@@ -133,6 +133,10 @@ pub enum Command {
     NextMistake,
     /// The writing assistant corrects the selection or the block; handled by the app.
     AssistantCorrect,
+    AssistantReformulate,
+    AssistantDevelop,
+    /// It reads the whole document, and changes nothing.
+    AssistantFeedback,
     /// Follow the link at the caret, copy a link to its block; handled by the view.
     FollowLink,
     CopyBlockLink,
@@ -163,7 +167,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 100] = [
+pub const ALL: [Command; 103] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -188,6 +192,9 @@ pub const ALL: [Command; 100] = [
     Command::Corrections,
     Command::NextMistake,
     Command::AssistantCorrect,
+    Command::AssistantReformulate,
+    Command::AssistantDevelop,
+    Command::AssistantFeedback,
     Command::Palette,
     Command::NewDocument,
     Command::FocusLibrary,
@@ -354,6 +361,9 @@ impl Command {
             Command::Corrections => tr("Correct the spelling of this word…"),
             Command::NextMistake => tr("Next spelling mistake"),
             Command::AssistantCorrect => tr("Correct grammar and spelling (writing assistant)"),
+            Command::AssistantReformulate => tr("Reformulate (writing assistant)"),
+            Command::AssistantDevelop => tr("Develop this idea (writing assistant)"),
+            Command::AssistantFeedback => tr("Give feedback on the document (writing assistant)"),
             Command::FollowLink => tr("Follow link"),
             Command::CopyBlockLink => tr("Copy link to this block"),
             Command::SearchLibrary => tr("Search the library"),
@@ -455,6 +465,9 @@ impl Command {
             Command::Corrections => ctrl('.'),
             Command::NextMistake => plain(Key::F(7)),
             Command::AssistantCorrect => ctrl_shift('G'),
+            Command::AssistantReformulate
+            | Command::AssistantDevelop
+            | Command::AssistantFeedback => return None,
             Command::FollowLink => alt(Key::Enter),
             Command::CopyBlockLink => return None,
             Command::SearchLibrary => ctrl_shift('F'),
@@ -508,7 +521,13 @@ impl Command {
 
     /// Whether this is a command of the writing assistant, which only the desktop app has.
     pub fn is_assistant(self) -> bool {
-        self == Command::AssistantCorrect
+        matches!(
+            self,
+            Command::AssistantCorrect
+                | Command::AssistantReformulate
+                | Command::AssistantDevelop
+                | Command::AssistantFeedback
+        )
     }
 
     /// Whether the app runs this command, rather than the editor.

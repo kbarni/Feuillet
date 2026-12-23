@@ -7,8 +7,10 @@ mod client;
 mod key;
 mod passage;
 mod server;
+mod task;
 
-pub use client::{Cancel, Error, Task, ask};
+pub use client::{Cancel, Error, ask};
 pub use key::{Key, KeyStore, VARIABLE};
 pub use passage::{Passage, Rewrite, Unusable};
 pub use server::{Address, BadAddress, Server};
+pub use task::Task;

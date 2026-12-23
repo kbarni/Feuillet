@@ -47,7 +47,7 @@ fn wait(h: &mut H, what: &str, done: impl Fn(&H) -> bool) -> Res {
     Ok(())
 }
 
-/// A server that corrects "chta" and answers after `delay`. Gives each request's head and text.
+/// A server that corrects "chta", adds a paragraph to an idea to develop, and answers after `delay`. Gives each request's head and text.
 fn serve(delay: Duration) -> std::io::Result<(String, Receiver<(String, String)>)> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = format!("http://{}/v1", listener.local_addr()?);
@@ -74,7 +74,10 @@ fn serve(delay: Duration) -> std::io::Result<(String, Receiver<(String, String)>
             let body = String::from_utf8_lossy(&body).into_owned();
             let text = body.rsplit_once("\"content\":\"").map_or("", |(_, t)| t);
             let text = text.split_once("\"}").map_or("", |(t, _)| t).to_owned();
-            let answer = text.replace("chta", "chat");
+            let mut answer = text.replace("chta", "chat");
+            if body.contains("Develop its idea") {
+                answer.push_str("\\n\\nEt plus.");
+            }
             let _ = tx.send((head, text));
             std::thread::sleep(delay);
             // The user may have cancelled.
@@ -313,5 +316,78 @@ fn without_a_server_the_command_opens_its_settings() -> Res {
     field(&h, "Model").focus();
     let none = format!("No key is kept for {host}.");
     wait(&mut h, "no key", |h| shown(h, &none))?;
+    Ok(())
+}
+
+const LIST: &str = "\n1. Un.\n2. Deux.\n";
+
+/// Runs a command by its name in the palette.
+fn palette(h: &mut H, name: &str) {
+    key(h, Key::P, Modifiers::COMMAND);
+    h.event(Event::Text(name.to_owned()));
+    h.run_steps(3);
+    key(h, Key::Enter, Modifiers::NONE);
+    h.run_steps(3);
+}
+
+#[test]
+fn an_idea_is_developed_from_the_palette_as_one_undo_step() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    palette(&mut h, "Develop this idea");
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    assert_eq!(seen.recv()?.1, "Le **chta** dort.");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(text(&h), "Le chat dort.\nEt plus.\nSuite.");
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
+
+    palette(&mut h, "Reformulate");
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(text(&h), "Le chat dort.\nSuite.");
+    Ok(())
+}
+
+#[test]
+fn feedback_is_shown_beside_the_document_and_changes_nothing() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), &format!("{TWO}{LIST}"), Some(&address))?;
+    palette(&mut h, "Give feedback");
+    // All the document is sent: asked first, with nothing selected too.
+    assert!(shown(&h, "Send it"));
+    assert!(seen.recv_timeout(Duration::from_millis(100)).is_err());
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the feedback", |h| shown(h, "Le chat dort."))?;
+    assert_eq!(
+        seen.recv()?.1,
+        "Le **chta** dort.\\n\\nSuite.\\n\\n1. Un.\\n2. Deux."
+    );
+    assert!(!shown(&h, "Accept"));
+    assert!(shown(&h, "2."));
+
+    // The keyboard is in the panel, then in the text, and back without asking the server again.
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(!shown(&h, "Le chat dort."));
+    palette(&mut h, "Give feedback");
+    wait(&mut h, "the feedback", |h| shown(h, "Le chat dort."))?;
+    seen.recv()?;
+    h.state_mut().view.focus();
+    h.run_steps(3);
+    palette(&mut h, "Give feedback");
+    key(&mut h, Key::ArrowDown, Modifiers::NONE);
+    assert!(shown(&h, "Le chat dort."));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(!shown(&h, "Le chat dort."));
+    assert!(seen.recv_timeout(Duration::from_millis(100)).is_err());
+
+    assert_eq!(text(&h), "Le chta dort.\nSuite.\nUn.\nDeux.");
+    let file = std::fs::read_to_string(dir.path().join("a.md"))?;
+    assert_eq!(file, format!("{TWO}{LIST}"));
+    h.event(Event::Text("Oh ".to_owned()));
+    h.run_steps(3);
+    assert!(text(&h).starts_with("Oh Le chta dort.\n"));
     Ok(())
 }

@@ -175,9 +175,10 @@ The writing assistant is **off by default**. It makes no request until you have 
 and the name of a model in the settings. The server can run on your own computer (then nothing leaves it) or
 belong to a provider you choose.
 
-- **When:** only when you run one of its commands: today, *Correct grammar and spelling*. One command is one
-  request. Setting up the server sends nothing.
-- **What is sent:** the text selected, or the paragraph the cursor is in; the document's language (`fr`); the name
+- **When:** only when you run one of its commands: *Correct grammar and spelling*, *Reformulate*, *Develop this
+  idea* or *Give feedback on the document*. One command is one request. Setting up the server sends nothing.
+- **What is sent:** the text selected, or the paragraph the cursor is in (for feedback, the text of the whole
+  document); the document's language (`fr`); the name
   of the model; Feuillet's instructions to the model; and your key, if the server has one. In that text, the
   addresses of links, links to your other documents, formulas, citations, references, footnote marks and inline
   pictures are replaced by numbers. Tables, code blocks and Markdown that Feuillet can't represent are left out.
@@ -187,8 +188,8 @@ belong to a provider you choose.
 - **To whom:** only to that server, over HTTPS (plain HTTP is accepted only on your own computer). Feuillet doesn't
   follow it to another address. As with any request, the server sees your IP address, the time, and that the
   request comes from Feuillet. The window of the command shows the server's name.
-- **What comes back:** the answer is shown to you and changes the document only if you accept it. It is kept in
-  memory until you close that window. *Cancel* closes the connection; text already sent can't be called back.
+- **What comes back:** the answer is shown to you and changes the document only if you accept it; feedback never
+  changes it. It is kept in memory until you close its window or panel, or the document, and never on disk. *Cancel* closes the connection; text already sent can't be called back.
 - **The key** is kept in your system's keyring, under *Feuillet* and the server's address, and is sent to that
   server only. If the environment variable `FEUILLET_API_KEY` is set, Feuillet uses its key instead, for whichever
   server you have set up, and keeps no copy.

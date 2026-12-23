@@ -33,7 +33,7 @@ use feuillet_core::inline;
 use feuillet_core::slash::{self, SlashEntry};
 use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
-use crate::assistant::Assist;
+use crate::assistant::{self, Assist};
 use crate::commands::{self, Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::interop::{Attached, losses_text};
@@ -494,7 +494,7 @@ impl EditorView {
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
             }
             Command::Corrections | Command::NextMistake => self.ask_spelling(cmd),
-            Command::AssistantCorrect => self.assistant.ask(cmd),
+            _ if cmd.is_assistant() => self.assistant.ask(cmd),
             _ if cmd.is_find() => self.run_find_command(cmd),
             _ if cmd.is_app() => return,
             _ if self.run_block_command(ctx, cmd, now) => {}
@@ -1424,16 +1424,20 @@ impl EditorView {
                         {
                             run = Some(Command::Link);
                         }
-                        if self.assistant.available
-                            && tool_button(
-                                ui,
-                                Command::AssistantCorrect,
-                                RichText::new(tr("Correct")),
-                                false,
-                            )
-                            .clicked()
-                        {
-                            run = Some(Command::AssistantCorrect);
+                        if self.assistant.available {
+                            ui.separator();
+                            ui.menu_button(tr("Assistant"), |ui| {
+                                for (cmd, name) in assistant::ON_SELECTION {
+                                    let label = match cmd.shortcut_text(ui.ctx()) {
+                                        Some(s) => format!("{}\t{s}", tr(name)),
+                                        None => tr(name).to_owned(),
+                                    };
+                                    if ui.button(label).clicked() {
+                                        run = Some(cmd);
+                                        ui.close();
+                                    }
+                                }
+                            });
                         }
                         ui.separator();
                         ui.menu_button(tr("Turn into"), |ui| {

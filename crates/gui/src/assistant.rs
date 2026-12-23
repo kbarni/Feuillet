@@ -1,5 +1,6 @@
 //! The writing assistant on the app's side (design §2.6, CLAUDE.md rule 22a): its server in the settings,
-//! and the window that says where the text goes and shows an answer before it changes anything. The
+//! the window that says where the text goes and shows an answer before it changes anything, and the panel
+//! with the feedback on a document, which is kept nowhere. The
 //! request itself is [`feuillet_ai`]'s, on a thread of its own. Without a server, its commands open the
 //! settings and send nothing.
 
@@ -7,10 +8,11 @@ use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Align2, Button, Context, Id, Key as KeyName, Modifiers, RichText, Role, TextEdit, Ui};
-use egui::{Vec2, WidgetInfo};
+use egui::{EventFilter, Label, Panel, Vec2, WidgetInfo, text::LayoutJob};
 use feuillet_ai::{
     Address, BadAddress, Cancel, Error, Key, KeyStore, Passage, Rewrite, Server, Task, VARIABLE,
 };
+use feuillet_core::{BlockKind, Mark, NewBlock, text::byte_of};
 use feuillet_store::prefs;
 use feuillet_store::session::Page as _;
 
@@ -18,11 +20,18 @@ use crate::app::App;
 use crate::commands::Command;
 use crate::history::{Line, changed_lines, legend, show_lines};
 use crate::i18n::tr;
-use crate::theme::Tokens;
+use crate::theme::{self, Tokens};
 
 const WIDTH: f32 = 560.0;
 /// Lines of a comparison drawn; more on request.
 const PAGE: usize = 200;
+
+/// The commands of the toolbar's menu, with their short names.
+pub(crate) const ON_SELECTION: [(Command, &str); 3] = [
+    (Command::AssistantCorrect, "Correct grammar and spelling"),
+    (Command::AssistantReformulate, "Reformulate"),
+    (Command::AssistantDevelop, "Develop this idea"),
+];
 
 /// The assistant at work on one document. It is the page's, so it stops when another document opens.
 #[derive(Debug, Default)]
@@ -31,14 +40,38 @@ pub(crate) struct Assist {
     pub available: bool,
     asked: Option<Task>,
     run: Option<Run>,
+    feedback: Option<Feedback>,
 }
 
 impl Assist {
     pub fn ask(&mut self, cmd: Command) {
-        if cmd == Command::AssistantCorrect {
-            self.asked = Some(Task::Correct);
-        }
+        self.asked = match cmd {
+            Command::AssistantCorrect => Some(Task::Correct),
+            Command::AssistantReformulate => Some(Task::Reformulate),
+            Command::AssistantDevelop => Some(Task::Develop),
+            Command::AssistantFeedback => Some(Task::Feedback),
+            _ => return,
+        };
     }
+}
+
+/// What the server said of the document, shown beside it. Closing the panel or the document forgets it.
+#[derive(Debug)]
+struct Feedback {
+    host: String,
+    comments: Comments,
+    /// The revision of the document it is about.
+    revision: u64,
+    /// The next frame gives the keyboard focus to the panel.
+    focus: bool,
+    focused: bool,
+}
+
+#[derive(Debug)]
+struct Comments {
+    blocks: Vec<NewBlock>,
+    /// The same in Markdown, to copy.
+    text: String,
 }
 
 /// One command, from its request to what the user does with the answer.
@@ -46,6 +79,8 @@ impl Assist {
 struct Run {
     task: Task,
     passage: Passage,
+    /// The document's revision when it was asked.
+    revision: u64,
     server: Server,
     cancel: Cancel,
     state: State,
@@ -66,14 +101,23 @@ impl Drop for Run {
 enum State {
     /// May the whole document be sent to this server?
     Permission,
-    Waiting(Receiver<Result<Answer, Trouble>>),
+    Waiting(Receiver<Result<Outcome, Trouble>>),
     Ready {
         answer: Answer,
         /// Unchanged stretches opened, and how many lines are drawn.
         opened: HashSet<usize>,
         limit: usize,
     },
+    /// Goes to the panel; the window closes.
+    Comments(Comments),
     Failed(Trouble),
+}
+
+/// What a request gives.
+#[derive(Debug)]
+enum Outcome {
+    Rewrite(Answer),
+    Comments(Comments),
 }
 
 #[derive(Debug)]
@@ -88,7 +132,7 @@ struct Answer {
 #[derive(Debug)]
 enum Trouble {
     Server(Error),
-    /// The answer isn't the text corrected.
+    /// The answer doesn't fit the text.
     Unusable,
     Keyring(String),
     NoThread(String),
@@ -378,13 +422,18 @@ impl Run {
             let text = passage.text();
             let answer = feuillet_ai::ask(&server, key.as_ref(), task, text, &language, &cancel)
                 .map_err(Trouble::Server)?;
-            let rewrite = passage.read(&answer).map_err(|_| Trouble::Unusable)?;
+            if !task.rewrites() {
+                let blocks = passage.comments(&answer);
+                let text = feuillet_md::write_blocks(None, &blocks);
+                return Ok(Outcome::Comments(Comments { blocks, text }));
+            }
+            let rewrite = passage.read(task, &answer).map_err(|_| Trouble::Unusable)?;
             let text = passage.after(&rewrite);
-            Ok(Answer {
+            Ok(Outcome::Rewrite(Answer {
                 lines: changed_lines(&passage.before(), &text),
                 rewrite,
                 text,
-            })
+            }))
         };
         self.state = match spawn(ctx, work) {
             Ok(rx) => State::Waiting(rx),
@@ -396,7 +445,8 @@ impl Run {
     fn poll(&mut self) {
         if let State::Waiting(rx) = &self.state {
             self.state = match rx.try_recv() {
-                Ok(Ok(answer)) => State::Ready {
+                Ok(Ok(Outcome::Comments(c))) => State::Comments(c),
+                Ok(Ok(Outcome::Rewrite(answer))) => State::Ready {
                     answer,
                     opened: HashSet::new(),
                     limit: PAGE,
@@ -435,6 +485,7 @@ again for this server.",
                 });
                 buttons = vec![(tr("Cancel"), Choice::Close)];
             }
+            State::Comments(_) => {}
             State::Failed(t) => {
                 ui.label(trouble(t, &host));
                 buttons.push((tr("Close"), Choice::Close));
@@ -449,7 +500,11 @@ again for this server.",
                 }
             }
             State::Ready { answer, .. } if answer.lines.is_empty() => {
-                ui.label(format!("{host}: {}", tr("nothing to correct.")));
+                let nothing = match self.task {
+                    Task::Correct => tr("nothing to correct."),
+                    _ => tr("no change proposed."),
+                };
+                ui.label(format!("{host}: {nothing}"));
                 buttons = vec![(tr("Close"), Choice::Close)];
             }
             State::Ready {
@@ -487,8 +542,7 @@ again for this server.",
             }
         }
         if left_out {
-            let note =
-                tr("Tables, code, formulas and pictures are not sent, and stay as they are.");
+            let note = tr("Tables, code, formulas and pictures are not sent.");
             ui.label(RichText::new(note).small());
         }
         ui.add_space(4.0);
@@ -507,6 +561,111 @@ again for this server.",
         });
         choice
     }
+}
+
+impl Feedback {
+    fn show(&mut self, ui: &mut Ui, tokens: &Tokens) -> Option<Choice> {
+        let mut choice = None;
+        ui.strong(format!("{} {}", tr("Feedback of"), self.host));
+        let note = tr("It is not part of the document: it is gone when you close it.");
+        ui.label(RichText::new(note).small());
+        let mut scroll = 0.0;
+        self.focused = false;
+        ui.horizontal(|ui| {
+            for (name, c) in [(tr("Close"), Choice::Close), (tr("Copy it"), Choice::Copy)] {
+                let r = ui.button(name);
+                if c == Choice::Close && std::mem::take(&mut self.focus) {
+                    r.request_focus();
+                }
+                if r.clicked() {
+                    choice = Some(c);
+                }
+                if r.has_focus() {
+                    self.focused = true;
+                    // The arrows go through the text.
+                    let filter = EventFilter {
+                        vertical_arrows: true,
+                        escape: true,
+                        ..EventFilter::default()
+                    };
+                    ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+                    let page = ui.available_height().max(200.0);
+                    for (key, by) in [
+                        (KeyName::ArrowDown, -40.0),
+                        (KeyName::ArrowUp, 40.0),
+                        (KeyName::PageDown, -page),
+                        (KeyName::PageUp, page),
+                    ] {
+                        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                            scroll += by;
+                        }
+                    }
+                    if ui.input_mut(|i| i.consume_key(Modifiers::NONE, KeyName::Escape)) {
+                        choice = Some(Choice::Close);
+                    }
+                }
+            }
+        });
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("feedback")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                if scroll != 0.0 {
+                    ui.scroll_with_delta(Vec2::new(0.0, scroll));
+                }
+                // The numbers reached in the open lists, by level.
+                let mut numbers: Vec<usize> = Vec::new();
+                for b in &self.comments.blocks {
+                    let level = usize::from(b.indent) + 1;
+                    let ordered = matches!(b.kind, BlockKind::ListItem { ordered: true, .. });
+                    numbers.resize(if b.kind.nests() { level } else { 0 }, 0);
+                    if let Some(n) = numbers.last_mut() {
+                        *n = if ordered { *n + 1 } else { 0 };
+                    }
+                    comment(ui, tokens, b, numbers.last().copied().unwrap_or(0));
+                }
+            });
+        choice
+    }
+}
+
+/// One block of the feedback, as text; `number` is that of an item in a numbered list.
+fn comment(ui: &mut Ui, tokens: &Tokens, b: &NewBlock, number: usize) {
+    // The panel is narrow: a heading is bold text there.
+    let heading = matches!(b.kind, BlockKind::Heading(_));
+    let mut job = LayoutJob::default();
+    let mut cuts: Vec<usize> = b.spans.iter().flat_map(|s| [s.start, s.end]).collect();
+    cuts.extend([0, b.text.chars().count()]);
+    cuts.sort_unstable();
+    cuts.dedup();
+    let size = egui::TextStyle::Body.resolve(ui.style()).size;
+    for w in cuts.windows(2) {
+        let on = b.spans.iter().filter(|s| s.start <= w[0] && w[1] <= s.end);
+        let mut marks: Vec<Mark> = on.map(|s| s.mark.clone()).collect();
+        if heading {
+            marks.push(Mark::Bold);
+        }
+        let mut format = tokens.format(&BlockKind::Paragraph, &marks);
+        format.font_id.size = size;
+        format.line_height = None;
+        let text = &b.text[byte_of(&b.text, w[0])..byte_of(&b.text, w[1])];
+        job.append(text, 0.0, format);
+    }
+    let marker = match b.kind {
+        BlockKind::ListItem { ordered: true, .. } => Some(format!("{number}.")),
+        BlockKind::ListItem { .. } => Some("•".to_owned()),
+        BlockKind::Quote => Some("“".to_owned()),
+        _ => None,
+    };
+    ui.horizontal_top(|ui| {
+        if let Some(marker) = marker {
+            ui.add_space(12.0 * f32::from(b.indent));
+            ui.label(marker);
+        }
+        ui.add(Label::new(job).wrap());
+    });
+    ui.add_space(4.0);
 }
 
 impl App {
@@ -537,6 +696,32 @@ impl App {
         }
     }
 
+    /// The feedback on the document, at the right of the page.
+    pub(crate) fn show_feedback(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        let Some(mut feedback) = self.view.assistant.feedback.take() else {
+            return;
+        };
+        if self.history_view_is_open() {
+            self.view.assistant.feedback = Some(feedback);
+            return;
+        }
+        let mut choice = None;
+        Panel::right("feedback")
+            .frame(theme::side_panel(ui))
+            .resizable(true)
+            .default_size(320.0)
+            .show(ui, |ui| choice = feedback.show(ui, tokens));
+        match choice {
+            Some(Choice::Copy) => ui.copy_text(feedback.comments.text.trim_end().to_owned()),
+            Some(_) => {
+                self.view.focus();
+                return;
+            }
+            None => {}
+        }
+        self.view.assistant.feedback = Some(feedback);
+    }
+
     /// Starts what was asked of the assistant, and shows its window.
     pub(crate) fn show_assistant(&mut self, ui: &Ui, tokens: &Tokens) {
         let ctx = ui.ctx().clone();
@@ -547,6 +732,14 @@ impl App {
             if let Some(run) = &mut self.view.assistant.run {
                 // One at a time: back to the open one.
                 run.focus = true;
+            } else if let Some(feedback) = &mut self.view.assistant.feedback
+                && task == Task::Feedback
+                && !feedback.focused
+                && feedback.revision == self.view.editor.doc().revision()
+            {
+                // Nothing has changed: back to what was said.
+                feedback.focus = true;
+                ctx.request_repaint();
             } else if let Some(server) = server {
                 self.start_assistant(&ctx, task, server);
             } else {
@@ -558,8 +751,24 @@ impl App {
         };
         run.poll();
         let current = run.passage.is_current(self.view.editor.doc());
+        if matches!(run.state, State::Comments(_))
+            && let State::Comments(comments) = std::mem::replace(&mut run.state, State::Permission)
+        {
+            self.view.assistant.feedback = Some(Feedback {
+                host: run.server.address.host(),
+                comments,
+                revision: run.revision,
+                focus: run.focus,
+                focused: false,
+            });
+            ctx.request_repaint();
+            return;
+        }
         let title = match run.task {
             Task::Correct => tr("Correct grammar and spelling"),
+            Task::Reformulate => tr("Reformulate"),
+            Task::Develop => tr("Develop this idea"),
+            Task::Feedback => tr("Give feedback on the document"),
         };
         let shown = egui::Window::new(title)
             .id(Id::unique("feuillet-assistant"))
@@ -621,8 +830,14 @@ impl App {
 
     fn start_assistant(&mut self, ctx: &Context, task: Task, server: Server) {
         let ed = &self.view.editor;
-        let Some(passage) = Passage::new(ed.doc(), ed.selection()) else {
-            self.set_notice(tr("There is no text to correct here.").to_owned());
+        let revision = ed.doc().revision();
+        let passage = if task.rewrites() {
+            Passage::new(ed.doc(), ed.selection())
+        } else {
+            Passage::document(ed.doc())
+        };
+        let Some(passage) = passage else {
+            self.set_notice(tr("There is no text here for the assistant to work on.").to_owned());
             return;
         };
         let agreed = self.values.assistant.whole_documents == server.address.origin();
@@ -630,6 +845,7 @@ impl App {
         let mut run = Run {
             task,
             passage,
+            revision,
             server,
             cancel: Cancel::default(),
             state: State::Permission,
@@ -674,7 +890,7 @@ fn trouble(t: &Trouble, host: &str) -> String {
     match t {
         Trouble::Unusable => with(
             tr(
-                "the answer isn't this text corrected, so it can't be used; try again, or with less text",
+                "the answer doesn't fit this text, so it can't be used; try again, or with less text",
             ),
             "",
         ),

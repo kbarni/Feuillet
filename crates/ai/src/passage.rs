@@ -4,8 +4,10 @@
 //! replaced by a number: the addresses of links (which can be file names and paths), formulas, notes,
 //! references, wiki links and inline pictures. Tables, code, formulas and Markdown the editor can't
 //! represent are not sent at all. An answer is used only if it has the same paragraphs and all the numbers,
-//! so it can't lose a note or change what the document is made of.
+//! so it can't lose a note or change what the document is made of. Only an idea being developed can get more
+//! paragraphs, which follow its own.
 
+use crate::task::Task;
 use feuillet_core::inline::{self, Token};
 use feuillet_core::text::{byte_of, char_len};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, NewBlock, Selection, Span, spans};
@@ -43,6 +45,7 @@ impl Rich {
 #[derive(Clone, Debug)]
 struct Piece {
     block: BlockId,
+    kind: BlockKind,
     from: usize,
     to: usize,
     was: Rich,
@@ -59,28 +62,34 @@ pub struct Passage {
     sent: String,
     whole: bool,
     left_out: bool,
+    /// One block, or paragraphs that follow each other: more of them can follow.
+    grows: bool,
 }
 
-/// An answer, ready to take the place of the passage.
+const EMPTY: Passage = Passage {
+    pieces: Vec::new(),
+    elements: Vec::new(),
+    links: Vec::new(),
+    sent: String::new(),
+    whole: true,
+    left_out: false,
+    grows: true,
+};
+
+/// An answer, ready to take the place of the passage: a text for each block of it, then those to add.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewrite(Vec<Rich>);
 
-/// The answer has other paragraphs than the text, or lacks a link, a note or a formula of it.
+/// The answer doesn't have the paragraphs it should, or lacks a link, a note or a formula of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unusable;
 
 impl Passage {
     /// The selected text, or the caret's block. `None` when there is nothing to send in it.
     pub fn new(doc: &Document, sel: Selection) -> Option<Passage> {
-        let mut p = Passage {
-            pieces: Vec::new(),
-            elements: Vec::new(),
-            links: Vec::new(),
-            sent: String::new(),
-            whole: true,
-            left_out: false,
-        };
+        let mut p = EMPTY;
         let mut blocks = Vec::new();
+        let mut last: Option<(usize, u8)> = None;
         for (i, b) in doc.blocks().iter().enumerate() {
             let range = if sel.is_caret() {
                 (b.id == sel.head.block).then(|| (0, b.char_len()))
@@ -96,12 +105,42 @@ impl Passage {
                 all.as_ref().map(|a| (a.from, a.to)) == part.as_ref().map(|a| (a.from, a.to));
             if let Some(part) = part {
                 blocks.push(p.add(b, &part).paragraph());
+                if let Some(last) = last.replace((i, b.depth)) {
+                    p.grows &= last == (i - 1, b.depth)
+                        && p.pieces.iter().all(|p| p.kind == BlockKind::Paragraph);
+                }
             }
         }
-        p.sent = feuillet_md::write_blocks(None, &blocks)
+        p.finish(&blocks)
+    }
+
+    /// All the document's text, to be read: with its headings, lists and quotes.
+    pub fn document(doc: &Document) -> Option<Passage> {
+        let mut p = EMPTY;
+        let mut blocks = Vec::new();
+        for b in doc.blocks() {
+            p.left_out |= !sendable(&b.kind) && b.kind != BlockKind::Divider;
+            let Some(part) = Part::of(b, 0, b.char_len()) else {
+                continue;
+            };
+            let mut block = p.add(b, &part).paragraph();
+            if matches!(
+                b.kind,
+                BlockKind::Heading(_) | BlockKind::ListItem { .. } | BlockKind::Quote
+            ) {
+                block.kind = b.kind.clone();
+                block.indent = b.indent;
+            }
+            blocks.push(block);
+        }
+        p.finish(&blocks)
+    }
+
+    fn finish(mut self, blocks: &[NewBlock]) -> Option<Passage> {
+        self.sent = feuillet_md::write_blocks(None, blocks)
             .trim_end()
             .to_owned();
-        (!p.pieces.is_empty()).then_some(p)
+        (!self.pieces.is_empty()).then_some(self)
     }
 
     /// Takes a part of a block into the passage; returns it as it is sent.
@@ -137,6 +176,7 @@ impl Passage {
         }
         self.pieces.push(Piece {
             block: b.id,
+            kind: b.kind.clone(),
             from: part.from,
             to: part.to,
             was: Rich::slice(&b.text, &b.spans, part.from, part.to),
@@ -159,22 +199,28 @@ impl Passage {
         self.left_out
     }
 
-    /// Reads an answer.
-    pub fn read(&self, answer: &str) -> Result<Rewrite, Unusable> {
-        let mut parsed = feuillet_md::parse(answer);
-        // The whole answer in a code block, in spite of the instructions.
-        if let [b] = parsed.blocks.as_slice()
-            && matches!(b.kind, BlockKind::Code { .. })
-        {
-            parsed = feuillet_md::parse(&b.text.clone());
+    /// The title that is all the passage: what is written about it goes under it.
+    fn title(&self) -> Option<&Piece> {
+        match self.pieces.as_slice() {
+            [p] if matches!(p.kind, BlockKind::Heading(_) | BlockKind::Callout { .. }) => Some(p),
+            _ => None,
         }
-        if parsed.front_matter.is_some() || parsed.blocks.len() != self.pieces.len() {
+    }
+
+    /// Reads the answer to a task that rewrites the passage.
+    pub fn read(&self, task: Task, answer: &str) -> Result<Rewrite, Unusable> {
+        let parsed = parse(answer);
+        let (n, needed) = (parsed.blocks.len(), self.pieces.len());
+        let more = task == Task::Develop && self.grows;
+        if parsed.front_matter.is_some() || n < needed || (n > needed && !more) {
             return Err(Unusable);
         }
+        let title = self.title().filter(|_| task == Task::Develop);
         let mut elements = vec![0; self.elements.len()];
         let mut links = vec![false; self.links.len()];
         let mut out = Vec::new();
-        for (b, piece) in parsed.blocks.into_iter().zip(&self.pieces) {
+        for (i, b) in parsed.blocks.into_iter().enumerate() {
+            let piece = &self.pieces[i.min(needed - 1)];
             if b.kind != BlockKind::Paragraph {
                 return Err(Unusable);
             }
@@ -201,7 +247,19 @@ impl Passage {
                 _ => true,
             });
             spans::normalize(&mut marks);
-            out.push(self.restore(&text, &marks, &mut elements)?);
+            out.push(self.restore(&text, &marks, Some(&mut elements))?);
+        }
+        if let Some(title) = title {
+            // The title stays, with what it holds, whether the answer repeats it or not.
+            if out.len() > 1 && out[0].text == title.was.text {
+                out.remove(0);
+            }
+            out.insert(0, title.was.clone());
+            return if elements.iter().all(|n| *n <= 1) {
+                Ok(Rewrite(out))
+            } else {
+                Err(Unusable)
+            };
         }
         if elements.iter().any(|n| *n != 1) || links.contains(&false) {
             return Err(Unusable);
@@ -209,20 +267,61 @@ impl Passage {
         Ok(Rewrite(out))
     }
 
-    /// Puts the elements back in place of their numbers, and counts them.
-    fn restore(&self, text: &str, marks: &[Span], seen: &mut [usize]) -> Result<Rich, Unusable> {
+    /// Reads an answer that is about the document, to be shown beside it: text, with the elements it speaks
+    /// of, but no link and nothing to fetch.
+    pub fn comments(&self, answer: &str) -> Vec<NewBlock> {
+        let mut out = Vec::new();
+        for mut b in parse(answer).blocks {
+            if b.kind == BlockKind::Divider {
+                continue;
+            }
+            if !matches!(
+                b.kind,
+                BlockKind::Paragraph
+                    | BlockKind::Heading(_)
+                    | BlockKind::ListItem { .. }
+                    | BlockKind::Quote
+            ) {
+                // A table, a picture…: its source.
+                let source = feuillet_md::write_blocks(None, &[b]);
+                b = NewBlock::new(BlockKind::Paragraph, source.trim_end());
+            }
+            b.spans
+                .retain(|s| !matches!(s.mark, Mark::Raw | Mark::Link(_)));
+            if let Ok(rich) = self.restore(&b.text, &b.spans, None) {
+                (b.text, b.spans) = (rich.text, rich.spans);
+            }
+            b.spans.retain(|s| s.mark != Mark::Raw);
+            b.depth = 0;
+            out.push(b);
+        }
+        out
+    }
+
+    /// Puts the elements back in place of their numbers, and counts them in `seen`; without it, a number that
+    /// stands for nothing is text.
+    fn restore(
+        &self,
+        text: &str,
+        marks: &[Span],
+        mut seen: Option<&mut [usize]>,
+    ) -> Result<Rich, Unusable> {
         let chars: Vec<char> = text.chars().collect();
         let mut out = Rich::default();
         let mut at = 0;
         while let Some(open) = (at..chars.len()).find(|&i| chars[i] == OPEN) {
-            let close = (open..chars.len())
-                .find(|&i| chars[i] == CLOSE)
-                .ok_or(Unusable)?;
-            let number: String = chars[open + 1..close].iter().collect();
-            let n: usize = number.trim().parse().map_err(|_| Unusable)?;
-            let i = n.checked_sub(1).ok_or(Unusable)?;
-            let element = self.elements.get(i).ok_or(Unusable)?;
-            seen[i] += 1;
+            let Some((close, i)) = self.number_at(&chars, open) else {
+                if seen.is_some() {
+                    return Err(Unusable);
+                }
+                out.push(&Rich::slice(text, marks, at, open + 1));
+                at = open + 1;
+                continue;
+            };
+            let element = &self.elements[i];
+            if let Some(seen) = &mut seen {
+                seen[i] += 1;
+            }
             out.push(&Rich::slice(text, marks, at, open));
             // Its own marks, and the formatting the answer has there.
             let len = char_len(&element.text);
@@ -245,6 +344,14 @@ impl Passage {
         out.push(&Rich::slice(text, marks, at, chars.len()));
         spans::normalize(&mut out.spans);
         Ok(out)
+    }
+
+    /// The element whose number is in the brackets that open at `open`: where they close, and its index.
+    fn number_at(&self, chars: &[char], open: usize) -> Option<(usize, usize)> {
+        let close = (open..chars.len()).find(|&i| chars[i] == CLOSE)?;
+        let number: String = chars[open + 1..close].iter().collect();
+        let i = number.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        (i < self.elements.len()).then_some((close, i))
     }
 
     /// The passage as it was, in Markdown, to compare.
@@ -282,13 +389,77 @@ impl Passage {
             spans::normalize(&mut out.spans);
             (b.text, b.spans) = (out.text, out.spans);
         }
+        let added = rewrite.0.get(self.pieces.len()..).unwrap_or_default();
+        if !added.is_empty() {
+            self.add_after(doc, &mut blocks, added)?;
+        }
         Some(blocks)
+    }
+
+    /// Puts the texts an answer adds after the passage's last block.
+    fn add_after(&self, doc: &Document, blocks: &mut Vec<NewBlock>, added: &[Rich]) -> Option<()> {
+        let p = self.pieces.last()?;
+        let i = doc.index_of(p.block)?;
+        let was = &doc.blocks()[i];
+        let mut new: Vec<NewBlock> = added
+            .iter()
+            .map(|r| {
+                let mut b = r.paragraph();
+                b.kind = was.kind.continuation();
+                b.indent = was.indent;
+                b.depth = was.depth + u8::from(was.kind.is_container());
+                b
+            })
+            .collect();
+        // Text after a selection goes on after what was added to it.
+        let after = Rich::slice(&was.text, &was.spans, p.to, was.char_len());
+        let end = label_start(was).unwrap_or(was.char_len());
+        let goes_on = was.text.chars().take(end).skip(p.to);
+        if self.title().is_none()
+            && goes_on.into_iter().any(|c| !c.is_whitespace())
+            && let Some(last) = new.last_mut()
+        {
+            let b = &mut blocks[i];
+            let kept = char_len(&b.text) - char_len(&after.text);
+            let before = Rich::slice(&b.text, &b.spans, 0, kept);
+            (b.text, b.spans) = (before.text, before.spans);
+            let mut all = Rich {
+                text: std::mem::take(&mut last.text),
+                spans: std::mem::take(&mut last.spans),
+            };
+            all.push(&after);
+            spans::normalize(&mut all.spans);
+            (last.text, last.spans) = (all.text, all.spans);
+        }
+        // The items under an item stay its own.
+        let nested = blocks[i + 1..].iter().take_while(|b| {
+            was.kind.nests() && b.kind.nests() && b.depth == was.depth && b.indent > was.indent
+        });
+        let at = i + 1 + nested.count();
+        blocks.splice(at..at, new);
+        Some(())
     }
 }
 
 fn markdown<'a>(texts: impl Iterator<Item = &'a Rich>) -> String {
     let blocks: Vec<NewBlock> = texts.map(Rich::paragraph).collect();
     feuillet_md::write_blocks(None, &blocks)
+}
+
+fn parse(answer: &str) -> feuillet_md::Parsed {
+    let parsed = feuillet_md::parse(answer);
+    // The whole answer in a code block, in spite of the instructions.
+    match parsed.blocks.as_slice() {
+        [b] if matches!(b.kind, BlockKind::Code { .. }) => feuillet_md::parse(&b.text),
+        _ => parsed,
+    }
+}
+
+/// Where the label at the end of a block starts: `{#sec:x}`, ` ^id`.
+fn label_start(b: &Block) -> Option<usize> {
+    let label = |t: &Token| matches!(t, Token::Attrs(_) | Token::BlockId(_));
+    let tokens = inline::tokens(b);
+    tokens.iter().find(|t| label(&t.token)).map(|t| t.start)
 }
 
 fn sendable(kind: &BlockKind) -> bool {
@@ -310,10 +481,9 @@ impl Part {
         }
         let chars: Vec<char> = b.text.chars().collect();
         let mut elements = Vec::new();
+        to = to.min(label_start(b).unwrap_or(to));
         for t in inline::tokens(b) {
-            if matches!(t.token, Token::Attrs(_) | Token::BlockId(_)) {
-                to = to.min(t.start);
-            } else {
+            if !matches!(t.token, Token::Attrs(_) | Token::BlockId(_)) {
                 elements.push((t.start, t.end));
             }
         }

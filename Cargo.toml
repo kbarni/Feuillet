@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/proof", "crates/cli", "crates/gui", "crates/tui"]
+members = ["crates/ai", "crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/proof", "crates/cli", "crates/gui", "crates/tui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -10,6 +10,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/kbarni/Feuillet"
 
 [workspace.dependencies]
+feuillet-ai = { path = "crates/ai" }
 feuillet-core = { path = "crates/core" }
 feuillet-md = { path = "crates/md" }
 feuillet-store = { path = "crates/store" }
@@ -64,9 +65,14 @@ tokio = { version = "1.55", default-features = false, features = ["rt"] }
 # Pictures in the page, decoded by the crates the exports already use; no network, no plugins.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 resvg = "0.47"
-# Pictures from the web (gui/src/web.rs, the app's only network code), with the system's certificates.
+# The app's network code: pictures from the web (gui/src/web.rs) and the writing assistant (crates/ai), with
+# the system's certificates.
 ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The writing assistant's server address and its key, in the system's keyring (Secret Service, Keychain,
+# Credential Manager).
+url = "2.5"
+keyring = "4.2"
 # Opens a picture's file or folder with the system's own program.
 open = "5.4"
 # The system's trash (MIT): what `trash`, no longer maintained, was followed by.

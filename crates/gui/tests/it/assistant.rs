@@ -1,0 +1,317 @@
+//! The writing assistant from the keyboard, with a server written here: nothing is sent without the user's
+//! doing, and nothing changes before they accept it.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use egui::accesskit::Role;
+use egui::{Event, Key, Modifiers};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use feuillet_ai::KeyStore;
+use feuillet_gui::app::App;
+use feuillet_store::Prefs;
+
+type Res = Result<(), Box<dyn std::error::Error>>;
+type H = Harness<'static, App>;
+
+const COMMAND: Modifiers = Modifiers {
+    shift: true,
+    ..Modifiers::COMMAND
+};
+
+fn key(h: &mut H, key: Key, modifiers: Modifiers) {
+    h.event(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    });
+    h.run_steps(3);
+}
+
+fn wait(h: &mut H, what: &str, done: impl Fn(&H) -> bool) -> Res {
+    let start = Instant::now();
+    while !done(h) {
+        if start.elapsed() > Duration::from_secs(20) {
+            return Err(format!("waited too long: {what}").into());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+        h.step();
+    }
+    h.run_steps(3);
+    Ok(())
+}
+
+/// A server that corrects "chta" and answers after `delay`. Gives each request's head and text.
+fn serve(delay: Duration) -> std::io::Result<(String, Receiver<(String, String)>)> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}/v1", listener.local_addr()?);
+    let (tx, rx) = channel();
+    std::thread::spawn(move || -> std::io::Result<()> {
+        for stream in listener.incoming() {
+            let mut stream = stream?;
+            let mut reader = BufReader::new(stream.try_clone()?);
+            let (mut head, mut len) = (String::new(), 0);
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line)?;
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    len = n.trim().parse().unwrap_or(0);
+                }
+                if line.trim().is_empty() {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; len];
+            reader.read_exact(&mut body)?;
+            // The user's message is the last string of the body; it holds nothing to unescape but \n.
+            let body = String::from_utf8_lossy(&body).into_owned();
+            let text = body.rsplit_once("\"content\":\"").map_or("", |(_, t)| t);
+            let text = text.split_once("\"}").map_or("", |(t, _)| t).to_owned();
+            let answer = text.replace("chta", "chat");
+            let _ = tx.send((head, text));
+            std::thread::sleep(delay);
+            // The user may have cancelled.
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n\
+data: {{\"choices\":[{{\"delta\":{{\"content\":\"{answer}\"}},\"finish_reason\":\"stop\"}}]}}\n\n\
+data: [DONE]\n\n"
+            );
+        }
+        Ok(())
+    });
+    Ok((address, rx))
+}
+
+fn open(dir: &Path, md: &str, server: Option<&str>) -> std::io::Result<H> {
+    std::fs::write(dir.join("a.md"), md)?;
+    let prefs = dir.join("prefs.txt");
+    if let Some(address) = server {
+        let text = format!("assistant-server={address}\nassistant-model=small\n");
+        std::fs::write(&prefs, text)?;
+    }
+    let mut app = App::with_library(
+        Some(dir.to_path_buf()),
+        Some(dir.join("a.md")),
+        Some((prefs.clone(), Prefs::load(&prefs))),
+    );
+    app.set_assistant_keys(KeyStore::Memory(Default::default()), None);
+    let mut h = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    h.run_steps(3);
+    Ok(h)
+}
+
+fn text(h: &H) -> String {
+    h.state().view.editor.doc().plain_text()
+}
+
+fn shown(h: &H, label: &str) -> bool {
+    h.query_by_label(label).is_some()
+}
+
+const TWO: &str = "---\ntitle: Privé\nlang: fr\n---\n\nLe **chta** dort.\n\nSuite.\n";
+
+#[test]
+fn an_answer_is_shown_then_accepted_as_one_undo_step() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    key(&mut h, Key::G, COMMAND);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    let (head, sent) = seen.recv()?;
+    assert_eq!(sent, "Le **chta** dort.");
+    assert!(!head.to_lowercase().contains("authorization"), "no key");
+    // The user sees who answered, and nothing has changed yet.
+    let host = address
+        .trim_start_matches("http://")
+        .trim_end_matches("/v1");
+    assert!(shown(&h, &format!("Answer of {host}")));
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
+
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(text(&h), "Le chat dort.\nSuite.");
+    let spans = &h.state().view.editor.doc().first().spans;
+    assert_eq!((spans.len(), spans[0].start, spans[0].end), (1, 3, 7));
+    assert!(!shown(&h, "Accept"));
+    // The text has the keyboard again.
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
+    assert!(seen.try_recv().is_err(), "one request");
+    Ok(())
+}
+
+#[test]
+fn escape_rejects_an_answer_or_stops_waiting_for_it() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::from_millis(300))?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    key(&mut h, Key::G, COMMAND);
+    seen.recv_timeout(Duration::from_secs(20))?;
+    assert!(shown(&h, "Cancel"));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(!shown(&h, "Cancel"));
+
+    key(&mut h, Key::G, COMMAND);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(!shown(&h, "Accept"));
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
+    h.event(Event::Text("Oh ".to_owned()));
+    h.run_steps(3);
+    assert_eq!(text(&h), "Oh Le chta dort.\nSuite.");
+    Ok(())
+}
+
+#[test]
+fn an_answer_for_a_text_changed_meanwhile_can_only_be_copied() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::from_millis(300))?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    key(&mut h, Key::G, COMMAND);
+    seen.recv_timeout(Duration::from_secs(20))?;
+    h.state_mut().view.focus();
+    h.run_steps(3);
+    h.event(Event::Text("Oh ".to_owned()));
+    h.run_steps(3);
+    wait(&mut h, "the answer", |h| shown(h, "Copy the answer"))?;
+    assert!(!shown(&h, "Accept"));
+    // The user is writing: the window doesn't take the keyboard.
+    h.event(Event::Text("là ".to_owned()));
+    h.run_steps(3);
+    assert_eq!(text(&h), "Oh là Le chta dort.\nSuite.");
+    // The command again goes to the window.
+    key(&mut h, Key::G, COMMAND);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(!shown(&h, "Copy the answer"));
+    Ok(())
+}
+
+#[test]
+fn another_document_stops_the_assistant() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::from_millis(100))?;
+    std::fs::write(dir.path().join("b.md"), "Autre chta.\n\nFin.\n")?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    key(&mut h, Key::G, COMMAND);
+    seen.recv_timeout(Duration::from_secs(20))?;
+    assert!(h.state_mut().open(&dir.path().join("b.md")));
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(400) {
+        std::thread::sleep(Duration::from_millis(10));
+        h.step();
+    }
+    assert!(!shown(&h, "Accept") && !shown(&h, "Cancel"));
+    assert_eq!(text(&h), "Autre chta.\nFin.");
+    Ok(())
+}
+
+#[test]
+fn a_whole_document_is_sent_after_asking_once() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    key(&mut h, Key::A, Modifiers::COMMAND);
+    key(&mut h, Key::G, COMMAND);
+    assert!(shown(&h, "Send it"));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(!shown(&h, "Send it"));
+    assert!(seen.recv_timeout(Duration::from_millis(100)).is_err());
+
+    key(&mut h, Key::G, COMMAND);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    assert_eq!(seen.recv()?.1, "Le **chta** dort.\\n\\nSuite.");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+
+    // Not asked again, also after a restart.
+    let mut h = open(dir.path(), TWO, None)?;
+    key(&mut h, Key::A, Modifiers::COMMAND);
+    key(&mut h, Key::G, COMMAND);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+
+    // Another server is.
+    let (other, _seen) = serve(Duration::ZERO)?;
+    let prefs = std::fs::read_to_string(dir.path().join("prefs.txt"))?;
+    let changed = format!("assistant-server={other}");
+    let prefs = prefs.replace(&format!("assistant-server={address}"), &changed);
+    std::fs::write(dir.path().join("prefs.txt"), prefs)?;
+    let mut h = open(dir.path(), TWO, None)?;
+    key(&mut h, Key::A, Modifiers::COMMAND);
+    key(&mut h, Key::G, COMMAND);
+    assert!(shown(&h, "Send it"));
+    Ok(())
+}
+
+fn field<'a>(h: &'a H, label: &'a str) -> egui_kittest::Node<'a> {
+    h.get_by(move |n| {
+        n.label().as_deref() == Some(label)
+            && matches!(n.role(), Role::TextInput | Role::PasswordInput)
+    })
+}
+
+fn fill(h: &mut H, label: &str, with: &str) {
+    field(h, label).focus();
+    h.run_steps(2);
+    key(h, Key::A, Modifiers::COMMAND);
+    h.event(Event::Text(with.to_owned()));
+    h.run_steps(3);
+}
+
+#[test]
+fn without_a_server_the_command_opens_its_settings() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let prefs = || std::fs::read_to_string(dir.path().join("prefs.txt")).unwrap_or_default();
+    let mut h = open(dir.path(), TWO, None)?;
+    key(&mut h, Key::G, COMMAND);
+    assert!(!shown(&h, "Cancel"));
+
+    // An address that is refused is explained, and not kept: it can hold a password.
+    fill(&mut h, "Server address", "https://me:secret@example.org");
+    fill(&mut h, "Model", "small");
+    assert!(shown(
+        &h,
+        "Leave the user name and password out of the address."
+    ));
+    assert!(!prefs().contains("secret"));
+
+    fill(&mut h, "Server address", &address);
+    fill(&mut h, "Key, if the server needs one", "sk-test");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let host = address
+        .trim_start_matches("http://")
+        .trim_end_matches("/v1");
+    let kept = format!("The system's keyring holds a key for {host}.");
+    wait(&mut h, "the key", |h| shown(h, &kept))?;
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(prefs().contains(&format!(
+        "assistant-server={address}\nassistant-model=small\n"
+    )));
+    assert!(!prefs().contains("sk-test"));
+    assert!(seen.try_recv().is_err(), "nothing sent by the settings");
+
+    key(&mut h, Key::G, COMMAND);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    assert!(seen.recv()?.0.contains("Bearer sk-test"));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+
+    // Forgetting the server turns the assistant off and deletes the key.
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
+    h.get_by_label("Forget this server and its key").click();
+    h.run_steps(5);
+    assert!(!prefs().contains("assistant"));
+    fill(&mut h, "Server address", &address);
+    field(&h, "Model").focus();
+    let none = format!("No key is kept for {host}.");
+    wait(&mut h, "no key", |h| shown(h, &none))?;
+    Ok(())
+}

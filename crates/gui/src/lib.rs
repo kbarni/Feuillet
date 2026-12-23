@@ -1,6 +1,7 @@
 //! Feuillet's egui front end.
 
 pub mod app;
+pub mod assistant;
 pub mod backlinks;
 pub mod commands;
 pub mod editor;

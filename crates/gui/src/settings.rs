@@ -7,9 +7,10 @@ use egui::{
     Align2, Context, CornerRadius, Id, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use feuillet_core::typography::Options;
-use feuillet_store::{Prefs, Theme};
+use feuillet_store::{Prefs, Theme, prefs};
 
 use crate::app::App;
+use crate::assistant::Assistant;
 use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::spelling::{HELP, Spelling};
@@ -21,16 +22,23 @@ enum Section {
     Interface,
     Spelling,
     Typography,
+    Assistant,
 }
 
 impl Section {
-    const ALL: [Section; 3] = [Section::Interface, Section::Spelling, Section::Typography];
+    const ALL: [Section; 4] = [
+        Section::Interface,
+        Section::Spelling,
+        Section::Typography,
+        Section::Assistant,
+    ];
 
     fn name(self) -> &'static str {
         match self {
             Section::Interface => tr("Interface"),
             Section::Spelling => tr("Spelling"),
             Section::Typography => tr("Typography"),
+            Section::Assistant => tr("Writing assistant"),
         }
     }
 }
@@ -43,6 +51,7 @@ pub struct Values {
     /// The language of documents that don't say theirs; `None` is the system's.
     pub language: Option<String>,
     pub typography: Options,
+    pub assistant: prefs::Assistant,
 }
 
 impl From<&Prefs> for Values {
@@ -52,6 +61,7 @@ impl From<&Prefs> for Values {
             spelling_off: p.spelling_off,
             language: p.language.clone(),
             typography: p.typography,
+            assistant: p.assistant.clone(),
         }
     }
 }
@@ -70,6 +80,12 @@ impl Settings {
         self.focus_pending = true;
     }
 
+    /// Opens the window on the writing assistant's server.
+    pub(crate) fn open_assistant(&mut self) {
+        self.section = Section::Assistant;
+        self.open();
+    }
+
     pub fn close(&mut self) {
         self.open = false;
     }
@@ -80,7 +96,13 @@ impl Settings {
 
     /// Shows the window when open, and changes `values` as the user does. Returns a word to take out of the
     /// user's dictionary.
-    fn show(&mut self, ctx: &Context, values: &mut Values, spelling: &Spelling) -> Option<String> {
+    fn show(
+        &mut self,
+        ctx: &Context,
+        values: &mut Values,
+        spelling: &Spelling,
+        assistant: &mut Assistant,
+    ) -> Option<String> {
         let mut open = self.open;
         let mut removed = None;
         egui::Window::new(tr("Settings"))
@@ -108,6 +130,9 @@ impl Settings {
                             Section::Interface => interface(ui, values, focus),
                             Section::Spelling => removed = spelling_section(ui, values, spelling),
                             Section::Typography => typography(ui, &mut values.typography),
+                            Section::Assistant => {
+                                assistant.settings(ui, &mut values.assistant, focus);
+                            }
                         }
                     });
                 });
@@ -254,13 +279,21 @@ impl App {
     /// The settings window, and what changes there.
     pub(crate) fn show_settings(&mut self, ui: &Ui) {
         if !self.settings.is_open() {
+            // Closed with Escape: what was typed counts.
+            let mut server = self.values.assistant.clone();
+            self.assistant.settings_closed(&mut server);
+            self.keep_server(server);
             return;
         }
         if self.spelling.installed.is_none() {
             self.list_dictionaries();
         }
         let mut values = self.values.clone();
-        let removed = self.settings.show(ui.ctx(), &mut values, &self.spelling);
+        let removed =
+            self.settings
+                .show(ui.ctx(), &mut values, &self.spelling, &mut self.assistant);
+        self.keep_server(std::mem::take(&mut values.assistant));
+        values.assistant.clone_from(&self.values.assistant);
         if let Some(word) = removed {
             self.change_words(&word, false);
         }

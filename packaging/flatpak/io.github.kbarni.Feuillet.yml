@@ -18,8 +18,10 @@ finish-args:
   # The library is a folder the user names, and saves write a temporary file next to the document, so the
   # portal's one-file access is not enough.
   - --filesystem=home
-  # For the images a document shows from the web (see PRIVACY.md).
+  # For the images a document shows from the web, and the writing assistant (see PRIVACY.md).
   - --share=network
+  # The key of the writing assistant's server, in the system's keyring.
+  - --talk-name=org.freedesktop.secrets
 modules:
   - name: feuillet
     buildsystem: simple

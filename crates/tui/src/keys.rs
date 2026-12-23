@@ -22,9 +22,10 @@ pub enum Act {
 
 const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
-/// Every command, in the palette's order.
+/// Every command, in the palette's order. The writing assistant isn't built here.
 pub fn all() -> impl Iterator<Item = Act> {
-    ALL.into_iter().map(Act::Core).chain(OWN)
+    let commands = ALL.into_iter().filter(|c| !c.is_assistant());
+    commands.map(Act::Core).chain(OWN)
 }
 
 /// The second keys.

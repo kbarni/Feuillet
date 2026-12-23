@@ -8,6 +8,7 @@ use feuillet_core::{Document, Editor};
 use feuillet_store::session::{Session, Status};
 use feuillet_store::{History, Prefs};
 
+use crate::assistant::Assistant;
 use crate::commands::{self, Command, EguiCommand as _};
 use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
 use crate::files::{Relink, Renaming, Trash, no_trash};
@@ -39,6 +40,7 @@ pub struct App {
     /// The settings in use.
     pub(crate) values: Values,
     pub(crate) spelling: Spelling,
+    pub(crate) assistant: Assistant,
     outline: Outline,
     /// The outline panel is shown.
     outline_open: bool,
@@ -85,6 +87,7 @@ impl App {
             settings: Settings::default(),
             values: Values::default(),
             spelling: Spelling::default(),
+            assistant: Assistant::default(),
             outline: Outline::default(),
             outline_open: false,
             properties: Properties::default(),
@@ -268,6 +271,10 @@ impl App {
         }
     }
 
+    pub(crate) fn palette_is_open(&self) -> bool {
+        self.palette.is_open()
+    }
+
     pub(crate) fn has_doc(&self) -> bool {
         self.has_doc
     }
@@ -333,6 +340,7 @@ impl App {
             self.settings.close();
             self.view.focus();
         }
+        self.assistant_escape(ui);
         // Escape outside the editor (sidebar, banners) gives the editor focus back.
         if !self.palette.is_open()
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
@@ -457,6 +465,7 @@ impl App {
                     self.empty_state(ui);
                 }
             });
+        self.show_assistant(ui, &tokens);
         self.show_settings(ui);
         self.show_palette(ui, now);
         // The status bar is drawn before the editor, so show a changed count on the next frame.

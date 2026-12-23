@@ -5,7 +5,8 @@
 > this file in the same change. Before the first release, check every statement against the code.
 
 Feuillet is a desktop text editor that works on Markdown files in folders you choose. It runs entirely on
-your computer. It has no account, no server and no collaboration feature, and it does not collect telemetry,
+your computer, except for the optional writing assistant, which is off until you set up a server for it
+([below](#writing-assistant)). It has no account, no server and no collaboration feature, and it does not collect telemetry,
 usage statistics or crash reports.
 
 ## Your documents
@@ -77,8 +78,9 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme, whether spelling is checked and in which language, the typography rules turned off), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Preferences | Your settings (the theme, whether spelling is checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
+| Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |
@@ -134,6 +136,10 @@ Quit Feuillet first.
 - **Version history of every document:** delete the `history` folder inside the data folder. Deleting a
   document does not delete its versions: for a document that is gone, delete the folder whose `path.txt` names
   it.
+- **Writing assistant:** *Forget this server and its key*, in the settings, removes the server from the
+  preferences and its key from the system's keyring. If you change the server's address instead, the key of the
+  earlier one stays: delete the entries named *Feuillet* with your system's keyring application (*Passwords and
+  Keys* on GNOME, *Keychain Access* on macOS, *Credential Manager* on Windows).
 - **Logs:** delete the `logs` folder inside the data folder.
 - **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch. On macOS this
   folder is also the data folder: delete only `prefs.txt` and `dictionary.txt` in it to keep the version history.
@@ -145,7 +151,8 @@ synced. Information written into a document, such as its properties, stays in th
 ## Network
 
 Feuillet uses the network only for what a document shows, for what you ask for, and for the optional update
-check. It never sends your documents, their names, your settings or logs.
+check. It never sends your documents, their names, your settings or logs. The one exception is the text you
+give to the writing assistant.
 
 - **Images on the web:** when you open a document that shows an image from a web address
   (`![](https://…)`), Feuillet fetches that image from its server, as a web browser does; exporting the
@@ -161,6 +168,33 @@ check. It never sends your documents, their names, your settings or logs.
 - **Downloads you ask for:** if a future version offers downloadable extras (language packs for spelling,
   citation styles), Feuillet fetches them only when you choose to, and says what it is fetching and from
   where. A request for a language pack reveals which language you asked for.
+
+### Writing assistant
+
+The writing assistant is **off by default**. It makes no request until you have given the address of a server
+and the name of a model in the settings. The server can run on your own computer (then nothing leaves it) or
+belong to a provider you choose.
+
+- **When:** only when you run one of its commands: today, *Correct grammar and spelling*. One command is one
+  request. Setting up the server sends nothing.
+- **What is sent:** the text selected, or the paragraph the cursor is in; the document's language (`fr`); the name
+  of the model; Feuillet's instructions to the model; and your key, if the server has one. In that text, the
+  addresses of links, links to your other documents, formulas, citations, references, footnote marks and inline
+  pictures are replaced by numbers. Tables, code blocks and Markdown that Feuillet can't represent are left out.
+  The name of the document, its folder, its properties and your other documents are never sent. A name or an
+  address written out in the text itself is part of the text, and is sent.
+- **Whole documents:** before all the text of a document is sent, Feuillet asks, once for each server.
+- **To whom:** only to that server, over HTTPS (plain HTTP is accepted only on your own computer). Feuillet doesn't
+  follow it to another address. As with any request, the server sees your IP address, the time, and that the
+  request comes from Feuillet. The window of the command shows the server's name.
+- **What comes back:** the answer is shown to you and changes the document only if you accept it. It is kept in
+  memory until you close that window. *Cancel* closes the connection; text already sent can't be called back.
+- **The key** is kept in your system's keyring, under *Feuillet* and the server's address, and is sent to that
+  server only. If the environment variable `FEUILLET_API_KEY` is set, Feuillet uses its key instead, for whichever
+  server you have set up, and keeps no copy.
+
+**What the server does with the text depends on who runs it.** A provider may keep it or use it, under its own
+policy: read that before sending text that is private or belongs to someone else.
 
 ## Other programs
 
@@ -179,7 +213,7 @@ including document names, text and properties. What happens to it there depends 
 give it a folder that holds only what you are willing to share with them.
 
 `feuillet-tui` is Feuillet in a terminal. It keeps the same data in the same places as the desktop app, and
-nothing else. It makes no network request: images on the web are neither shown nor fetched, not even for an
+nothing else. It doesn't have the writing assistant. It makes no network request: images on the web are neither shown nor fetched, not even for an
 export. Following a web or mail link opens it in your default browser or mail program. Text you copy goes to your desktop's
 clipboard; where there is none (over SSH, for example), it is sent to the terminal, which can put it on the
 clipboard of the computer you are sitting at. The terminal receives everything shown on screen, and the

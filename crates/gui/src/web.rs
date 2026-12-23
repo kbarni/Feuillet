@@ -1,4 +1,5 @@
-//! The app's only network code: fetching the pictures a document shows from the web. `PRIVACY.md` says what
+//! Fetching the pictures a document shows from the web: with the writing assistant (`feuillet-ai`), the
+//! app's only network code. `PRIVACY.md` says what
 //! a request reveals. Nothing is kept on disk, no cookie is stored, and no request says which document it
 //! is for.
 

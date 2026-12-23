@@ -33,6 +33,7 @@ use feuillet_core::inline;
 use feuillet_core::slash::{self, SlashEntry};
 use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
+use crate::assistant::Assist;
 use crate::commands::{self, Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::interop::{Attached, losses_text};
@@ -178,6 +179,10 @@ pub struct EditorView {
     /// The inline formula whose preview was closed.
     preview_closed: Option<Pos>,
     pub(crate) spelling: spelling::Spelling,
+    /// The writing assistant at work on this document: it stops when the document closes.
+    pub(crate) assistant: Assist,
+    /// The text had the keyboard focus in the last frame.
+    pub(crate) focused: bool,
     pub stats: Stats,
     /// What was selected when it was last counted.
     selected: Option<((u64, Selection), Count)>,
@@ -253,6 +258,8 @@ impl EditorView {
             labelling: None,
             preview_closed: None,
             spelling: spelling::Spelling::default(),
+            assistant: Assist::default(),
+            focused: false,
             stats: Stats::default(),
             selected: None,
         }
@@ -319,7 +326,8 @@ impl EditorView {
                     response.request_focus();
                     self.focus_requested = true;
                 }
-                if response.has_focus() {
+                self.focused = response.has_focus();
+                if self.focused {
                     ui.memory_mut(|m| {
                         m.set_focus_lock_filter(
                             id,
@@ -486,6 +494,7 @@ impl EditorView {
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
             }
             Command::Corrections | Command::NextMistake => self.ask_spelling(cmd),
+            Command::AssistantCorrect => self.assistant.ask(cmd),
             _ if cmd.is_find() => self.run_find_command(cmd),
             _ if cmd.is_app() => return,
             _ if self.run_block_command(ctx, cmd, now) => {}
@@ -1415,6 +1424,17 @@ impl EditorView {
                         {
                             run = Some(Command::Link);
                         }
+                        if self.assistant.available
+                            && tool_button(
+                                ui,
+                                Command::AssistantCorrect,
+                                RichText::new(tr("Correct")),
+                                false,
+                            )
+                            .clicked()
+                        {
+                            run = Some(Command::AssistantCorrect);
+                        }
                         ui.separator();
                         ui.menu_button(tr("Turn into"), |ui| {
                             for cmd in [
@@ -1446,6 +1466,9 @@ impl EditorView {
         if let Some(cmd) = run {
             if cmd == Command::Link {
                 self.open_link_editor();
+            } else if cmd.is_assistant() {
+                self.assistant.ask(cmd);
+                ctx.request_repaint();
             } else {
                 cmd.run(&mut self.editor, now);
                 self.after_edit();

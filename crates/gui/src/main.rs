@@ -65,6 +65,10 @@ fn main() -> eframe::Result {
             app.desk = feuillet_gui::editor::Desk::System;
             app.trash = feuillet_store::move_to_trash;
             app.set_spelling(feuillet_gui::spelling::Places::system());
+            app.set_assistant_keys(
+                feuillet_ai::KeyStore::System,
+                feuillet_ai::Key::from_environment(),
+            );
             app.web = Some(feuillet_gui::web::Web::default());
             Ok(Box::new(app))
         }),

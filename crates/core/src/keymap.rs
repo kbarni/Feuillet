@@ -131,6 +131,8 @@ pub enum Command {
     /// Corrections of the word at the caret, and the next misspelled word; handled by the view.
     Corrections,
     NextMistake,
+    /// The writing assistant corrects the selection or the block; handled by the app.
+    AssistantCorrect,
     /// Follow the link at the caret, copy a link to its block; handled by the view.
     FollowLink,
     CopyBlockLink,
@@ -161,7 +163,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 99] = [
+pub const ALL: [Command; 100] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -185,6 +187,7 @@ pub const ALL: [Command; 99] = [
     Command::FindPrevious,
     Command::Corrections,
     Command::NextMistake,
+    Command::AssistantCorrect,
     Command::Palette,
     Command::NewDocument,
     Command::FocusLibrary,
@@ -350,6 +353,7 @@ impl Command {
             Command::FindPrevious => tr("Previous match"),
             Command::Corrections => tr("Correct the spelling of this word…"),
             Command::NextMistake => tr("Next spelling mistake"),
+            Command::AssistantCorrect => tr("Correct grammar and spelling (writing assistant)"),
             Command::FollowLink => tr("Follow link"),
             Command::CopyBlockLink => tr("Copy link to this block"),
             Command::SearchLibrary => tr("Search the library"),
@@ -450,6 +454,7 @@ impl Command {
             Command::FindPrevious => plain(Key::F(3)).shift(),
             Command::Corrections => ctrl('.'),
             Command::NextMistake => plain(Key::F(7)),
+            Command::AssistantCorrect => ctrl_shift('G'),
             Command::FollowLink => alt(Key::Enter),
             Command::CopyBlockLink => return None,
             Command::SearchLibrary => ctrl_shift('F'),
@@ -499,6 +504,11 @@ impl Command {
             self,
             Command::Find | Command::Replace | Command::FindNext | Command::FindPrevious
         )
+    }
+
+    /// Whether this is a command of the writing assistant, which only the desktop app has.
+    pub fn is_assistant(self) -> bool {
+        self == Command::AssistantCorrect
     }
 
     /// Whether the app runs this command, rather than the editor.

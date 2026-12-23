@@ -38,7 +38,7 @@ from a SHOULD, say so and why in your summary or PR.
 
 ## Architecture rules
 
-11. Crates live in `crates/`: `core`, `md`, `math`, `interop`, `proof`, `store`, `gui`, `cli`, `tui`, later
+11. Crates live in `crates/`: `core`, `md`, `math`, `interop`, `proof`, `store`, `gui`, `cli`, `tui`,
     `ai` (layout in design §5.2). Dependencies point down only:
     - `core` has no I/O, no UI, no egui, no file system and no clock beyond what the caller passes in. It SHOULD
       build for `wasm32-unknown-unknown`.
@@ -165,7 +165,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   command table with its shortcuts is `core::keymap`; `gui/src/commands.rs` translates it to egui's keys. The library folder is chosen with `Ctrl+O`; documents are
   renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
-  `gui/src/settings.rs`) has three sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`), Spelling and Typography; new
+  `gui/src/settings.rs`) has four sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`), Spelling, Typography and Writing assistant; new
   settings go there. Not built: the automatic merge of external
   changes, moving a document to another folder, renaming or deleting folders. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `core::keymap` with its shortcut and every library document;
@@ -193,13 +193,16 @@ The app is offline and private (design §1.4). These rules keep it that way.
   a block out in cells, `lists.rs` holds everything that opens over the page, `keys.rs` the terminal's own keys
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
   pictures as their name and formulas as LaTeX, and pastes only text (read as Markdown). Not built there: dragging
-  blocks, editing properties as YAML, syntax colours in code.
+  blocks, editing properties as YAML, syntax colours in code, the writing assistant.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
-  earlier text in the version history. Not built: the writing assistant (`ai`).
+  earlier text in the version history. The writing assistant (`crates/ai`, `gui/src/assistant.rs`): the server in
+  the settings, its key in the keyring (`key.rs`), what is sent and how an answer comes back (`passage.rs`), the
+  request (`client.rs`), and *Correct grammar and spelling* (`Ctrl+Shift+G`) with its preview. Not built:
+  *Reformulate*, *Develop this idea*, *Give feedback on the document*.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core`, `md`, `math`, `proof`, `store`, `interop`, `cli` (binary `feuillet-cli`), `tui` (binary
+  `ai`, `core`, `md`, `math`, `proof`, `store`, `interop`, `cli` (binary `feuillet-cli`), `tui` (binary
   `feuillet-tui`) and `gui` (binary `feuillet`); the
   others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).

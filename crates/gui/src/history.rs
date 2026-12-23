@@ -58,7 +58,7 @@ enum Found {
 
 /// A line of a comparison.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Line {
+pub(crate) enum Line {
     /// An unchanged line shown as context.
     Same(String),
     /// Unchanged lines left out until asked for.
@@ -410,7 +410,12 @@ impl HistoryView {
                             ui.label(RichText::new(same).color(tokens.muted));
                             return;
                         }
-                        legend(ui, tokens);
+                        legend(
+                            ui,
+                            tokens,
+                            tr("− removed since then"),
+                            tr("+ added since then"),
+                        );
                         ui.add_space(12.0);
                         let more =
                             show_lines(ui, tokens, width, lines, &mut self.opened, self.limit);
@@ -498,7 +503,7 @@ fn compare(
 }
 
 /// The comparison of two texts as lines to show; none when they are the same.
-fn changed_lines(old: &str, new: &str) -> Vec<Line> {
+pub(crate) fn changed_lines(old: &str, new: &str) -> Vec<Line> {
     let hunks = diff::compare(old, new);
     let count = hunks.len();
     if !hunks.iter().any(|h| matches!(h, Hunk::Changed(_))) {
@@ -548,12 +553,9 @@ fn changed_lines(old: &str, new: &str) -> Vec<Line> {
 }
 
 /// What the colours and signs of the comparison mean.
-fn legend(ui: &mut Ui, tokens: &Tokens) {
+pub(crate) fn legend(ui: &mut Ui, tokens: &Tokens, removed: &str, added: &str) {
     ui.horizontal_wrapped(|ui| {
-        for (tag, text) in [
-            (Tag::Removed, tr("− removed since then")),
-            (Tag::Added, tr("+ added since then")),
-        ] {
+        for (tag, text) in [(Tag::Removed, removed), (Tag::Added, added)] {
             let mut job = LayoutJob::default();
             job.append(text, 0.0, format(tokens, tag));
             ui.label(job);
@@ -580,7 +582,7 @@ fn format(tokens: &Tokens, tag: Tag) -> egui::TextFormat {
 }
 
 /// Draws lines up to `limit`; returns whether there are more.
-fn show_lines(
+pub(crate) fn show_lines(
     ui: &mut Ui,
     tokens: &Tokens,
     width: f32,

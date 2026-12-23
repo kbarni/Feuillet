@@ -12,6 +12,7 @@ name = "feuillet"
 path = "src/main.rs"
 
 [dependencies]
+feuillet-ai.workspace = true
 feuillet-core.workspace = true
 feuillet-md.workspace = true
 feuillet-store.workspace = true

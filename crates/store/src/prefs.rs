@@ -64,6 +64,16 @@ fn typography_rules(o: &mut Options) -> [(&'static str, &mut bool); 5] {
     ]
 }
 
+/// The writing assistant's server. Its key is not here: it is in the system's keyring.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Assistant {
+    /// Empty when no server is set up: the assistant is off.
+    pub address: String,
+    pub model: String,
+    /// The server the user agreed to send whole documents to.
+    pub whole_documents: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Theme,
@@ -73,6 +83,7 @@ pub struct Prefs {
     pub language: Option<String>,
     /// What typing French changes.
     pub typography: Options,
+    pub assistant: Assistant,
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
@@ -105,6 +116,11 @@ impl Prefs {
                     for (name, on) in typography_rules(&mut p.typography) {
                         *on = !v.split(',').any(|w| w.trim() == name);
                     }
+                }
+                Some(("assistant-server", v)) => p.assistant.address = v.trim().to_owned(),
+                Some(("assistant-model", v)) => p.assistant.model = v.trim().to_owned(),
+                Some(("assistant-whole-documents", v)) => {
+                    p.assistant.whole_documents = v.trim().to_owned();
                 }
                 Some(("language", v)) if !v.trim().is_empty() => {
                     p.language = Some(v.trim().to_owned());
@@ -145,6 +161,15 @@ impl Prefs {
             .collect();
         if !off.is_empty() {
             text.push_str(&format!("typography-off={}\n", off.join(",")));
+        }
+        for (key, v) in [
+            ("assistant-server", &self.assistant.address),
+            ("assistant-model", &self.assistant.model),
+            ("assistant-whole-documents", &self.assistant.whole_documents),
+        ] {
+            if !v.is_empty() && !v.contains(['\n', '\r']) {
+                text.push_str(&format!("{key}={v}\n"));
+            }
         }
         let mut line = |key: &str, p: &Path| {
             let v = p.to_string_lossy();

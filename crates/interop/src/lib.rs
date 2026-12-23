@@ -17,11 +17,13 @@ mod pdf;
 mod refs;
 mod tex;
 mod webpage;
+mod words;
 
 use feuillet_core::Document;
 
 pub use flow::{from_flow, to_flow};
 pub use images::load_from;
+pub use words::{losses_text, problem_text};
 
 /// The formats Feuillet reads and writes besides Markdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

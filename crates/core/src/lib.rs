@@ -8,6 +8,7 @@ pub mod anchors;
 pub mod attrs;
 pub mod code;
 pub mod containers;
+pub mod count;
 pub mod diff;
 pub mod editor;
 pub mod figure;

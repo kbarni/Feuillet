@@ -902,7 +902,7 @@ impl EditorView {
             return;
         }
         let blocks = self.editor.selected_fragment();
-        let text = clipboard_text(&blocks);
+        let text = feuillet_md::clipboard_text(&blocks);
         ui.ctx().copy_text(text.clone());
         self.last_copy = Some((text, blocks));
     }
@@ -1762,20 +1762,6 @@ fn tool_button(ui: &mut Ui, cmd: Command, label: RichText, on: bool) -> egui::Re
     let r = ui.selectable_label(on, label).on_hover_text(&tip);
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, cmd.name()));
     r
-}
-
-/// What goes on the clipboard for copied blocks: plain text for part of one unformatted paragraph,
-/// Markdown otherwise.
-fn clipboard_text(blocks: &[NewBlock]) -> String {
-    match blocks {
-        [b] if b.spans.is_empty() && matches!(b.kind, BlockKind::Paragraph | BlockKind::Raw) => {
-            b.text.clone()
-        }
-        _ => {
-            let md = feuillet_md::write_blocks(None, blocks);
-            md.strip_suffix('\n').map(str::to_owned).unwrap_or(md)
-        }
-    }
 }
 
 /// The accessibility node id of a part of block `b`, whose node is `block`: the block's own for its first

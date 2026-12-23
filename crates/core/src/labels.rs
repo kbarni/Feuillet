@@ -2,6 +2,7 @@
 //! the document's language (`lang:` in its front matter), not the language of the user interface, so the
 //! editor and every export show the same text.
 
+use crate::inline::Token;
 use crate::model::{Block, Document};
 use crate::numbering::{Numbers, Target, label_of};
 use crate::props::{self, Value};
@@ -77,6 +78,20 @@ impl Numbers {
         }
         let dash = if has_caption { DASH } else { "" };
         Some(format!("{}{dash}", self.words().shown(target)))
+    }
+}
+
+/// The text an inline element is drawn as.
+pub fn shown(token: &Token, numbers: &Numbers) -> String {
+    match token {
+        Token::Math { tex, .. } => tex.clone(),
+        Token::Footnote { label } => numbers
+            .footnote(label)
+            .map_or_else(|| label.clone(), |n| n.to_string()),
+        Token::Wiki(w) => w.shown(),
+        Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
+        Token::Ref { label } => numbers.shown(label).unwrap_or_else(|| format!("@{label}")),
+        Token::Attrs(_) | Token::BlockId(_) => String::new(),
     }
 }
 

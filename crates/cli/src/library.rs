@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use feuillet_core::find::{FindOptions, find_all};
 use feuillet_core::props::{self, Value};
 use feuillet_core::{Block, BlockKind, Document, NewBlock};
-use feuillet_store::{OpenFile, ReadError, is_document, scan};
+use feuillet_store::{History, OpenFile, ReadError, is_document, scan};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,8 @@ pub enum Error {
     /// The file is not the version the edit was made for.
     Changed(String),
     Write(String, io::Error),
+    /// The text before the edit couldn't be put in the version history: why.
+    History(String, String),
     /// The edit makes no sense for this document: the message.
     Invalid(String),
 }
@@ -47,6 +49,10 @@ impl std::fmt::Display for Error {
                 "{name} has changed since it was read; nothing was written. Read it again first"
             ),
             Error::Write(name, e) => write!(f, "{name}: {e}"),
+            Error::History(name, e) => write!(
+                f,
+                "can't keep the present version of {name} in its history ({e}); nothing was written"
+            ),
             Error::Invalid(message) => f.write_str(message),
         }
     }
@@ -164,6 +170,8 @@ pub(crate) struct Loaded {
 pub struct Library {
     /// Canonical, so that checking a resolved path against it is reliable.
     root: PathBuf,
+    /// Where the text a document had before an edit is kept. Without it, documents can't be edited.
+    pub(crate) history: Option<History>,
 }
 
 impl Library {
@@ -172,7 +180,16 @@ impl Library {
         if !root.is_dir() {
             return Err(io::Error::new(io::ErrorKind::NotADirectory, "not a folder"));
         }
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            history: None,
+        })
+    }
+
+    /// Keeps the text of a document in `history` before each edit.
+    pub fn with_history(mut self, history: History) -> Self {
+        self.history = Some(history);
+        self
     }
 
     /// The file `name` stands for: a visible Markdown document inside the library. `.md` can be left out.

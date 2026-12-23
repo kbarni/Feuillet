@@ -101,7 +101,8 @@ Feuillet keeps a version of a document, with its whole text including its proper
 - after about five minutes of editing, and when you leave it after editing (close the window or open another
   document);
 - before you restore an earlier version;
-- before a change made by another program replaces what you were editing, or your version replaces theirs.
+- before a change made by another program replaces what you were editing, or your version replaces theirs;
+- before `feuillet-cli` edits it, for you or for an AI agent.
 
 An identical version is never kept twice in a row. Versions are thinned out when a new one is kept: all of them
 for a day, then the last one of each hour for a week, of each day for three months, and of each week after
@@ -157,10 +158,12 @@ computer and passes it your document. What it does with the document, including 
 resources the document refers to, depends on that program.
 
 `feuillet-cli` lets scripts and AI agents use the library folder you give it, and nothing outside it: list
-and search documents, read their text and properties, and create and edit documents. As an MCP server (`feuillet-cli mcp`) it talks only to
-the program that started it, opens no port, and makes no network request. An agent can change documents only if
-the server was started with `--allow-write`. Feuillet keeps no record of what an agent read or changed. **An AI agent you connect may send what it reads to its own provider**, including document
-names, text and properties. What happens to it there depends on that agent and provider, so give it a folder
+and search documents, read their text and properties, and create and edit documents. As an MCP
+server (`feuillet-cli mcp`) it talks only to the program that started it, opens no port, and makes no network
+request. An agent can change documents only if the server was started with `--allow-write`. Before each edit,
+`feuillet-cli` keeps the text the document had in its version history (above), so you can go back; it keeps no
+record of what was read. **An AI agent you connect may send what it reads to its own provider**, including
+document names, text and properties. What happens to it there depends on that agent and provider, so give it a folder
 that holds only what you are willing to share with them.
 
 If you print to a network printer, send a document by email, or share a log, the recipient or service

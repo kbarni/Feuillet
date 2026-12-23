@@ -5,6 +5,7 @@
 use feuillet_core::diff::Tag;
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
+use feuillet_core::sidebar::Tab;
 use feuillet_core::{Family, containers};
 use feuillet_store::session::Status;
 use ratatui::Frame;
@@ -18,11 +19,12 @@ use crate::app::App;
 use crate::field::Field;
 use crate::keys::Act;
 use crate::layout::{Sym, width};
-use crate::lists::{Chooser, List, Overlay, Prompt, Question};
+use crate::lists::{Chooser, List, Overlay, Pick, Prompt, Question};
 use crate::page::{Page, Row};
+use crate::panel::tab_columns;
 use crate::theme;
 
-/// The library is beside the page when there are this many columns.
+/// The sidebar is beside the page when there are this many columns.
 const WIDE: u16 = 96;
 const SIDE_WIDTH: u16 = 28;
 
@@ -116,9 +118,10 @@ impl App {
             let bar = take_bottom(&mut area, rows);
             self.draw_find(f, bar);
         }
-        let has_side = self.library.is_some();
         self.areas.side = Rect::default();
-        if has_side && (area.width >= WIDE || self.side.focused) {
+        self.areas.tabs = Rect::default();
+        self.areas.wide = area.width >= WIDE;
+        if self.shows_side(self.areas.wide) {
             let w = SIDE_WIDTH.min(area.width);
             let side = Rect { width: w, ..area };
             self.draw_side(f, side);
@@ -264,22 +267,86 @@ impl App {
             ..area
         };
         let buf = f.buffer_mut();
+        let title = Rect {
+            height: 1,
+            width: inner.width,
+            ..area
+        };
+        for (tab, x, _) in tab_columns() {
+            let style = match tab == self.tabs.tab() {
+                true if self.side.focused => theme::strong().underlined().patch(theme::selected()),
+                true => theme::strong().underlined(),
+                false => theme::weak(),
+            };
+            put(buf, title, x, 0, tab.name(), style);
+        }
+        for y in 0..usize::from(area.height) {
+            put(buf, area, usize::from(inner.width), y, "│", theme::border());
+        }
+        self.areas.tabs = title;
+        if self.tabs.tab() == Tab::Folder {
+            self.draw_folder(f, inner, area);
+        } else {
+            self.draw_panel(f, inner);
+        }
+    }
+
+    /// The outline or the properties.
+    fn draw_panel(&mut self, f: &mut Frame<'_>, inner: Rect) {
+        self.fill_panel();
+        self.areas.side = inner;
+        let (w, height) = (usize::from(inner.width), usize::from(inner.height));
+        let focused = self.side.focused;
+        let buf = f.buffer_mut();
+        if !self.has_doc() {
+            put(buf, inner, 1, 0, tr("No document is open"), theme::weak());
+        }
+        let p = &mut self.panel;
+        // Without the keyboard, it follows the caret.
+        let row = if focused { Some(p.selected) } else { p.current };
+        p.top = top_for(row.unwrap_or(0), p.top, height);
+        for (i, it) in p.items.iter().enumerate().skip(p.top).take(height) {
+            let y = i - p.top;
+            let mut style = match it.pick {
+                Pick::Backlinks => theme::strong(),
+                Pick::Nothing => theme::weak(),
+                _ if p.current == Some(i) => theme::strong(),
+                _ => Style::new(),
+            };
+            if focused && i == p.selected {
+                style = style.patch(theme::selected());
+            }
+            let mark = if p.current == Some(i) { "•" } else { " " };
+            // The label has at least half of the row.
+            let label = format!("{mark}{}{}", " ".repeat(it.indent), it.label);
+            let left = w.saturating_sub(width(&label) + 2).max(w / 2);
+            let detail = cut(&it.detail, left.saturating_sub(1));
+            let room = w.saturating_sub(width(&detail) + 1);
+            put(buf, inner, 0, y, &" ".repeat(w), style);
+            put(buf, inner, 0, y, &cut(&label, room), style);
+            let x = w.saturating_sub(width(&detail));
+            put(buf, inner, x, y, &detail, style.patch(theme::weak()));
+        }
+        if focused && height > 0 {
+            let y = column(p.selected.saturating_sub(p.top)).min(inner.height - 1);
+            f.set_cursor_position((inner.x, inner.y + y));
+        }
+    }
+
+    /// The library's folder, under its name.
+    fn draw_folder(&mut self, f: &mut Frame<'_>, inner: Rect, area: Rect) {
         let name = self
             .library
             .as_deref()
             .map_or_else(String::new, crate::files::stem);
-        let title = Rect { height: 1, ..area };
-        put(
-            buf,
-            title,
-            1,
-            0,
-            &cut(&name, usize::from(inner.width)),
-            theme::strong(),
-        );
-        for y in 0..usize::from(area.height) {
-            put(buf, area, usize::from(inner.width), y, "│", theme::border());
-        }
+        let buf = f.buffer_mut();
+        let name = cut(&name, usize::from(inner.width).saturating_sub(1));
+        put(buf, inner, 1, 0, &name, theme::strong());
+        let inner = Rect {
+            y: inner.y + 1,
+            height: inner.height.saturating_sub(1),
+            ..inner
+        };
         self.areas.side = inner;
         let height = usize::from(inner.height);
         self.side.top = top_for(self.side.selected, self.side.top, height);

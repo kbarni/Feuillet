@@ -12,10 +12,11 @@ use crossterm::event::{
 use feuillet_core::count::{Count, count_in};
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
+use feuillet_core::sidebar::{Sidebar, Tab};
 use feuillet_core::typography::Options;
 use feuillet_core::{Document, Editor, Selection};
 use feuillet_store::session::{Session, Status};
-use feuillet_store::{History, Prefs};
+use feuillet_store::{History, Prefs, UiState};
 use ratatui::layout::Rect;
 
 use crate::clipboard::Clipboard;
@@ -25,6 +26,7 @@ use crate::keys::Act;
 use crate::links::Links;
 use crate::lists::{Answer, Overlay, Question};
 use crate::page::{Page, Request};
+use crate::panel::Panel;
 use crate::spelling::Spelling;
 
 /// Seconds between two clicks of a double click.
@@ -59,7 +61,11 @@ pub struct Areas {
     pub page: Rect,
     /// The text inside the page.
     pub text: Rect,
+    /// The sidebar's rows, and its first line with the tabs.
     pub side: Rect,
+    pub tabs: Rect,
+    /// There is room for the sidebar beside the page.
+    pub wide: bool,
     /// The rows of the open list, and the first one shown.
     pub list: Rect,
     pub list_top: usize,
@@ -78,6 +84,11 @@ pub struct App {
     has_doc: bool,
     pub(crate) library: Option<PathBuf>,
     pub(crate) side: Side,
+    /// Which tab the sidebar shows, and whether it is open.
+    pub(crate) tabs: Sidebar,
+    pub(crate) panel: Panel,
+    /// Where the sidebar's state is kept, and what is there; `None` keeps nothing (tests).
+    pub(crate) kept_state: Option<(PathBuf, Option<UiState>)>,
     /// Preferences and where they are kept; `None` keeps nothing (tests).
     prefs: Option<(PathBuf, Prefs)>,
     pub(crate) settings: Settings,
@@ -125,6 +136,9 @@ impl App {
             has_doc: false,
             library: None,
             side: Side::default(),
+            tabs: Sidebar::default(),
+            panel: Panel::default(),
+            kept_state: None,
             prefs,
             settings,
             history,
@@ -243,6 +257,7 @@ impl App {
         self.has_doc = shown;
         self.asked = None;
         self.counted = None;
+        self.panel = Panel::default();
         if let (Some(h), Some(s)) = (&self.history, &mut self.session) {
             s.set_history(h.clone(), &self.page);
         }
@@ -334,6 +349,7 @@ impl App {
             self.notice = Some(n);
         }
         self.update_matches();
+        self.keep_ui_state();
     }
 
     fn key(&mut self, k: &KeyEvent, now: f64) {
@@ -352,7 +368,7 @@ impl App {
             self.overlay_key(k, now);
         } else if self.find_key(k, now) {
         } else if self.side.focused {
-            self.side_key(k, act, now);
+            self.tab_key(k, act, now);
         } else if self.has_doc && self.page.popup_key(k, now) {
         } else if let Some(act) = act {
             self.run(act, now);
@@ -492,7 +508,11 @@ impl App {
             if self.overlay.is_some() {
                 self.move_in_list(wheel);
             } else if inside(self.areas.side) {
-                self.side.move_by(wheel);
+                if self.tabs.tab() == Tab::Folder {
+                    self.side.move_by(wheel);
+                } else {
+                    self.panel.move_by(wheel);
+                }
             } else {
                 self.page.scroll_by(wheel);
             }
@@ -514,7 +534,13 @@ impl App {
                     }
                 } else if inside(self.areas.side) {
                     let row = usize::from(m.row - self.areas.side.y);
-                    self.press_side(row, now);
+                    if self.tabs.tab() == Tab::Folder {
+                        self.press_side(row, now);
+                    } else {
+                        self.press_panel(row, now);
+                    }
+                } else if inside(self.areas.tabs) {
+                    self.press_tabs(usize::from(m.column - self.areas.tabs.x));
                 } else if inside(self.areas.page) && self.has_doc {
                     self.side.focused = false;
                     if let Some(f) = &mut self.find {

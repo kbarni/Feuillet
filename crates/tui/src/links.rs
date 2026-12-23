@@ -64,6 +64,8 @@ pub struct Links {
     back: Vec<Visit>,
     forward: Vec<Visit>,
     job: Option<Job>,
+    /// The sub-folder searched; `None` for the whole library.
+    pub within: Option<PathBuf>,
 }
 
 impl Links {
@@ -267,8 +269,10 @@ impl App {
         let (tx, results) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let (stop, wake) = (Arc::clone(&cancel), self.wake.waker());
+        let within = self.links.within.clone();
         std::thread::spawn(move || {
-            if let Some(hits) = index.search(&query, open.as_ref(), MAX_MATCHES, &stop) {
+            let within = within.as_deref();
+            if let Some(hits) = index.search_in(within, &query, open.as_ref(), MAX_MATCHES, &stop) {
                 let _ = tx.send(hits);
                 wake();
             }

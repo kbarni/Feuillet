@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_core::diff::{self, Hunk, Tag};
 use feuillet_core::find::Match;
 use feuillet_core::i18n::tr;
@@ -13,8 +13,8 @@ use feuillet_core::keymap::Command;
 use feuillet_core::numbering::label_of;
 use feuillet_core::props::{self, PropError, Value};
 use feuillet_core::{
-    Attrs, BlockAction, BlockId, BlockKind, CaptionError, Family, NewBlock, Pos, Selection,
-    containers, figure, footnotes, math,
+    Attrs, BlockAction, BlockId, BlockKind, CaptionError, Family, NewBlock, Pos, Selection, figure,
+    footnotes, math,
 };
 use feuillet_interop::Format;
 use feuillet_proof::Suggestions;
@@ -29,6 +29,7 @@ use crate::files::stem;
 use crate::keys::{self, Act};
 use crate::layout::kind_name;
 use crate::links::Target;
+use crate::panel::place_of;
 
 /// Entries of the palette and of long lists.
 const MAX_ITEMS: usize = 300;
@@ -193,6 +194,8 @@ pub enum Pick {
     Library(PathBuf),
     Target(Target),
     Heading(BlockId),
+    /// Folds the links to the document, or shows them.
+    Backlinks,
     Restore(Version),
     Property(String, Value),
     CalloutKind(BlockId, String),
@@ -216,13 +219,19 @@ pub struct Item {
     pub pick: Pick,
 }
 
-fn item(label: impl Into<String>, detail: impl Into<String>, pick: Pick) -> Item {
-    Item {
-        label: label.into(),
-        detail: detail.into(),
-        indent: 0,
-        pick,
+impl Item {
+    pub fn new(label: impl Into<String>, detail: impl Into<String>, pick: Pick) -> Self {
+        Self {
+            label: label.into(),
+            detail: detail.into(),
+            indent: 0,
+            pick,
+        }
     }
+}
+
+fn item(label: impl Into<String>, detail: impl Into<String>, pick: Pick) -> Item {
+    Item::new(label, detail, pick)
 }
 
 /// A line of a comparison of two versions.
@@ -232,15 +241,12 @@ pub type DiffLine = Vec<(Tag, String)>;
 pub enum List {
     Palette,
     Search(Vec<Hits>),
-    Outline,
-    Backlinks,
     History {
         versions: Vec<Version>,
         /// What changed since the version of this row, and how far down it is shown.
         shown: Option<(usize, Vec<DiffLine>)>,
         scroll: usize,
     },
-    Properties,
     CalloutKind(BlockId),
     CodeLanguage(BlockId),
     Corrections(Match, String),
@@ -255,10 +261,7 @@ impl List {
         match self {
             List::Palette => Command::Palette,
             List::Search(_) => Command::SearchLibrary,
-            List::Outline => Command::ToggleOutline,
-            List::Backlinks => Command::ToggleBacklinks,
             List::History { .. } => Command::History,
-            List::Properties => Command::ToggleProperties,
             List::CalloutKind(_) => Command::CalloutKind,
             List::CodeLanguage(_) => Command::CodeLanguage,
             List::Corrections(..) => Command::Corrections,
@@ -409,20 +412,24 @@ impl App {
             self.say(tr("Open a document first."));
             return;
         }
+        if let Some(place) = place_of(cmd)
+            && (cmd != Command::FocusLibrary || self.library.is_some())
+        {
+            self.go_to_panel(place);
+            return;
+        }
         match cmd {
             Command::Palette => self.open_list(tr("Commands and documents"), true, List::Palette),
             Command::SearchLibrary if self.links.index.is_none() => {
                 self.say(tr("Choose a library folder first."));
             }
             Command::SearchLibrary => {
-                self.open_list(tr("Search in the library"), true, List::Search(vec![]));
-            }
-            Command::ToggleBacklinks => {
-                self.open_list(tr("Links to this document"), false, List::Backlinks);
-            }
-            Command::ToggleOutline => self.open_outline(),
-            Command::ToggleProperties => {
-                self.open_list(tr("Properties"), false, List::Properties);
+                self.links.within = self.chosen_folder();
+                let title = match &self.links.within {
+                    Some(f) => format!("{} “{}”", tr("Search in"), stem_of_folder(f)),
+                    None => tr("Search in folder").to_owned(),
+                };
+                self.open_list(&title, true, List::Search(vec![]));
             }
             Command::Settings => self.open_list(tr("Settings"), false, List::Settings),
             Command::History => self.open_history(),
@@ -434,10 +441,10 @@ impl App {
             }
             Command::GoBack | Command::GoForward => self.go_back(cmd == Command::GoForward, now),
             Command::NewDocument => self.new_document(now),
-            Command::FocusLibrary if self.library.is_none() => {
+            Command::FocusLibrary => {
                 self.say(tr("Choose a library folder first."));
             }
-            Command::FocusLibrary => self.side.focused = !self.side.focused,
+            Command::ToggleSidebar => self.toggle_sidebar(),
             Command::ChooseLibrary => {
                 let at = self.library.clone().or_else(std::env::home_dir);
                 let at = at.map_or_else(String::new, |p| p.display().to_string());
@@ -553,13 +560,6 @@ impl App {
         self.ask(tr("Footnote"), text.unwrap_or_default(), "", ask);
     }
 
-    fn open_outline(&mut self) {
-        self.open_list(tr("Outline"), false, List::Outline);
-        let caret = self.page.editor.selection().head.block;
-        let current = containers::section_of(self.page.editor.doc(), caret);
-        self.select(|p| matches!(p, Pick::Heading(b) if Some(*b) == current));
-    }
-
     fn select(&mut self, is: impl Fn(&Pick) -> bool) {
         if let Some(Overlay::List(c)) = &mut self.overlay {
             let row = c.items.iter().position(|i| is(&i.pick));
@@ -611,16 +611,6 @@ impl App {
         let (items, note) = match &mut c.list {
             List::Palette => (self.palette(query), empty),
             List::Search(hits) => self.found(hits, query),
-            List::Outline => {
-                let items = self.outline();
-                let note = if items.is_empty() {
-                    tr("No headings yet. Type # and a space to start one.")
-                } else {
-                    tr("Alt+↑/↓ moves a section")
-                };
-                (items, note.to_owned())
-            }
-            List::Backlinks => (self.backlinks(), tr("No document links here.").to_owned()),
             List::History {
                 versions,
                 shown,
@@ -643,10 +633,6 @@ impl App {
                 };
                 (items, note.to_owned())
             }
-            List::Properties => (
-                self.properties(),
-                tr("Enter changes a property, Del removes it").to_owned(),
-            ),
             List::CalloutKind(id) => {
                 let id = *id;
                 let kinds = Family::ALL.iter().map(|f| {
@@ -662,7 +648,7 @@ impl App {
             List::Image(id) => (self.image_items(*id), String::new()),
         };
         // Some notes only say why a list is empty.
-        let explains = matches!(c.list, List::Palette | List::Backlinks);
+        let explains = matches!(c.list, List::Palette);
         c.note = if explains && !items.is_empty() {
             String::new()
         } else {
@@ -759,7 +745,7 @@ impl App {
         (items, note)
     }
 
-    fn outline(&self) -> Vec<Item> {
+    pub(crate) fn outline(&self) -> Vec<Item> {
         let blocks = self.page.editor.doc().blocks().iter();
         blocks
             .filter_map(|b| match b.kind {
@@ -778,7 +764,7 @@ impl App {
             .collect()
     }
 
-    fn backlinks(&self) -> Vec<Item> {
+    pub(crate) fn backlinks(&self) -> Vec<Item> {
         let (Some(index), Some(path)) = (&self.links.index, self.path()) else {
             return Vec::new();
         };
@@ -814,7 +800,7 @@ impl App {
         }
     }
 
-    fn properties(&self) -> Vec<Item> {
+    pub(crate) fn properties(&self) -> Vec<Item> {
         let fm = self.page.editor.doc().front_matter.as_deref();
         if fm.is_some() && props::body(fm).is_none() {
             let text = tr("The properties of this file can't be edited here.");
@@ -992,7 +978,7 @@ impl App {
                 *hits = found;
                 c.selected = 0;
             }
-            (List::Corrections(..) | List::Backlinks, _) => {}
+            (List::Corrections(..), _) => {}
             _ => return false,
         }
         let before = c.items.clone();
@@ -1102,19 +1088,7 @@ impl App {
         let Some(Overlay::List(c)) = &mut self.overlay else {
             return;
         };
-        let alt = k.modifiers.contains(KeyModifiers::ALT);
-        let current = c.items.get(c.selected).map(|i| i.pick.clone());
         match k.code {
-            KeyCode::Up | KeyCode::Down if alt => {
-                // Sections move from the outline.
-                if let (List::Outline, Some(Pick::Heading(b))) = (&c.list, current) {
-                    let up = k.code == KeyCode::Up;
-                    self.page.editor.move_section(Some(b), up, now);
-                    self.page.after_edit();
-                    self.fill_list();
-                    self.select(|p| *p == Pick::Heading(b));
-                }
-            }
             KeyCode::Up => self.move_in_list(-1),
             KeyCode::Down | KeyCode::Tab => self.move_in_list(1),
             KeyCode::BackTab => self.move_in_list(-1),
@@ -1132,14 +1106,6 @@ impl App {
             KeyCode::End if c.query.is_none() => self.move_in_list(isize::MAX),
             KeyCode::Enter => self.take_item(now),
             KeyCode::Char(' ') if matches!(c.list, List::Settings) => self.take_item(now),
-            KeyCode::Delete => {
-                if let (List::Properties, Some(Pick::Property(key, _))) = (&c.list, current) {
-                    if let Err(e) = self.page.editor.remove_property(&key, now) {
-                        self.say(property_error(&e));
-                    }
-                    self.fill_list();
-                }
-            }
             _ => {
                 if c.query.as_mut().is_some_and(|q| q.key(k)) {
                     self.overlay_changed();
@@ -1157,13 +1123,25 @@ impl App {
             return;
         };
         let stays = matches!(pick, Pick::Nothing | Pick::RemoveWord(_) | Pick::Restore(_))
-            || matches!(&pick, Pick::Setting(s) if *s != Setting::Language)
-            || matches!(&pick, Pick::Property(_, v) if property_text(v).is_none());
+            || matches!(&pick, Pick::Setting(s) if *s != Setting::Language);
         if !stays {
             self.overlay = None;
         }
+        self.take(pick, now);
+    }
+
+    /// Does what a row says, of a list or of the sidebar.
+    pub(crate) fn take(&mut self, pick: Pick, now: f64) {
+        if matches!(pick, Pick::Heading(_) | Pick::Target(_)) {
+            // It leads to a place in the text.
+            self.side.focused = false;
+        }
         match pick {
             Pick::Nothing => {}
+            Pick::Backlinks => {
+                self.tabs.backlinks = !self.tabs.backlinks;
+                self.fill_panel();
+            }
             Pick::Act(a) => self.run(a, now),
             Pick::Open(path) => {
                 self.open(&path, now);
@@ -1224,6 +1202,13 @@ impl App {
                 self.ask(title, text, hint, ask);
             }
         }
+    }
+
+    pub(crate) fn remove_property(&mut self, key: &str, now: f64) {
+        if let Err(e) = self.page.editor.remove_property(key, now) {
+            self.say(property_error(&e));
+        }
+        self.fill_panel();
     }
 
     fn change_setting(&mut self, s: Setting) {
@@ -1432,8 +1417,7 @@ impl App {
                 };
                 let set = ed.set_property(key, &value, now);
                 set.map_err(|e| property_error(&e).to_owned())?;
-                self.open_list(tr("Properties"), false, List::Properties);
-                self.select(|p| matches!(p, Pick::Property(k, _) if k == key));
+                self.show_property(key);
             }
             Ask::Language => {
                 let tag = text.trim();
@@ -1539,4 +1523,9 @@ fn around(text: &str, at: usize) -> String {
     let piece: String = text.chars().skip(from).take(160).collect();
     let line = piece.split_whitespace().collect::<Vec<_>>().join(" ");
     if from > 0 { format!("…{line}") } else { line }
+}
+
+fn stem_of_folder(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }

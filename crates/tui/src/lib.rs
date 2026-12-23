@@ -14,6 +14,7 @@ mod layout;
 mod links;
 mod lists;
 mod page;
+mod panel;
 mod spelling;
 mod theme;
 

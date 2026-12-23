@@ -2,6 +2,7 @@
 
 mod library;
 mod page;
+mod panel;
 mod spelling;
 
 use std::error::Error;

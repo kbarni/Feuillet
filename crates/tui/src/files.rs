@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
+use feuillet_core::sidebar::{Sidebar, Tab};
 use feuillet_interop::{Format, Pictures, losses_text, problem_text};
 use feuillet_store::relink::{self, Names};
 use feuillet_store::{Entry, OpenFile, Saved, Session, attachments};
@@ -31,7 +32,7 @@ pub struct Side {
     pub selected: usize,
     /// The first row drawn.
     pub top: usize,
-    /// The library has the keyboard.
+    /// The sidebar has the keyboard, whatever its tab.
     pub focused: bool,
     /// The folder must be read again.
     pub stale: bool,
@@ -52,7 +53,7 @@ impl Side {
         self.entries.iter().filter(|e| !e.is_dir)
     }
 
-    fn current(&self) -> Option<&Entry> {
+    pub fn current(&self) -> Option<&Entry> {
         self.shown().nth(self.selected)
     }
 
@@ -114,6 +115,10 @@ impl App {
     pub(crate) fn set_library(&mut self, root: PathBuf) {
         self.change_prefs(|p| p.use_library(&root));
         self.side = Side::default();
+        // Its folder is shown.
+        let backlinks = self.tabs.backlinks;
+        self.tabs = Sidebar::new(Tab::Folder, true);
+        self.tabs.backlinks = backlinks;
         self.side.read(&root);
         self.library = Some(root);
     }
@@ -143,8 +148,6 @@ impl App {
             KeyCode::PageDown => self.side.move_by(10),
             KeyCode::Home => self.side.move_by(isize::MIN),
             KeyCode::End => self.side.move_by(isize::MAX),
-            KeyCode::Esc => self.side.focused = false,
-            KeyCode::Tab => self.side.focused = false,
             KeyCode::Enter | KeyCode::Char(' ') if k.modifiers.is_empty() => {
                 self.open_row(now);
             }
@@ -282,7 +285,7 @@ impl App {
         self.set_library(root);
         if !last.is_some_and(|l| self.load(&l, now)) {
             self.show(None);
-            self.side.focused = true;
+            self.focus_folder();
         }
         Ok(())
     }
@@ -291,7 +294,7 @@ impl App {
 
     /// The document a command is about: the library's row with the keyboard, or the open one.
     pub(crate) fn chosen_document(&self) -> Option<PathBuf> {
-        if self.side.focused {
+        if self.in_folder() {
             let row = self.side.current().filter(|e| !e.is_dir);
             return row.map(|e| e.path.clone());
         }
@@ -380,7 +383,7 @@ impl App {
             Ok(()) => {
                 if is_open {
                     self.show(None);
-                    self.side.focused = true;
+                    self.focus_folder();
                 }
                 self.change_prefs(|p| p.moved(path, None));
                 self.files_changed();

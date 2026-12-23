@@ -191,7 +191,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `core::typography`; the GUI gives it the document's language and the user's options.
   The terminal front end (`crates/tui`, binary `feuillet-tui`): the whole editor, library, palette, links,
   search, history, properties, spelling, export and import, on the same `core`, `store` and `proof`. `main.rs`
-  owns the terminal; the rest takes key events and draws into a buffer. `page.rs` is the page, `layout.rs` lays
+  owns the terminal; the rest takes key events and draws into a buffer. `page.rs` is the page, `panel.rs` the sidebar's tabs (its Folder tab in `files.rs`), `layout.rs` lays
   a block out in cells, `lists.rs` holds everything that opens over the page, `keys.rs` the terminal's own keys
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
   pictures as their name and formulas as LaTeX, and pastes only text (read as Markdown). Not built there: dragging

@@ -81,7 +81,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Preferences | Your settings (the theme, whether spelling is checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
-| Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` | cache |
+| Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |

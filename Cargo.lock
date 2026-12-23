@@ -2164,7 +2164,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-ai"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "feuillet-core",
  "feuillet-md",
@@ -2178,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "feuillet-core",
  "feuillet-interop",
@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "proptest",
  "unicode-segmentation",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-gui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-interop"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "craft-docx",
@@ -2256,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-math"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "proptest",
  "tiny-skia",
@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-md"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "comrak",
  "feuillet-core",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-proof"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "encoding_rs",
  "feuillet-core",
@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-store"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "directories",
  "dua-trash",
@@ -2302,7 +2302,7 @@ dependencies = [
 
 [[package]]
 name = "feuillet-tui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arboard",
  "chrono",

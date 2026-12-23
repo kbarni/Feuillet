@@ -1482,7 +1482,26 @@ impl Editor {
         let from = self.cell_bounds(pos).0;
         let marks = spans::marks_at(&b.spans, pos.offset - 1);
         let literal = marks.iter().any(|m| matches!(m, Mark::Code | Mark::Raw));
-        if !literal && let Some(start) = inline::completed(&chars, from, pos.offset) {
+        if let Some(address) = link_address(&chars[from..pos.offset]) {
+            // The marks of an address (`_`, `*`, `$`) are its own, until its `)` makes the link.
+            if !literal && let Some((open, url)) = typed_link(&chars[from..pos.offset], address) {
+                let (open, mid) = (open + from, address + from - 2);
+                let mark = Mark::Link(url);
+                let active = self.active_marks().into_iter();
+                let rest = active.filter(|m| !matches!(m, Mark::Link(_))).collect();
+                self.edit(EditKind::Other, now, |ed| {
+                    ed.delete_text(pos.block, mid, pos.offset)?;
+                    ed.delete_text(pos.block, open, open + 1)?;
+                    let end = mid - 1;
+                    let spans = &ed.block(pos.block)?.spans;
+                    let spans = spans::with_mark(spans, open, end, &mark, true);
+                    ed.set_spans_op(pos.block, spans)?;
+                    Ok(Selection::caret(Pos::new(pos.block, end)))
+                });
+                // Text typed after the link is not in it.
+                self.typing_marks = Some(rest);
+            }
+        } else if !literal && let Some(start) = inline::completed(&chars, from, pos.offset) {
             // `$x$`, `[^1]`, `[[Note]]`: from here on an element, kept as its source.
             let spans = spans::with_mark(&b.spans, start, pos.offset, &Mark::Raw, true);
             self.edit(EditKind::Other, now, |ed| {
@@ -1594,6 +1613,47 @@ fn block_rule(prefix: &str, kind: &BlockKind) -> Option<BlockKind> {
         },
         _ => None,
     }
+}
+
+/// Where the address of a link starts, when the end of `chars` is in one: after the `](` of `[text](address`,
+/// up to the `)` that closes it.
+fn link_address(chars: &[char]) -> Option<usize> {
+    let start = (2..=chars.len())
+        .rev()
+        .find(|&i| chars[i - 2..i] == [']', '('])?;
+    let mut depth = 1;
+    for c in &chars[start..] {
+        match c {
+            _ if c.is_whitespace() || depth == 0 => return None,
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    chars[..start - 2].contains(&'[').then_some(start)
+}
+
+/// The link completed by the `)` just typed, whose address starts at `address`: where its `[` is, and the
+/// address.
+fn typed_link(chars: &[char], address: usize) -> Option<(usize, String)> {
+    let inside = &chars[address..];
+    let count = |c: char| inside.iter().filter(|x| **x == c).count();
+    if chars.last() != Some(&')') || count(')') != count('(') + 1 {
+        return None;
+    }
+    let url: String = inside[..inside.len() - 1].iter().collect();
+    let bare = url.strip_prefix('<').and_then(|u| u.strip_suffix('>'));
+    let url = bare.unwrap_or(&url);
+    let mid = address - 2;
+    let open = chars[..mid].iter().rposition(|c| *c == '[')?;
+    let label = &chars[open + 1..mid];
+    // `![…](…)` is a picture, `[[…]]` and `[^…]` are elements of their own, and `t[i](x)` is code.
+    let other = open > 0 && {
+        let before = chars[open - 1];
+        before.is_alphanumeric() || matches!(before, '!' | '[' | '\\')
+    };
+    let empty = url.is_empty() || label.iter().all(|c| c.is_whitespace());
+    (!other && !empty && label[0] != '^' && !label.contains(&']')).then(|| (open, url.to_owned()))
 }
 
 /// An inline shortcut completed by the char just typed (at `offset - 1`): `**bold**`, `__bold__`,

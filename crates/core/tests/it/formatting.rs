@@ -1,3 +1,4 @@
+use feuillet_core::typography::{Options, Typography};
 use feuillet_core::{BlockKind, Document, Editor, Mark, Pos, Selection, Span};
 
 fn ed(lines: &[&str]) -> Editor {
@@ -80,8 +81,46 @@ fn markdown_shortcuts_make_blocks_and_marks_and_undo_gives_the_literal_text() {
 }
 
 #[test]
+fn a_typed_link_becomes_one_and_the_text_after_it_does_not() {
+    for (typed, url) in [
+        ("https://www.google.com", "https://www.google.com"),
+        ("https://x.org/_a_/*b*?q=$1$", "https://x.org/_a_/*b*?q=$1$"),
+        ("https://x.org/Rust_(jeu)", "https://x.org/Rust_(jeu)"),
+        ("<notes.md>", "notes.md"),
+    ] {
+        for french in [false, true] {
+            let mut e = ed(&[""]);
+            if french {
+                e.set_typography(Typography::new("fr", Options::default()));
+            }
+            typ(&mut e, &format!("Va [**click** here]({typed}) ici"));
+            let b = &e.doc().blocks()[0];
+            assert_eq!(b.text, "Va click here ici", "{typed}");
+            let link = Span::new(3, 13, Mark::Link(url.to_owned()));
+            assert!(b.spans.contains(&link), "{:?}", b.spans);
+            assert!(b.spans.contains(&Span::new(3, 8, Mark::Bold)));
+        }
+    }
+    // One undo gives back what was typed.
+    let mut e = ed(&[""]);
+    typ(&mut e, "[a](b.md)");
+    e.undo();
+    assert_eq!(e.doc().blocks()[0].text, "[a](b.md)");
+    assert!(e.doc().blocks()[0].spans.is_empty());
+}
+
+#[test]
 fn inline_shortcuts_leave_ordinary_text_alone() {
-    for s in ["2*3*4 = 24", "snake_case_name", "a ** b **", "prix : 5 * 3"] {
+    for s in [
+        "t[i](x)",
+        "[a]()",
+        "[a](b c)",
+        "a](b)",
+        "2*3*4 = 24",
+        "snake_case_name",
+        "a ** b **",
+        "prix : 5 * 3",
+    ] {
         let mut e = ed(&[""]);
         typ(&mut e, s);
         let b = &e.doc().blocks()[0];

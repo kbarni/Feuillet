@@ -376,6 +376,10 @@ impl App {
         self.change_prefs(|p| (p.focus_mode, p.typewriter) = (focus_mode, typewriter));
         self.show_the_page();
         self.view.show_caret();
+        // From the palette or the sidebar, the text takes the keyboard back; a window still open keeps it.
+        if !self.settings.is_open() && !self.palette_is_open() {
+            self.view.focus();
+        }
     }
 
     /// Chooses a theme until the settings change it, without keeping it.

@@ -185,3 +185,45 @@ fn a_word_goal_is_a_property_of_the_document() -> Res {
     assert_eq!(h.state().view.editor.word_goal(), None);
     Ok(())
 }
+
+#[test]
+fn after_changing_a_mode_the_keyboard_is_back_in_the_text() -> Res {
+    let dir = tempfile::tempdir()?;
+    let mut h = open(dir.path(), "un\n")?;
+    let text = |h: &Harness<'_, App>| h.state().view.editor.doc().blocks()[0].text.to_string();
+    // From the palette.
+    for name in ["focus mode", "typewriter mode"] {
+        key(&mut h, Key::P, Modifiers::COMMAND);
+        type_text(&mut h, name);
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        type_text(&mut h, "é");
+    }
+    let prefs = Prefs::load(&dir.path().join("prefs.txt"));
+    assert!(prefs.focus_mode && prefs.typewriter);
+    assert_eq!(text(&h), "ééun");
+
+    // From the settings, closed with Escape or with the window's button.
+    for escape in [true, false] {
+        key(&mut h, Key::Comma, Modifiers::COMMAND);
+        h.get_by_label("Page").click();
+        h.run_steps(3);
+        h.get_by_label("Focus mode: only the current block stands out")
+            .click();
+        h.run_steps(3);
+        if escape {
+            key(&mut h, Key::Escape, Modifiers::NONE);
+        } else {
+            h.get_by_label("Close window").click();
+            h.run_steps(3);
+        }
+        type_text(&mut h, "à");
+    }
+    assert_eq!(text(&h), "ééààun");
+
+    // The shortcut leaves the keyboard to a window open over the page.
+    key(&mut h, Key::P, Modifiers::COMMAND);
+    key(&mut h, Key::F8, Modifiers::NONE);
+    type_text(&mut h, "x");
+    assert_eq!(text(&h), "ééààun");
+    Ok(())
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts the desktop app; the terminal version with `--tui` first, or under the name `feuillet-tui` (a link to
+# the AppImage); `feuillet-cli` with `--cli`, or under its name.
+bin=$(dirname "$(readlink -f "$0")")/usr/bin
+case "$(basename "${ARGV0:-}")" in
+    feuillet-tui) exec "$bin/feuillet-tui" "$@" ;;
+    feuillet-cli) exec "$bin/feuillet-cli" "$@" ;;
+esac
+case "${1:-}" in
+    --tui) shift; exec "$bin/feuillet-tui" "$@" ;;
+    --cli) shift; exec "$bin/feuillet-cli" "$@" ;;
+esac
+exec "$bin/feuillet" "$@"

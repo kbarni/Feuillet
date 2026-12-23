@@ -47,7 +47,9 @@ license-file = ["../../LICENSE", "0"]
 extended-description = """\
 Feuillet is a word processor for plain Markdown files. You write in blocks,
 with a menu under the / key and a toolbar on the selection, and never see the
-syntax. It works offline: no account, no server and no telemetry."""
+syntax. It works offline: no account, no server and no telemetry.
+feuillet-tui is the same editor in a terminal; feuillet-cli reads and edits
+documents from the shell and serves them to AI agents (MCP)."""
 # $auto sees only linked libraries; the window, OpenGL and font libraries are loaded at run time.
 depends = [
     "$auto",
@@ -68,6 +70,9 @@ depends = [
 recommends = ["xdg-desktop-portal"]
 assets = [
     ["target/release/feuillet", "usr/bin/", "755"],
+    # Built before: `cargo build --release -p feuillet-tui -p feuillet-cli`.
+    ["target/release/feuillet-tui", "usr/bin/", "755"],
+    ["target/release/feuillet-cli", "usr/bin/", "755"],
     ["assets/feuillet.desktop", "usr/share/applications/", "644"],
     ["assets/icon-64.png", "usr/share/icons/hicolor/64x64/apps/feuillet.png", "644"],
     ["assets/icon-128.png", "usr/share/icons/hicolor/128x128/apps/feuillet.png", "644"],

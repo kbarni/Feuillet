@@ -10,6 +10,19 @@
 | `Feuillet-VERSION-x86_64-setup.exe` | `windows/feuillet.iss` (Inno Setup) | 64-bit Windows 10 and 11 |
 | `Feuillet-VERSION-universal.dmg` | `macos/` | macOS 11+, Apple silicon and Intel |
 
+Each one has the three programs: the desktop app, `feuillet-tui` (in the terminal) and `feuillet-cli` (for scripts,
+and the MCP server for AI agents). To start the last two:
+
+| Package | `feuillet-tui` and `feuillet-cli` |
+|---|---|
+| Debian | by their names |
+| AppImage | `./Feuillet-VERSION-x86_64.AppImage --tui` or `--cli`, or links to it with their names |
+| Flatpak | `flatpak run --command=feuillet-tui io.github.kbarni.Feuillet` (or `feuillet-cli`) |
+| Windows | *Feuillet (terminal)* in the Start menu; both are in `%LOCALAPPDATA%\Programs\Feuillet` |
+| macOS | in `/Applications/Feuillet.app/Contents/MacOS/` |
+
+An AI agent starts the MCP server with that command followed by `mcp --library FOLDER`.
+
 ## Making a release
 
 1. Set `version` in the root `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, commit, and push.

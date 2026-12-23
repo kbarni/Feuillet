@@ -1,4 +1,4 @@
-; Inno Setup script. Build the release binary first, then: ISCC.exe /DVersion=0.0.1 packaging\windows\feuillet.iss
+; Inno Setup script. Build the release binaries first, then: ISCC.exe /DVersion=0.0.1 packaging\windows\feuillet.iss
 #ifndef Version
   #error Pass the version: /DVersion=x.y.z
 #endif
@@ -36,12 +36,15 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "target\release\feuillet.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "target\release\feuillet-tui.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "target\release\feuillet-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "crates\gui\assets\feuillet.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Feuillet"; Filename: "{app}\feuillet.exe"; IconFilename: "{app}\feuillet.ico"
+Name: "{autoprograms}\Feuillet (terminal)"; Filename: "{app}\feuillet-tui.exe"; IconFilename: "{app}\feuillet.ico"
 Name: "{autodesktop}\Feuillet"; Filename: "{app}\feuillet.exe"; IconFilename: "{app}\feuillet.ico"; Tasks: desktopicon
 
 [Registry]

@@ -33,8 +33,8 @@ modules:
       env:
         CARGO_HOME: /run/build/feuillet/cargo
     build-commands:
-      - cargo build --release --locked -p feuillet-gui
-      - install -Dm755 target/release/feuillet -t /app/bin
+      - cargo build --release --locked -p feuillet-gui -p feuillet-tui -p feuillet-cli
+      - install -Dm755 target/release/feuillet target/release/feuillet-tui target/release/feuillet-cli -t /app/bin
       - install -Dm644 crates/gui/assets/feuillet.desktop -t /app/share/applications
       - install -Dm644 crates/gui/assets/icon-64.png /app/share/icons/hicolor/64x64/apps/feuillet.png
       - install -Dm644 crates/gui/assets/icon-128.png /app/share/icons/hicolor/128x128/apps/feuillet.png

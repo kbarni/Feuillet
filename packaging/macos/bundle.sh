@@ -11,8 +11,10 @@ app="$work/dmg/Feuillet.app/Contents"
 iconset="$work/Feuillet.iconset"
 mkdir -p "$app/MacOS" "$app/Resources" "$iconset" dist
 
-lipo -create -output "$app/MacOS/feuillet" \
-  target/{aarch64,x86_64}-apple-darwin/release/feuillet
+for name in feuillet feuillet-tui feuillet-cli; do
+  lipo -create -output "$app/MacOS/$name" \
+    target/{aarch64,x86_64}-apple-darwin/release/$name
+done
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 cp LICENSE "$app/Resources/"
@@ -26,6 +28,8 @@ icon 512 icon_512x512
 iconutil -c icns -o "$app/Resources/Feuillet.icns" "$iconset"
 
 # Ad-hoc signature: Apple silicon refuses unsigned code. It is not a Developer ID, so Gatekeeper still warns.
+# The other programs first: the app's signature needs what is inside to be signed.
+codesign --force --sign - "$app/MacOS/feuillet-tui" "$app/MacOS/feuillet-cli"
 codesign --force --sign - "$work/dmg/Feuillet.app"
 
 ln -s /Applications "$work/dmg/Applications"

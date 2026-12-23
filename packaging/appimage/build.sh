@@ -1,7 +1,7 @@
 #!/bin/sh
-# Makes dist/Feuillet-VERSION-x86_64.AppImage from the release binary. Usage: packaging/appimage/build.sh VERSION
-# Nothing is bundled with the binary: it links to the C library only, and loads the window, OpenGL and keyboard
-# libraries of the desktop it runs on, as the Debian package does.
+# Makes dist/Feuillet-VERSION-x86_64.AppImage from the release binaries. Usage: packaging/appimage/build.sh VERSION
+# Nothing is bundled with them: they link to the C library only, and load the window, OpenGL and keyboard
+# libraries of the desktop they run on, as the Debian package does.
 set -eu
 
 version=${1:?usage: build.sh VERSION}
@@ -25,14 +25,14 @@ chmod +x "$work/appimagetool"
 
 app=$work/Feuillet.AppDir
 assets=crates/gui/assets
-install -Dm755 target/release/feuillet -t "$app/usr/bin"
+install -Dm755 target/release/feuillet target/release/feuillet-tui target/release/feuillet-cli -t "$app/usr/bin"
 install -Dm644 "$assets/feuillet.desktop" -t "$app/usr/share/applications"
 for size in 64 128 256 512; do
     install -Dm644 "$assets/icon-$size.png" "$app/usr/share/icons/hicolor/${size}x$size/apps/feuillet.png"
 done
 install -Dm644 LICENSE -t "$app/usr/share/licenses/feuillet"
 # What the format looks for at the top.
-ln -s usr/bin/feuillet "$app/AppRun"
+install -Dm755 packaging/appimage/AppRun -t "$app"
 ln -s usr/share/applications/feuillet.desktop "$app/feuillet.desktop"
 ln -s usr/share/icons/hicolor/256x256/apps/feuillet.png "$app/feuillet.png"
 ln -s feuillet.png "$app/.DirIcon"

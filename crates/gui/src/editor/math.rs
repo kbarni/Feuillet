@@ -14,9 +14,10 @@ use egui::{
     Color32, ColorImage, Context, Painter, Pos2, Rect, Stroke, TextureHandle, TextureOptions, Vec2,
     pos2, vec2,
 };
+use feuillet_core::Pos;
 use feuillet_core::inline::Token;
+use feuillet_core::math::offset_in;
 use feuillet_core::numbering::Target;
-use feuillet_core::{BlockId, Pos};
 use feuillet_math::{Bitmap, ErrorKind, MathError, RenderError};
 
 use super::layout::BlockText;
@@ -665,18 +666,6 @@ impl BlockText<'_> {
     }
 }
 
-/// How many chars of an inline formula's source come before its LaTeX: its `$` signs, and blanks after
-/// `$$`.
-pub fn offset_in(text: &str, start: usize, end: usize) -> usize {
-    let source: Vec<char> = text.chars().skip(start).take(end - start).collect();
-    let signs = source.iter().take_while(|c| **c == '$').count().min(2);
-    let blanks = source[signs.min(source.len())..]
-        .iter()
-        .take_while(|c| c.is_whitespace())
-        .count();
-    signs + blanks
-}
-
 /// Puts the drawings of a part on the baseline of their line, moving the lines apart where one is taller
 /// than its line.
 pub fn place(part: &mut Part, inline: Inline) {
@@ -729,18 +718,4 @@ pub fn paint(painter: &Painter, at: Pos2, part: &Part, aside: Option<Color32>, t
     for (corner, galley) in &part.math.notes {
         painter.galley(at + *corner, Arc::clone(galley), tokens.text);
     }
-}
-
-/// The formula being edited, for the preview and the suggestions.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Editing {
-    pub block: BlockId,
-    /// Where it starts in the block, with its `$` signs.
-    pub start: usize,
-    /// The chars of its LaTeX.
-    pub range: Range<usize>,
-    pub tex: String,
-    pub display: bool,
-    /// Its closing `$` is still to be typed.
-    pub open: bool,
 }

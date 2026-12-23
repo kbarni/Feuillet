@@ -2,14 +2,13 @@
 //! the way out of a display formula, and its label.
 
 use egui::{Area, Frame, Key, Modifiers, Order, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
-use feuillet_core::inline::{self, Token};
-use feuillet_core::math::LabelError;
-use feuillet_core::{Block, BlockId, BlockKind, Mark, Pos, numbering};
+use feuillet_core::math::{Editing, LabelError, formula_at};
+use feuillet_core::{BlockId, BlockKind, Pos, numbering};
 use feuillet_math::complete::{self, Suggestion};
 
 use super::EditorView;
 use super::layout::Placed;
-use super::math::{self, Editing, State};
+use super::math::{self, State};
 use crate::i18n::tr;
 use crate::theme::Tokens;
 
@@ -37,41 +36,7 @@ impl EditorView {
     /// The formula the caret is in.
     fn editing(&self) -> Option<Editing> {
         let head = self.editor.selection().head;
-        let b = self.editor.doc().get(head.block)?;
-        if let BlockKind::Math { .. } = b.kind {
-            return Some(Editing {
-                block: b.id,
-                start: 0,
-                range: 0..b.char_len(),
-                tex: b.text.clone(),
-                display: true,
-                open: false,
-            });
-        }
-        if !b.kind.is_text() {
-            return None;
-        }
-        let tokens = inline::tokens(b);
-        let inside = tokens
-            .iter()
-            .find(|f| f.start <= head.offset && head.offset <= f.end);
-        match inside {
-            Some(f) => {
-                let Token::Math { tex, display } = &f.token else {
-                    return None;
-                };
-                let from = f.start + math::offset_in(&b.text, f.start, f.end);
-                Some(Editing {
-                    block: b.id,
-                    start: f.start,
-                    range: from..from + tex.chars().count(),
-                    tex: tex.clone(),
-                    display: *display,
-                    open: false,
-                })
-            }
-            None => typing(b, head.offset, &tokens),
-        }
+        formula_at(self.editor.doc().get(head.block)?, head.offset)
     }
 
     /// Whether the error of the formula being edited is only that it isn't finished.
@@ -403,33 +368,6 @@ impl EditorView {
             }
         }
     }
-}
-
-/// A formula being typed whose closing `$` isn't there yet.
-fn typing(b: &Block, caret: usize, tokens: &[inline::Found]) -> Option<Editing> {
-    let chars: Vec<char> = b.text.chars().take(caret).collect();
-    let open = chars.iter().rposition(|c| *c == '$')?;
-    let taken = tokens.iter().any(|f| f.start <= open && open < f.end)
-        || b.spans
-            .iter()
-            .any(|s| matches!(s.mark, Mark::Code | Mark::Raw) && s.start <= open && open < s.end);
-    let escaped = open > 0 && chars[open - 1] == '\\';
-    let body = &chars[open + 1..];
-    let first = *body.first()?;
-    // `$5` is a price until something says otherwise.
-    let price = first.is_ascii_digit() && !body.iter().any(|c| matches!(c, '\\' | '^' | '_' | '='));
-    if taken || escaped || first.is_whitespace() || price || body.len() > 400 {
-        return None;
-    }
-    let display = open > 0 && chars[open - 1] == '$';
-    Some(Editing {
-        block: b.id,
-        start: open - usize::from(display),
-        range: open + 1..caret,
-        tex: body.iter().collect(),
-        display,
-        open: true,
-    })
 }
 
 /// A suggestion: the command, and what it makes when the interface's fonts have it.

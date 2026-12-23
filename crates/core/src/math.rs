@@ -2,19 +2,110 @@
 //! block whose Enter key types a line break.
 
 use std::fmt;
+use std::ops::Range;
 
 use crate::attrs::{self, Attrs};
 use crate::editor::Editor;
 use crate::history::EditKind;
 use crate::id::BlockId;
 use crate::inline::{self, Token};
-use crate::model::{BlockKind, NewBlock};
+use crate::model::{Block, BlockKind, NewBlock};
 use crate::numbering;
 use crate::ops::{Op, OpError};
 use crate::selection::{Pos, Selection};
 use crate::spans::{self, Mark};
 use crate::table;
 use crate::text;
+
+/// The formula being edited, for the preview and the suggestions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Editing {
+    pub block: BlockId,
+    /// Where it starts in the block, with its `$` signs.
+    pub start: usize,
+    /// The chars of its LaTeX.
+    pub range: Range<usize>,
+    pub tex: String,
+    pub display: bool,
+    /// Its closing `$` is still to be typed.
+    pub open: bool,
+}
+
+/// The formula that has char `caret` of a block in it or at its edge, also when its closing `$` is still to
+/// be typed.
+pub fn formula_at(b: &Block, caret: usize) -> Option<Editing> {
+    if let BlockKind::Math { .. } = b.kind {
+        return Some(Editing {
+            block: b.id,
+            start: 0,
+            range: 0..b.char_len(),
+            tex: b.text.clone(),
+            display: true,
+            open: false,
+        });
+    }
+    if !b.kind.is_text() {
+        return None;
+    }
+    let tokens = inline::tokens(b);
+    let inside = tokens.iter().find(|f| f.start <= caret && caret <= f.end);
+    match inside {
+        Some(f) => {
+            let Token::Math { tex, display } = &f.token else {
+                return None;
+            };
+            let from = f.start + offset_in(&b.text, f.start, f.end);
+            Some(Editing {
+                block: b.id,
+                start: f.start,
+                range: from..from + tex.chars().count(),
+                tex: tex.clone(),
+                display: *display,
+                open: false,
+            })
+        }
+        None => typing(b, caret, &tokens),
+    }
+}
+
+/// A formula being typed whose closing `$` isn't there yet.
+fn typing(b: &Block, caret: usize, tokens: &[inline::Found]) -> Option<Editing> {
+    let chars: Vec<char> = b.text.chars().take(caret).collect();
+    let open = chars.iter().rposition(|c| *c == '$')?;
+    let taken = tokens.iter().any(|f| f.start <= open && open < f.end)
+        || b.spans
+            .iter()
+            .any(|s| matches!(s.mark, Mark::Code | Mark::Raw) && s.start <= open && open < s.end);
+    let escaped = open > 0 && chars[open - 1] == '\\';
+    let body = &chars[open + 1..];
+    let first = *body.first()?;
+    // `$5` is a price until something says otherwise.
+    let price = first.is_ascii_digit() && !body.iter().any(|c| matches!(c, '\\' | '^' | '_' | '='));
+    if taken || escaped || first.is_whitespace() || price || body.len() > 400 {
+        return None;
+    }
+    let display = open > 0 && chars[open - 1] == '$';
+    Some(Editing {
+        block: b.id,
+        start: open - usize::from(display),
+        range: open + 1..caret,
+        tex: body.iter().collect(),
+        display,
+        open: true,
+    })
+}
+
+/// How many chars of an inline formula's source come before its LaTeX: its `$` signs, and blanks after
+/// `$$`.
+pub fn offset_in(text: &str, start: usize, end: usize) -> usize {
+    let source: Vec<char> = text.chars().skip(start).take(end - start).collect();
+    let signs = source.iter().take_while(|c| **c == '$').count().min(2);
+    let blanks = source[signs.min(source.len())..]
+        .iter()
+        .take_while(|c| c.is_whitespace())
+        .count();
+    signs + blanks
+}
 
 /// Why a label was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

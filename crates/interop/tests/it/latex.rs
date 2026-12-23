@@ -67,3 +67,11 @@ fn highlighting_and_the_language_come_through() -> Result<(), Box<dyn std::error
     }
     Ok(())
 }
+
+#[test]
+fn the_narrow_space_of_french_is_declared_when_used() -> Result<(), Box<dyn std::error::Error>> {
+    let declared = |t: &str| preamble(t).contains("\\DeclareUnicodeCharacter{202F}");
+    assert!(declared(&tex("---\nlang: fr\n---\n\nQuoi\u{202f}?\n")?));
+    assert!(!declared(&tex("What?\n")?));
+    Ok(())
+}

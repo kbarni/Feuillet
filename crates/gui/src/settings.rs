@@ -4,6 +4,7 @@
 //! To add a section: a [`Section`], its name, and what it shows in [`Settings::show`].
 
 use egui::{Align2, Context, Id, Role, Ui, Vec2, WidgetInfo};
+use feuillet_core::typography::Options;
 use feuillet_store::{Prefs, Theme};
 
 use crate::app::App;
@@ -16,15 +17,17 @@ enum Section {
     #[default]
     Interface,
     Spelling,
+    Typography,
 }
 
 impl Section {
-    const ALL: [Section; 2] = [Section::Interface, Section::Spelling];
+    const ALL: [Section; 3] = [Section::Interface, Section::Spelling, Section::Typography];
 
     fn name(self) -> &'static str {
         match self {
             Section::Interface => tr("Interface"),
             Section::Spelling => tr("Spelling"),
+            Section::Typography => tr("Typography"),
         }
     }
 }
@@ -36,6 +39,7 @@ pub struct Values {
     pub spelling_off: bool,
     /// The language of documents that don't say theirs; `None` is the system's.
     pub language: Option<String>,
+    pub typography: Options,
 }
 
 impl From<&Prefs> for Values {
@@ -44,6 +48,7 @@ impl From<&Prefs> for Values {
             theme: p.theme,
             spelling_off: p.spelling_off,
             language: p.language.clone(),
+            typography: p.typography,
         }
     }
 }
@@ -98,6 +103,7 @@ impl Settings {
                         match self.section {
                             Section::Interface => interface(ui, values, focus),
                             Section::Spelling => removed = spelling_section(ui, values, spelling),
+                            Section::Typography => typography(ui, &mut values.typography),
                         }
                     });
                 });
@@ -121,6 +127,32 @@ fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
         }
     }
 }
+
+/// What typing French changes.
+fn typography(ui: &mut Ui, o: &mut Options) {
+    ui.strong(tr("While typing in French"));
+    for (on, name) in [
+        (&mut o.quotes, tr("Quotes: \"mot\" becomes « mot »")),
+        (
+            &mut o.spaces,
+            tr("No-break spaces before : ; ! ? and inside « »"),
+        ),
+        (
+            &mut o.apostrophes,
+            tr("Apostrophes: l'arbre becomes l’arbre"),
+        ),
+        (&mut o.ellipsis, tr("Three dots become …")),
+        (&mut o.dashes, tr("Dashes: -- becomes –, --- becomes —")),
+    ] {
+        ui.checkbox(on, name);
+    }
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new(tr(TYPOGRAPHY_HELP)).small());
+}
+
+const TYPOGRAPHY_HELP: &str = "This applies to documents in French: those with the property lang: fr, and \
+those without a language when the one chosen under Spelling is French. Undo right after a change gives back \
+what you typed. Code, formulas and links are left alone.";
 
 /// Whether spelling is checked, in which language, and the user's own words. Returns the word to take out.
 fn spelling_section(ui: &mut Ui, values: &mut Values, spelling: &Spelling) -> Option<String> {
@@ -190,6 +222,7 @@ impl App {
                 p.theme = values.theme;
                 p.spelling_off = values.spelling_off;
                 p.language = values.language;
+                p.typography = values.typography;
             });
             self.apply_theme(ui.ctx());
         }

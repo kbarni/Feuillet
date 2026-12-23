@@ -29,6 +29,7 @@ pub mod spans;
 pub mod table;
 pub mod table_edit;
 pub mod text;
+pub mod typography;
 
 pub use attrs::Attrs;
 pub use containers::Family;
@@ -39,3 +40,4 @@ pub use selection::{Pos, Selection};
 pub use spans::{Mark, Span};
 pub use table::{Align, Table};
 pub use table_edit::{CaptionError, TableAction};
+pub use typography::Typography;

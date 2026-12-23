@@ -94,6 +94,12 @@ pub fn finish(tex: String, marks: &Marks, lang: Option<&str>) -> String {
             "\\IfFileExists{{{language}.ldf}}{{\\usepackage[{language}]{{babel}}}}{{}}"
         ));
     }
+    if tex.contains('\u{202f}') {
+        // TeX's own list lacks the narrow no-break space. As glue, so that babel's French, which puts its
+        // own space before `;`, `!` and `?`, replaces it instead of adding one.
+        packages
+            .push("\\DeclareUnicodeCharacter{202F}{\\nobreak\\hskip.16667em\\relax}".to_owned());
+    }
     if !marks.pictures.is_empty() {
         packages.push("\\usepackage{graphicx}".to_owned());
     }

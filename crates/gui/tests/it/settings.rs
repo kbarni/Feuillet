@@ -79,3 +79,30 @@ fn the_button_in_the_status_bar_opens_the_settings() -> Res {
     assert!(h.query_by_label("Dark").is_some());
     Ok(())
 }
+
+#[test]
+fn french_typography_follows_the_documents_language_and_its_setting() -> Res {
+    let dir = tempfile::tempdir()?;
+    let prefs = dir.path().join("prefs.txt");
+    std::fs::write(dir.path().join("a.md"), "---\nlang: fr\n---\n\nun\n")?;
+    let type_quote = |h: &mut Harness<'_, App>| {
+        h.event(Event::Text("\"".to_owned()));
+        h.run_steps(3);
+        h.state().view.editor.doc().first().text.clone()
+    };
+    let mut h = open(dir.path());
+    assert_eq!(type_quote(&mut h), "«\u{a0}un");
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
+    h.get_by_label("Typography").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Quotes:").click();
+    h.run_steps(3);
+    assert!(!Prefs::load(&prefs).typography.quotes);
+    assert!(Prefs::load(&prefs).typography.spaces);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(type_quote(&mut h), "\"un");
+    Ok(())
+}

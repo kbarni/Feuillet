@@ -12,4 +12,5 @@ mod math;
 mod props;
 mod replace;
 mod tables;
+mod typography;
 mod undo_props;

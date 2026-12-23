@@ -3,6 +3,7 @@
 
 use feuillet_core::containers::callout;
 use feuillet_core::table::{self, Table};
+use feuillet_core::typography::{Options, Typography};
 use feuillet_core::{
     Align, Attrs, BlockId, BlockKind, Document, Editor, Mark, Motion, NewBlock, Pos, Selection,
     TableAction, model,
@@ -88,7 +89,7 @@ fn shapes(doc: &Document) -> Vec<(BlockId, Vec<usize>)> {
 fn cmd() -> impl Strategy<Value = Cmd> {
     prop_oneof![
         ((0usize..8, 0usize..12), (0usize..8, 0usize..12)).prop_map(|(a, h)| Cmd::Select { a, h }),
-        "[a-zé e\u{301}\n.*_#>`=~-]{1,6}".prop_map(Cmd::Type),
+        "[a-zé e\u{301}\n.*_#>`=~\"':;!?$<\\[-]{1,6}".prop_map(Cmd::Type),
         Just(Cmd::Newline),
         any::<bool>().prop_map(Cmd::Back),
         any::<bool>().prop_map(Cmd::Del),
@@ -389,6 +390,7 @@ proptest! {
     #[test]
     fn undo_all_restores_and_redo_all_replays(start in start_doc(), cmds in prop::collection::vec(cmd(), 1..40)) {
         let mut ed = Editor::new(start.clone());
+        ed.set_typography(Typography::new("fr", Options::ALL));
         for (i, c) in cmds.iter().enumerate() {
             // Alternate short and long pauses so some steps join bursts and some don't.
             let before = shapes(ed.doc());

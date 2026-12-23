@@ -11,6 +11,7 @@ use crate::selection::{Pos, Selection};
 use crate::spans::{self, Mark, Span};
 use crate::table::{self, CELL_BREAK};
 use crate::text;
+use crate::typography::Typography;
 
 /// What a `/` menu entry does to the block it was typed in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +50,7 @@ pub struct Editor {
     pending: Vec<Op>,
     /// Marks the next typed text gets, set by Ctrl+B and friends at a caret (cleared when the caret moves).
     typing_marks: Option<Vec<Mark>>,
+    pub(crate) typography: Typography,
 }
 
 impl Editor {
@@ -60,6 +62,7 @@ impl Editor {
             history: History::default(),
             pending: Vec::new(),
             typing_marks: None,
+            typography: Typography::default(),
         }
     }
 
@@ -261,6 +264,10 @@ impl Editor {
     /// A fresh id for a block about to be inserted.
     pub(crate) fn new_block_id(&mut self) -> BlockId {
         self.doc.new_id()
+    }
+
+    pub(crate) fn break_burst(&mut self) {
+        self.history.break_burst();
     }
 
     pub(crate) fn run(&mut self, op: Op) -> Result<(), OpError> {
@@ -586,11 +593,13 @@ impl Editor {
     }
 
     /// Types `text` from the keyboard: like [`Editor::insert_text`], then applies the Markdown shortcuts
-    /// (`# `, `- `, `**bold**`…) as their own undo step, so Ctrl+Z gives back the literal text.
+    /// (`# `, `- `, `**bold**`…) and the typography rules as their own undo step, so Ctrl+Z gives back the
+    /// literal text.
     pub fn type_text(&mut self, text: &str, now: f64) {
         self.insert_text(text, now);
         if self.sel.is_caret() && text::char_len(text) == 1 {
             self.apply_input_rules(now);
+            self.typeset_typed(now);
         }
     }
 
@@ -630,6 +639,7 @@ impl Editor {
         if self.fence_enter(now) || self.math_fence(now) {
             return;
         }
+        self.typeset_line_end(now);
         if !self.sel.is_caret()
             || self
                 .doc

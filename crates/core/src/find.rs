@@ -100,7 +100,12 @@ impl Query {
 }
 
 fn norm(c: char, opts: FindOptions) -> char {
-    if opts.exact { c } else { fold(c) }
+    match c {
+        // No-break spaces look like spaces: they match them, even in an exact search.
+        '\u{a0}' | '\u{202f}' => ' ',
+        _ if opts.exact => c,
+        _ => fold(c),
+    }
 }
 
 /// Every match of `query` in `doc`, in document order, not overlapping. An empty query finds nothing.

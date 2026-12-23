@@ -165,7 +165,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (`commands.rs`). The library folder is chosen with `Ctrl+O`; documents are
   renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
-  `gui/src/settings.rs`) has two sections, Interface (the theme) and Spelling; new settings go there. Not built: the automatic merge of external
+  `gui/src/settings.rs`) has three sections, Interface (the theme), Spelling and Typography; new settings go there. Not built: the automatic merge of external
   changes, moving a document to another folder, renaming or deleting folders. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document;
   find and replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
@@ -184,7 +184,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   captions worked out in `interop/src/refs.rs`.
   Spelling (`crates/proof`, on the system's Hunspell dictionaries with `spellbook`; `gui/src/spelling.rs`,
   `gui/src/editor/spelling.rs`; `Ctrl+.` corrects, `F7` goes to the next mistake); the user's words are in
-  `store::words`. Not built: grammar checks.
+  `store::words`. Not built: grammar checks. French typography while typing (« », no-break spaces, ’, …, dashes) is
+  `core::typography`; the GUI gives it the document's language and the user's options.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
   earlier text in the version history. Not built: the writing assistant (`ai`).

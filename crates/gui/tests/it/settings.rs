@@ -4,6 +4,7 @@ use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use feuillet_gui::app::App;
+use feuillet_gui::fonts;
 use feuillet_gui::theme::Colours;
 use feuillet_store::{Prefs, Theme};
 
@@ -105,6 +106,43 @@ fn french_typography_follows_the_documents_language_and_its_setting() -> Res {
     assert!(Prefs::load(&prefs).typography.spaces);
     key(&mut h, Key::Escape, Modifiers::NONE);
     assert_eq!(type_quote(&mut h), "\"un");
+    Ok(())
+}
+
+#[test]
+fn changing_the_fonts_lays_the_page_out_again_and_is_kept() -> Res {
+    let dir = tempfile::tempdir()?;
+    // The spaces French has before its punctuation, in every style.
+    let text = "Voilà\u{202f}! **Où\u{202f}?** *Là\u{a0}: «\u{a0}œuf\u{a0}»*\n";
+    std::fs::write(dir.path().join("a.md"), text)?;
+    let mut h = open(dir.path());
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_fonts(&ctx);
+    h.run_steps(3);
+    for name in [
+        fonts::REGULAR,
+        fonts::BOLD,
+        fonts::ITALIC,
+        fonts::BOLD_ITALIC,
+    ] {
+        let id = egui::FontId::new(16.0, egui::FontFamily::Name(name.into()));
+        let all = "Éàœ«»’…–—\u{a0}\u{202f}€→";
+        assert!(ctx.fonts_mut(|f| f.has_glyphs(&id, all)), "{name}");
+    }
+    let end = |h: &Harness<'_, App>| {
+        let view = &h.state().view;
+        let b = view.editor.doc().first();
+        view.screen_pos(feuillet_core::Pos::new(b.id, b.text.chars().count()))
+    };
+    let own = end(&h);
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
+    h.get_by_label("The system's").click();
+    h.run_steps(3);
+    assert_ne!(end(&h), own);
+    assert!(Prefs::load(&dir.path().join("prefs.txt")).system_fonts);
+    h.get_by_label_contains("Source Serif").click();
+    h.run_steps(3);
+    assert_eq!(end(&h), own);
     Ok(())
 }
 

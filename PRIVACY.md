@@ -77,7 +77,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme, whether focus and typewriter modes are on, whether spelling is checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Preferences | Your settings (the theme, whether the system's fonts are used, whether focus and typewriter modes are on, whether spelling is checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |

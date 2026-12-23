@@ -77,6 +77,8 @@ pub struct Assistant {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Theme,
+    /// The system's fonts instead of Feuillet's own.
+    pub system_fonts: bool,
     /// Only the block being written stands out.
     pub focus_mode: bool,
     /// The line being written stays in the middle of the page.
@@ -115,6 +117,7 @@ impl Prefs {
                     let named = Theme::ALL.into_iter().find(|t| t.key() == v.trim());
                     p.theme = named.unwrap_or_default();
                 }
+                Some(("fonts", v)) => p.system_fonts = v.trim() == "system",
                 Some(("focus-mode", v)) => p.focus_mode = v.trim() == "on",
                 Some(("typewriter", v)) => p.typewriter = v.trim() == "on",
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
@@ -152,6 +155,9 @@ impl Prefs {
         let mut text = String::from("# Feuillet preferences\n");
         if self.theme != Theme::default() {
             text.push_str(&format!("theme={}\n", self.theme.key()));
+        }
+        if self.system_fonts {
+            text.push_str("fonts=system\n");
         }
         for (key, on) in [
             ("focus-mode", self.focus_mode),

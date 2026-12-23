@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use feuillet_gui::{app::App, fonts, sample};
+use feuillet_gui::{app::App, sample};
 use feuillet_store::Prefs;
 
 /// The app icon, 256 px (`assets/icon-*.png` are the same picture at other sizes).
@@ -59,7 +59,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = app;
-            app.set_faces(fonts::install(&cc.egui_ctx));
+            app.apply_fonts(&cc.egui_ctx);
             app.apply_theme(&cc.egui_ctx);
             app.html_clipboard = feuillet_gui::editor::HtmlClipboard::System;
             app.desk = feuillet_gui::editor::Desk::System;

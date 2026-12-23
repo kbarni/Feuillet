@@ -138,13 +138,12 @@ fn screenshot_of_the_sample() {
                 Err(_) => App::new(feuillet_gui::sample::document(1000)),
             },
         );
-    let faces = feuillet_gui::fonts::install(&h.ctx);
-    h.state_mut().set_faces(faces);
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_fonts(&ctx);
     let wanted = std::env::var("FEUILLET_SHOT_THEME").unwrap_or_default();
     if let Some(theme) = Theme::ALL.into_iter().find(|t| t.key() == wanted) {
         h.state_mut().set_theme(theme);
     }
-    let ctx = h.ctx.clone();
     h.state().apply_theme(&ctx);
     h.run();
     // Pictures are read in the background.

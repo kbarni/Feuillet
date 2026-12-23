@@ -165,7 +165,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   command table with its shortcuts is `core::keymap`; `gui/src/commands.rs` translates it to egui's keys. The library folder is chosen with `Ctrl+O`; documents are
   renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
-  `gui/src/settings.rs`) has five sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`), Page (focus and typewriter modes), Spelling, Typography and Writing assistant; new
+  `gui/src/settings.rs`) has five sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`; the fonts: Inter with Source Serif 4 for the page, bundled, or the system's, `gui/src/fonts.rs`), Page (focus and typewriter modes), Spelling, Typography and Writing assistant; new
   settings go there. Not built: the automatic merge of external
   changes, moving a document to another folder, renaming or deleting folders. The left sidebar has four tabs, one
   at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its

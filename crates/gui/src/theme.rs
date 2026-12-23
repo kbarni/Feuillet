@@ -234,7 +234,15 @@ impl Tokens {
 
     /// The body font of a block kind (for list numbers and empty-line heights).
     pub fn font(&self, kind: &BlockKind) -> FontId {
-        FontId::new(self.size(kind), FontFamily::Proportional)
+        FontId::new(self.size(kind), self.page_family())
+    }
+
+    /// The page's own font, which can be another than the interface's.
+    fn page_family(&self) -> FontFamily {
+        match self.faces {
+            Some(_) => FontFamily::Name(fonts::REGULAR.into()),
+            None => FontFamily::Proportional,
+        }
     }
 
     /// Left offset of a block's text: nesting plus room for a bullet or a quote bar.
@@ -328,7 +336,7 @@ impl Tokens {
                 }
                 (Some(fc), true, _) if fc.bold => FontFamily::Name(fonts::BOLD.into()),
                 (Some(fc), false, true) if fc.italic => FontFamily::Name(fonts::ITALIC.into()),
-                _ => FontFamily::Proportional,
+                _ => self.page_family(),
             }
         };
         let real_italic = matches!(&family, FontFamily::Name(n) if [fonts::ITALIC, fonts::BOLD_ITALIC].contains(&&**n));

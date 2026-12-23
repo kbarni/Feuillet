@@ -13,7 +13,7 @@ use crate::assistant::Assistant;
 use crate::commands::{self, Command, EguiCommand as _};
 use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
 use crate::files::{Relink, Renaming, Trash, no_trash};
-use crate::fonts::Faces;
+use crate::fonts::{self, Faces};
 use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView};
 use crate::i18n::tr;
@@ -71,7 +71,7 @@ pub struct App {
     /// Moves files to the trash; refuses until the app sets the system's one.
     pub trash: Trash,
     frame_ms: f32,
-    /// System font faces, when [`crate::fonts::install`] ran.
+    /// The page's font faces, once [`App::apply_fonts`] ran.
     faces: Option<Faces>,
     /// Where pastes look for HTML (handed to each document's editor).
     pub html_clipboard: HtmlClipboard,
@@ -143,9 +143,10 @@ impl App {
         app
     }
 
-    /// Uses the system fonts loaded by [`crate::fonts::install`].
-    pub fn set_faces(&mut self, faces: Faces) {
-        self.faces = Some(faces);
+    /// Loads the fonts the settings ask for. Without this, text is in egui's own (tests).
+    pub fn apply_fonts(&mut self, ctx: &egui::Context) {
+        self.faces = Some(fonts::install(ctx, self.values.system_fonts));
+        ctx.request_repaint();
     }
 
     /// Keeps earlier versions of the documents in `dir`, from now on.

@@ -50,6 +50,7 @@ impl Section {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Values {
     pub theme: Theme,
+    pub system_fonts: bool,
     pub focus_mode: bool,
     pub typewriter: bool,
     pub spelling_off: bool,
@@ -63,6 +64,7 @@ impl From<&Prefs> for Values {
     fn from(p: &Prefs) -> Self {
         Self {
             theme: p.theme,
+            system_fonts: p.system_fonts,
             focus_mode: p.focus_mode,
             typewriter: p.typewriter,
             spelling_off: p.spelling_off,
@@ -175,6 +177,11 @@ fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
             }
         });
     }
+    ui.add_space(8.0);
+    ui.strong(tr("Fonts"));
+    let own = tr("Feuillet's: Inter, and Source Serif for the page");
+    ui.radio_value(&mut values.system_fonts, false, own);
+    ui.radio_value(&mut values.system_fonts, true, tr("The system's"));
 }
 
 /// How the page behaves while writing.
@@ -334,9 +341,14 @@ impl App {
             self.change_words(&word, false);
         }
         if values != self.values {
+            let fonts = values.system_fonts != self.values.system_fonts;
             self.values = values.clone();
+            if fonts {
+                self.apply_fonts(ui.ctx());
+            }
             self.change_prefs(|p| {
                 p.theme = values.theme;
+                p.system_fonts = values.system_fonts;
                 p.focus_mode = values.focus_mode;
                 p.typewriter = values.typewriter;
                 p.spelling_off = values.spelling_off;

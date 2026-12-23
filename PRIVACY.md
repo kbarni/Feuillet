@@ -1,8 +1,7 @@
 # Feuillet privacy policy
 
-> **Status:** Feuillet has not been released yet. This policy describes how the app is designed to behave, and
-> the code must follow it (rules 21–26 in `CLAUDE.md`). Each change to what the app stores or sends updates
-> this file in the same change. Before the first release, check every statement against the code.
+> This policy describes version 1.0.0. Each change to what the app stores or sends updates this file in the same
+> change (rules 21–26 in `CLAUDE.md`).
 
 Feuillet is a desktop text editor that works on Markdown files in folders you choose. It runs entirely on
 your computer, except for the optional writing assistant, which is off until you set up a server for it
@@ -82,9 +81,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |
-| View state | For each document: scroll position, cursor, folded blocks | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
-| Logs | Rotating diagnostic logs: errors and timings, no document text | data |
 
 The folders are normally:
 
@@ -130,8 +127,7 @@ in it says which document it belongs to.
 
 Quit Feuillet first.
 
-- **Window and view state:** delete the cache folder. You lose only the sidebar's state, scroll positions and
-  folded blocks.
+- **Window state:** delete the cache folder. You lose only the sidebar's state.
 - **Version history of one document:** with the document open, run *Delete this document's history…* (from
   the command palette, or the button in *Version history*). This works while Feuillet runs. A new version is kept
   the next time you edit or open the document.
@@ -142,7 +138,6 @@ Quit Feuillet first.
   preferences and its key from the system's keyring. If you change the server's address instead, the key of the
   earlier one stays: delete the entries named *Feuillet* with your system's keyring application (*Passwords and
   Keys* on GNOME, *Keychain Access* on macOS, *Credential Manager* on Windows).
-- **Logs:** delete the `logs` folder inside the data folder.
 - **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch. On macOS this
   folder is also the data folder: delete only `prefs.txt` and `dictionary.txt` in it to keep the version history.
   Dictionaries you put in its `dictionaries` folder are deleted with it.
@@ -152,8 +147,8 @@ synced. Information written into a document, such as its properties, stays in th
 
 ## Network
 
-Feuillet uses the network only for what a document shows, for what you ask for, and for the optional update
-check. It never sends your documents, their names, your settings or logs. The one exception is the text you
+Feuillet uses the network only for what a document shows and for what you ask for. It doesn't look for updates.
+It never sends your documents, their names or your settings. The one exception is the text you
 give to the writing assistant.
 
 - **Images on the web:** when you open a document that shows an image from a web address
@@ -163,13 +158,6 @@ give to the writing assistant.
   image: keep this in mind with documents you receive from others. Feuillet sends no cookies and nothing about
   the document. Fetched images are kept in memory until you quit, never on disk (an export contains them).
 - **Links:** clicking a web link opens it in your default browser, whose own privacy policy then applies.
-- **Update check:** off until you turn it on. When on, Feuillet asks the release server over HTTPS whether a
-  newer version exists, at startup and when you choose *Check for updates*. The request reveals what any
-  web request reveals, such as your IP address and that you use Feuillet. It sends nothing about your
-  documents, paths, settings or logs.
-- **Downloads you ask for:** if a future version offers downloadable extras (language packs for spelling,
-  citation styles), Feuillet fetches them only when you choose to, and says what it is fetching and from
-  where. A request for a language pack reveals which language you asked for.
 
 ### Writing assistant
 
@@ -222,12 +210,12 @@ clipboard; where there is none (over SSH, for example), it is sent to the termin
 clipboard of the computer you are sitting at. The terminal receives everything shown on screen, and the
 document's name as the window title.
 
-If you print to a network printer, send a document by email, or share a log, the recipient or service
+If you print to a network printer, or send a document by email, the recipient or service
 receives what you send. Its handling of that information is separate from Feuillet.
 
 ## Questions
 
 Ask questions or report problems on the [Feuillet issue tracker](https://github.com/kbarni/Feuillet/issues).
-Don't post private documents, file paths or logs in a public issue without reviewing and redacting them first.
+Don't post private documents or file paths in a public issue without reviewing and redacting them first.
 Report a security problem privately through [GitHub's private vulnerability
 reporting](https://github.com/kbarni/Feuillet/security/advisories/new), not in a public issue.

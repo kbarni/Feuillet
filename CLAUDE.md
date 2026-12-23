@@ -227,8 +227,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU
   adapter; `FEUILLET_SHOT_THEME=midnight` chooses the theme, `FEUILLET_SHOT_MD` the document). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
   typing, Enter and scrolling.
-- **Docs to keep current:** `notes/rust-block-editor-idea.md` (design), `PRIVACY.md` (written ahead of the code;
-  check it against the code before the first release), `ATTRIBUTION.md` (with the first adapted code or asset).
+- **Docs to keep current:** `notes/rust-block-editor-idea.md` (design), `PRIVACY.md` (what the app stores and sends;
+  checked for 1.0.0), `ATTRIBUTION.md` (with the first adapted code or asset).
 - **Markdown dialect** (design §4.2): CommonMark + GFM, Pandoc attributes, citations and grid tables,
   Obsidian callouts, `==highlight==`, `[[wiki links]]` and `^block-id`. When Pandoc and Obsidian disagree,
   write the syntax both understand; otherwise Pandoc for scientific content, Obsidian for notes.

@@ -169,7 +169,7 @@ pub(crate) struct Loaded {
 #[derive(Debug)]
 pub struct Library {
     /// Canonical, so that checking a resolved path against it is reliable.
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// Where the text a document had before an edit is kept. Without it, documents can't be edited.
     pub(crate) history: Option<History>,
 }
@@ -215,7 +215,7 @@ impl Library {
     }
 
     /// Whether a real path is inside the library, and neither hidden nor in a hidden folder.
-    fn is_visible(&self, real: &Path) -> bool {
+    pub(crate) fn is_visible(&self, real: &Path) -> bool {
         real.strip_prefix(&self.root).is_ok_and(|inside| {
             !inside
                 .components()

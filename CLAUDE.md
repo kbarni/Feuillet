@@ -180,8 +180,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (`crates/interop`, craft-libs at one pinned commit; `gui/src/interop.rs` for the dialogs); PDF export with
   typst (`interop/src/pdf.rs`, design §5.6); ODT, HTML, EPUB and LaTeX export, with cross-references, notes and
   captions worked out in `interop/src/refs.rs`.
-  AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads and edits a library from the shell and
-  serves it over MCP, where editing needs `--allow-write`. Not built: export from it.
+  AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
+  from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
+  earlier text in the version history. Not built: the writing assistant (`ai`).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
   `core`, `md`, `math`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the

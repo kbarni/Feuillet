@@ -10,6 +10,7 @@ use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ServerHandler, ServiceExt as _, tool, tool_handler, tool_router};
 use serde::Deserialize;
 
+use crate::export::Exported;
 use crate::library::{
     Content, Error, Found, Library, Listing, Outline, Properties, PropertyValue, Range,
 };
@@ -112,6 +113,15 @@ pub struct SetPropertyRequest {
     pub value: PropertyValue,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExportRequest {
+    /// Path of the document in the library.
+    pub path: String,
+    /// Path of the new file in the library, in a folder that exists. Its extension sets the format:
+    /// .docx, .pdf, .odt, .html, .tex or .epub. An existing file is never replaced.
+    pub to: String,
+}
+
 #[derive(Debug)]
 pub struct Server {
     library: Library,
@@ -125,6 +135,7 @@ impl Server {
         let mut tool_router = Self::read_tools();
         if allow_write {
             tool_router += Self::write_tools();
+            tool_router += Self::export_tools();
         }
         Self {
             library,
@@ -267,6 +278,24 @@ impl Server {
         Parameters(r): Parameters<SetPropertyRequest>,
     ) -> Result<Json<Written>, String> {
         reply(self.library.set_property(&r.path, &r.hash, &r.key, r.value))
+    }
+}
+
+#[tool_router(router = export_tools)]
+impl Server {
+    #[tool(
+        description = "Export a document to a new Word, PDF, OpenDocument, HTML, LaTeX or EPUB file in the library",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    fn export_document(
+        &self,
+        Parameters(r): Parameters<ExportRequest>,
+    ) -> Result<Json<Exported>, String> {
+        reply(self.library.export(&r.path, &r.to))
     }
 }
 

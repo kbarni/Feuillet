@@ -157,14 +157,15 @@ When you export with an external program, such as *Export via Pandoc…*, Feuill
 computer and passes it your document. What it does with the document, including fetching remote images or
 resources the document refers to, depends on that program.
 
-`feuillet-cli` lets scripts and AI agents use the library folder you give it, and nothing outside it: list
-and search documents, read their text and properties, and create and edit documents. As an MCP
-server (`feuillet-cli mcp`) it talks only to the program that started it, opens no port, and makes no network
-request. An agent can change documents only if the server was started with `--allow-write`. Before each edit,
-`feuillet-cli` keeps the text the document had in its version history (above), so you can go back; it keeps no
-record of what was read. **An AI agent you connect may send what it reads to its own provider**, including
-document names, text and properties. What happens to it there depends on that agent and provider, so give it a folder
-that holds only what you are willing to share with them.
+`feuillet-cli` lets scripts and AI agents use the library folder you give it, and nothing outside it: list and
+search documents, read their text and properties, create, edit and export documents. Pictures on the web are
+never fetched for an export. The one file it can write elsewhere is an export you ask for yourself in a shell.
+As an MCP server (`feuillet-cli mcp`) it talks only to the program that started it, opens no port, and makes
+no network request. An agent can change documents only if the server was started with `--allow-write`. Before
+each edit, `feuillet-cli` keeps the text the document had in its version history (above), so you can go back;
+it keeps no record of what was read. **An AI agent you connect may send what it reads to its own provider**,
+including document names, text and properties. What happens to it there depends on that agent and provider, so
+give it a folder that holds only what you are willing to share with them.
 
 If you print to a network printer, send a document by email, or share a log, the recipient or service
 receives what you send. Its handling of that information is separate from Feuillet.

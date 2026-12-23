@@ -2,7 +2,7 @@
 //! [`USAGE`].
 
 use std::io::{self, Read as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use feuillet_cli::library::{Library, PropertyValue, Range};
@@ -25,6 +25,9 @@ usage: feuillet-cli [--library DIR] [--json] COMMAND
        [--exact] [--word]        same case and accents; whole words
        [--limit N]               at most N blocks (default 50)
 
+  export DOC FILE            writes it to FILE, as its extension says: .docx, .pdf, .odt, .html, .tex, .epub
+       [--overwrite]             replaces FILE if it exists
+
   create DOC                 a new document, from Markdown on standard input
   append DOC --hash H        adds Markdown from standard input at the end
   insert-blocks DOC --hash H --at N
@@ -41,7 +44,8 @@ is written. These print the new hash. The text before each edit is kept: in Feui
 
 DOC is a path in the library; .md can be left out. Without --library, the library last opened in Feuillet.";
 
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 12] = [
+    "export",
     "list",
     "read",
     "outline",
@@ -63,6 +67,7 @@ struct Args {
     exact: bool,
     word: bool,
     list: bool,
+    overwrite: bool,
     allow_write: bool,
     hash: Option<String>,
     at: Option<usize>,
@@ -128,6 +133,7 @@ fn parse() -> Result<Option<Args>, String> {
             "--blocks" => a.blocks = true,
             "--exact" => a.exact = true,
             "--word" => a.word = true,
+            "--overwrite" => a.overwrite = true,
             "--list" => a.list = true,
             "--allow-write" => a.allow_write = true,
             "--hash" => {
@@ -235,6 +241,15 @@ fn run() -> Result<(), Failure> {
             }
             if r.truncated {
                 eprintln!("feuillet-cli: more matches than shown; raise --limit to see them");
+            }
+        }
+        ["export", doc, to] => {
+            let r = library()?.export_to(doc, Path::new(to), args.overwrite)?;
+            if args.json {
+                return json(&mut out, &r);
+            }
+            for p in &r.problems {
+                eprintln!("feuillet-cli: {p}");
             }
         }
         ["create", doc] => done(&mut out, args.json, &library()?.create(doc, &input()?)?)?,

@@ -1971,6 +1971,7 @@ name = "feuillet-cli"
 version = "0.0.1"
 dependencies = [
  "feuillet-core",
+ "feuillet-interop",
  "feuillet-md",
  "feuillet-store",
  "rmcp",

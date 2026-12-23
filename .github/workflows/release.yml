@@ -83,7 +83,7 @@ jobs:
             "$RUNNER_TEMP/build" "packaging/flatpak/$APP_ID.yml"
           mkdir -p dist
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-            "$RUNNER_TEMP/repo" "dist/Feuillet-$VERSION-x86_64.flatpak" "$APP_ID"
+            "$RUNNER_TEMP/repo" "dist/Feuillet-$VERSION-x86_64.flatpak" "$APP_ID" stable
       - name: Install it and start the binary
         run: |
           flatpak install --user -y --noninteractive "./dist/Feuillet-$VERSION-x86_64.flatpak"

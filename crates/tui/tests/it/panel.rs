@@ -153,3 +153,29 @@ fn a_search_from_a_folder_row_stays_in_it() -> Res {
     b.until(|b| b.shows("documents: 2"));
     Ok(())
 }
+
+#[test]
+fn a_hidden_sidebar_says_how_to_have_it_back_and_comes_with_a_click() -> Res {
+    for (w, beside) in [(110, true), (80, false)] {
+        let mut b = Bench::sized(&[("a.md", DOC)], w, 24)?;
+        if beside {
+            assert!(!b.shows("F9 sidebar"));
+            let (x, y) = b.find("‹")?;
+            b.click(x, y);
+        }
+        assert!(
+            !b.shows("Folder") && b.shows("F9 sidebar"),
+            "{}",
+            b.screen()
+        );
+        let (x, y) = b.find("›")?;
+        b.click(x, y);
+        assert!(
+            b.shows("Folder") && !b.shows("F9 sidebar"),
+            "{}",
+            b.screen()
+        );
+        assert_eq!(b.text(), DOC);
+    }
+    Ok(())
+}

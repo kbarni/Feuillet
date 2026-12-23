@@ -128,9 +128,22 @@ impl App {
             area.x += w;
             area.width -= w;
         }
+        let shown = self.shows_side(self.areas.wide);
         self.areas.page = area;
         if area.width >= 10 && area.height > 0 {
             self.draw_page(f, area);
+        }
+        // In a margin, whether it is the sidebar's or the page's.
+        self.areas.handle = Rect::default();
+        if self.has_side() {
+            let corner = Rect {
+                width: 1,
+                height: 1.min(area.height),
+                ..f.area()
+            };
+            let arrow = if shown { "‹" } else { "›" };
+            put(f.buffer_mut(), corner, 0, 0, arrow, theme::strong());
+            self.areas.handle = corner;
         }
         self.areas.list = Rect::default();
         match self.overlay.take() {
@@ -194,6 +207,14 @@ impl App {
             right = format!("{words} · {right}");
         }
         let w = usize::from(area.width);
+        if self.has_side() && !self.shows_side(f.area().width >= WIDE) {
+            // How to have the sidebar back, when there is room to say it.
+            let key = Act::Core(Command::ToggleSidebar).shown(self.enhanced);
+            let hint = format!("{} {} · {right}", key.unwrap_or_default(), tr("sidebar"));
+            if width(&left) + width(&hint) < w {
+                right = hint;
+            }
+        }
         let room = w.saturating_sub(width(&right) + 1);
         let buf = f.buffer_mut();
         if room >= width(&left).min(20) {

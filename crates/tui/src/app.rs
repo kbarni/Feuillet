@@ -64,6 +64,8 @@ pub struct Areas {
     /// The sidebar's rows, and its first line with the tabs.
     pub side: Rect,
     pub tabs: Rect,
+    /// The arrow that shows or hides the sidebar.
+    pub handle: Rect,
     /// There is room for the sidebar beside the page.
     pub wide: bool,
     /// The rows of the open list, and the first one shown.
@@ -532,6 +534,8 @@ impl App {
                         let row = usize::from(m.row - self.areas.list.y) + self.areas.list_top;
                         self.press_in_list(row, now);
                     }
+                } else if inside(self.areas.handle) {
+                    self.toggle_sidebar();
                 } else if inside(self.areas.side) {
                     let row = usize::from(m.row - self.areas.side.y);
                     if self.tabs.tab() == Tab::Folder {

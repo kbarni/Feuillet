@@ -68,8 +68,12 @@ impl App {
 
     /// Whether the sidebar is drawn, in a window that is wide enough for both or not.
     pub(crate) fn shows_side(&self, wide: bool) -> bool {
-        let empty = self.tabs.tab() == Tab::Folder && self.library.is_none();
-        self.tabs.open && !empty && (wide || self.side.focused)
+        self.has_side() && self.tabs.open && (wide || self.side.focused)
+    }
+
+    /// Whether the sidebar has something to show.
+    pub(crate) fn has_side(&self) -> bool {
+        self.tabs.tab() != Tab::Folder || self.library.is_some()
     }
 
     /// The keyboard is in the library's folder.

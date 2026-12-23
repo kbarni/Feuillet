@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::{Document, Editor};
+use feuillet_store::session::{Session, Status};
 use feuillet_store::{History, Prefs};
 
 use crate::commands::{self, Command, EguiCommand as _};
@@ -17,7 +18,6 @@ use crate::links::Links;
 use crate::outline::{self, Outline};
 use crate::palette::{Doc, Item, Palette};
 use crate::properties::{Change, Properties};
-use crate::session::{Session, Status};
 use crate::settings::{Settings, Values};
 use crate::sidebar::{Action, Library, Shelf};
 use crate::spelling::Spelling;
@@ -229,8 +229,8 @@ impl App {
     pub(crate) fn load(&mut self, path: &Path) -> bool {
         self.close_document(0.0);
         match Session::open(path) {
-            Ok((session, view)) => {
-                self.view = view;
+            Ok((session, editor)) => {
+                self.view = EditorView::new(editor);
                 self.view.scroll_to(0.0);
                 self.session = Some(session);
                 self.has_doc = true;
@@ -256,8 +256,8 @@ impl App {
         self.leave_place();
         self.close_document(0.0);
         match Session::create(&path) {
-            Ok((session, view)) => {
-                self.view = view;
+            Ok((session, editor)) => {
+                self.view = EditorView::new(editor);
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;

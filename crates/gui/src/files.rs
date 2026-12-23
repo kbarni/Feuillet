@@ -6,11 +6,11 @@ use std::time::SystemTime;
 
 use egui::{Key, Panel, RichText, Ui};
 use feuillet_store::relink::{self, Names};
+use feuillet_store::session::Status;
 use feuillet_store::{OpenFile, Saved};
 
 use crate::app::App;
 use crate::i18n::tr;
-use crate::session::Status;
 
 /// Moves a file to the trash. The system's one in the app; tests have their own.
 pub type Trash = fn(&Path) -> std::io::Result<()>;

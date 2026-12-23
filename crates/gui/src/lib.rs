@@ -16,7 +16,6 @@ pub mod palette;
 pub mod properties;
 pub mod sample;
 pub mod search;
-pub mod session;
 pub mod settings;
 pub mod sidebar;
 pub mod spelling;

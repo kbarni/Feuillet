@@ -183,6 +183,31 @@ pub struct EditorView {
     selected: Option<((u64, Selection), Count)>,
 }
 
+impl feuillet_store::session::Page for EditorView {
+    fn editor(&self) -> &Editor {
+        &self.editor
+    }
+
+    /// Shows another version of the document (a reload, a version from the history) as one undo step.
+    /// Menus and popovers that point into the old text close; folds stay.
+    fn replace_document(&mut self, blocks: Vec<NewBlock>, front_matter: Option<String>, now: f64) {
+        self.editor.replace_document(blocks, front_matter, now);
+        // The link popover has the keyboard focus while it is open.
+        self.refocus |=
+            self.link.take().is_some() | self.labelling.take().is_some() | self.widgets.close();
+        self.suggesting = None;
+        self.preview_closed = None;
+        self.formulas.forget_last();
+        self.slash = None;
+        self.complete = None;
+        self.block_menu = None;
+        self.handle_drag = None;
+        self.drag = None;
+        self.h_pos = None;
+        self.end_of_row = None;
+    }
+}
+
 impl EditorView {
     pub fn new(editor: Editor) -> Self {
         let editor_sel = editor.selection();
@@ -483,30 +508,6 @@ impl EditorView {
             self.scroll_to_top = true;
             self.refocus = true;
         }
-    }
-
-    /// Shows another version of the document (a reload, a version from the history) as one undo step.
-    /// Menus and popovers that point into the old text close; folds stay.
-    pub fn replace_document(
-        &mut self,
-        blocks: Vec<NewBlock>,
-        front_matter: Option<String>,
-        now: f64,
-    ) {
-        self.editor.replace_document(blocks, front_matter, now);
-        // The link popover has the keyboard focus while it is open.
-        self.refocus |=
-            self.link.take().is_some() | self.labelling.take().is_some() | self.widgets.close();
-        self.suggesting = None;
-        self.preview_closed = None;
-        self.formulas.forget_last();
-        self.slash = None;
-        self.complete = None;
-        self.block_menu = None;
-        self.handle_drag = None;
-        self.drag = None;
-        self.h_pos = None;
-        self.end_of_row = None;
     }
 
     /// Gives the editor keyboard focus on the next frame.

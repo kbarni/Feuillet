@@ -1,0 +1,275 @@
+use super::*;
+
+#[test]
+fn typed_text_with_accents_is_shown_and_saved() -> Res {
+    let mut b = Bench::new(&[("a.md", "")])?;
+    b.type_text("# Été à Noël\nL");
+    // A dead key or an input method can send a cluster in one paste.
+    b.event(Event::Paste("a forêt où naît l'œuvre".to_owned()));
+    assert!(b.shows("Été à Noël"), "{}", b.screen());
+    assert!(
+        !b.shows("# Été"),
+        "no Markdown on the page:\n{}",
+        b.screen()
+    );
+    b.wait(30.0);
+    assert_eq!(b.file("a.md"), "# Été à Noël\n\nLa forêt où naît l'œuvre\n");
+    Ok(())
+}
+
+#[test]
+fn the_cursor_is_where_the_next_character_goes() -> Res {
+    let mut b = Bench::new(&[("a.md", "日本語 et **gras** ici\n\n- une puce\n")])?;
+    for _ in 0..30 {
+        let before = b.cursor();
+        b.type_text("x");
+        let cell = b.terminal.backend().buffer().cell(before).ok_or("a cell")?;
+        assert_eq!(cell.symbol(), "x", "{}", b.screen());
+        b.key(KeyCode::Backspace);
+        b.key(KeyCode::Right);
+    }
+    Ok(())
+}
+
+#[test]
+fn moving_and_folding_change_nothing_in_the_file() -> Res {
+    let text = "---\ntitle: T\n---\n\n# A\n\n> [!tip]- Plié\n> dedans\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n<div>brut</div>\n\n![x](y.png)\n\n$$\nx^2\n$$\n\n```rust\nfn f() {}\n```\n\nfin\n";
+    let mut b = Bench::new(&[("a.md", text)])?;
+    let before = b.app.page.editor.doc().revision();
+    assert!(!b.shows("dedans"), "folded:\n{}", b.screen());
+    for code in [
+        KeyCode::Down,
+        KeyCode::Up,
+        KeyCode::PageDown,
+        KeyCode::PageUp,
+        KeyCode::End,
+    ] {
+        for _ in 0..12 {
+            b.key(code);
+        }
+    }
+    b.press(KeyCode::Home, CTRL);
+    b.key(KeyCode::Down);
+    b.alt('t');
+    assert!(b.shows("dedans"), "{}", b.screen());
+    assert_eq!(b.app.page.editor.doc().revision(), before);
+    b.wait(30.0);
+    assert_eq!(b.file("a.md"), text);
+    Ok(())
+}
+
+#[test]
+fn up_and_down_go_through_wrapped_lines_and_keep_the_column() -> Res {
+    let long = "mot ".repeat(60);
+    let mut b = Bench::sized(&[("a.md", &format!("{long}\n\nx\n\n{long}\n"))], 40, 24)?;
+    for _ in 0..10 {
+        b.key(KeyCode::Right);
+    }
+    let start = b.app.page.editor.selection().head;
+    let x = b.cursor().x;
+    b.key(KeyCode::Down);
+    let next = b.app.page.editor.selection().head;
+    assert!(next.block == start.block && next.offset > start.offset);
+    let blocks: Vec<_> = b
+        .app
+        .page
+        .editor
+        .doc()
+        .blocks()
+        .iter()
+        .map(|b| b.id)
+        .collect();
+    while b.app.page.editor.selection().head.block != blocks[2] {
+        b.key(KeyCode::Down);
+    }
+    assert_eq!(b.cursor().x, x);
+    while b.app.page.editor.selection().head.block != blocks[0] {
+        b.key(KeyCode::Up);
+    }
+    for _ in 0..20 {
+        b.key(KeyCode::Up);
+    }
+    assert_eq!(b.app.page.editor.selection().head.offset, 0);
+    Ok(())
+}
+
+#[test]
+fn the_slash_menu_changes_the_block_and_leaves_no_slash() -> Res {
+    let mut b = Bench::new(&[("a.md", "")])?;
+    b.type_text("/quote");
+    assert!(b.shows("Quote"), "{}", b.screen());
+    b.key(KeyCode::Enter);
+    b.type_text("dit");
+    assert_eq!(b.text(), "> dit\n");
+    Ok(())
+}
+
+#[test]
+fn keys_of_an_old_terminal_reach_the_formatting() -> Res {
+    let mut b = Bench::new(&[("a.md", "titre\n\ncorps\n")])?;
+    b.alt('é');
+    b.key(KeyCode::Down);
+    b.press(KeyCode::End, SHIFT);
+    b.press(KeyCode::Home, NONE);
+    b.press(KeyCode::End, SHIFT);
+    b.alt('i');
+    assert_eq!(b.text(), "## titre\n\n*corps*\n");
+    b.ctrl('z');
+    b.ctrl('z');
+    assert_eq!(b.text(), "titre\n\ncorps\n");
+    Ok(())
+}
+
+#[test]
+fn a_table_is_filled_with_tab_and_arrows_stay_in_the_column() -> Res {
+    let mut b = Bench::new(&[("a.md", "| a | b |\n| --- | --- |\n| 1 | 2 |\n")])?;
+    b.key(KeyCode::Tab);
+    b.key(KeyCode::Down);
+    b.type_text("X");
+    b.key(KeyCode::Tab);
+    b.type_text("neuf");
+    let text = b.text();
+    let cells = |l: &str| {
+        l.split('|')
+            .map(|c| c.trim().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let rows: Vec<_> = text.lines().map(cells).collect();
+    assert_eq!(rows[2][1], "1", "{text}");
+    assert!(
+        rows[2][2].contains('X') && rows[2][2].contains('2'),
+        "{text}"
+    );
+    assert_eq!(rows[3][1], "neuf", "{text}");
+    Ok(())
+}
+
+#[test]
+fn what_is_copied_here_is_pasted_whole_and_other_text_is_markdown() -> Res {
+    let mut b = Bench::new(&[("a.md", "- [ ] un **gras**\n")])?;
+    b.ctrl('a');
+    b.ctrl('c');
+    b.press(KeyCode::End, CTRL);
+    b.key(KeyCode::Enter);
+    b.ctrl('v');
+    assert_eq!(
+        b.text().matches("- [ ] un **gras**").count(),
+        2,
+        "{}",
+        b.text()
+    );
+    b.key(KeyCode::Enter);
+    b.key(KeyCode::Enter);
+    // Terminals paste line ends as carriage returns.
+    b.event(Event::Paste("## Titre\r\rcorps".to_owned()));
+    assert!(
+        b.text().ends_with("\n\n## Titre\n\ncorps\n"),
+        "{}",
+        b.text()
+    );
+    Ok(())
+}
+
+#[test]
+fn find_and_replace_all() -> Res {
+    let mut b = Bench::new(&[("a.md", "Un été, deux étés.\n\nÉté\n")])?;
+    b.alt('r');
+    b.type_text("ete");
+    assert!(b.shows("1/3"), "{}", b.screen());
+    b.key(KeyCode::Tab);
+    b.type_text("hiver");
+    b.alt('a');
+    assert_eq!(b.text(), "Un hiver, deux hivers.\n\nhiver\n");
+    b.key(KeyCode::Esc);
+    b.ctrl('z');
+    assert_eq!(b.text(), "Un été, deux étés.\n\nÉté\n");
+    Ok(())
+}
+
+#[test]
+fn the_mouse_places_the_caret_selects_words_and_checks_boxes() -> Res {
+    let mut b = Bench::new(&[("a.md", "un deux trois\n\n- [ ] faire\n")])?;
+    let (x, y) = b.find("deux")?;
+    b.click(x + 1, y);
+    b.click(x + 1, y);
+    assert_eq!(b.app.page.editor.selected_text(), "deux");
+    let (x, y) = b.find("faire")?;
+    b.click(x - 3, y);
+    assert!(
+        b.text().contains("- [x] faire"),
+        "{}\n{}",
+        b.text(),
+        b.screen()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_footnote_is_written_from_its_reference() -> Res {
+    let mut b = Bench::new(&[("a.md", "mot\n")])?;
+    b.key(KeyCode::End);
+    b.command("Insert footnote");
+    b.type_text("la note");
+    b.key(KeyCode::Enter);
+    let text = b.text();
+    assert!(
+        text.contains("la note") && text.contains("[^"),
+        "{text}\n{}",
+        b.screen()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_link_is_put_on_the_selection_and_opened_only_when_it_is_a_web_address() -> Res {
+    let mut b = Bench::new(&[("a.md", "ici\n\n[x](file:///etc/passwd)\n")])?;
+    b.press(KeyCode::End, SHIFT);
+    b.ctrl('k');
+    b.type_text("https://example.org");
+    b.key(KeyCode::Enter);
+    assert!(
+        b.text().starts_with("[ici](https://example.org)"),
+        "{}",
+        b.text()
+    );
+    b.app.open_url = |_| Err(std::io::Error::other("opened"));
+    b.press(KeyCode::Home, CTRL);
+    b.command("Follow link");
+    assert!(b.app.notice().is_some_and(|n| n.contains("opened")));
+    b.press(KeyCode::End, CTRL);
+    b.command("Follow link");
+    assert!(b.app.notice().is_some_and(|n| !n.contains("opened")));
+    Ok(())
+}
+
+#[test]
+fn every_size_of_window_can_be_drawn_with_everything_open() -> Res {
+    let text = "# T\n\n> [!note] n\n> - a\n>   - b\n\n| aaaa | bbbb | cccc |\n| - | - | - |\n| 1 | 2 | 3 |\n\n日本語 [[a]] [^1]\n\n[^1]: note\n";
+    for (w, h) in [
+        (1, 1),
+        (4, 2),
+        (9, 4),
+        (14, 6),
+        (30, 8),
+        (97, 12),
+        (200, 50),
+    ] {
+        let mut b = Bench::sized(&[("a.md", text)], w, h)?;
+        for c in ['p', 'f', 'k', 'e', ','] {
+            b.ctrl(c);
+            b.key(KeyCode::Down);
+            b.key(KeyCode::Esc);
+        }
+        for c in ['o', 'p', 'y', 'l', 'f', 'r', 'e', ','] {
+            b.alt(c);
+            b.key(KeyCode::Down);
+            b.key(KeyCode::Esc);
+        }
+        b.press(KeyCode::End, CTRL);
+        b.type_text("/");
+        // Looking at things changed nothing.
+        let same = feuillet_md::write(&feuillet_md::read(text));
+        assert_eq!(b.text(), same.trim_end().to_owned() + "/\n");
+    }
+    Ok(())
+}

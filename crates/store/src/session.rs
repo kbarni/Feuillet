@@ -66,6 +66,8 @@ pub struct Session {
     conflict: Option<String>,
     missing: bool,
     error: Option<String>,
+    /// The error is that the file can't be read.
+    unreadable: bool,
     /// Where earlier versions are kept; `None` keeps none.
     history: Option<History>,
     /// The document revision the last version in the history was taken at.
@@ -88,6 +90,7 @@ impl Session {
             conflict: None,
             missing: false,
             error: None,
+            unreadable: false,
             history: None,
             kept_rev: rev,
             edited_for: 0.0,
@@ -252,7 +255,7 @@ impl Session {
         }
     }
 
-    fn save(&mut self, view: &impl Page, now: f64) {
+    fn save(&mut self, view: &mut impl Page, now: f64) {
         let text = feuillet_md::write(view.editor().doc());
         match self.file.save(&text) {
             Ok(Saved::Written | Saved::Unchanged) => {
@@ -260,11 +263,8 @@ impl Session {
                 self.error = None;
             }
             Ok(Saved::Conflict) => {
-                let disk = match self.file.check() {
-                    Some(DiskState::Changed(t)) => t,
-                    _ => std::fs::read_to_string(self.path()).unwrap_or_default(),
-                };
-                self.conflict = Some(disk);
+                self.retry_at = now + RETRY_DELAY;
+                self.check(view, now);
             }
             Err(e) => {
                 self.error = Some(e.to_string());
@@ -277,7 +277,13 @@ impl Session {
         if self.missing && self.path().exists() {
             self.missing = false;
         }
-        match self.file.check() {
+        let found = self.file.check();
+        if self.unreadable && !matches!(found, Some(DiskState::Unreadable(_))) {
+            self.unreadable = false;
+            self.error = None;
+            self.retry_at = now;
+        }
+        match found {
             None => {}
             Some(DiskState::Changed(text)) => {
                 if view.editor().doc().revision() == self.saved_rev {
@@ -287,7 +293,10 @@ impl Session {
                 }
             }
             Some(DiskState::Missing) => self.missing = true,
-            Some(DiskState::Unreadable(e)) => self.error = Some(e),
+            Some(DiskState::Unreadable(e)) => {
+                self.error = Some(e);
+                self.unreadable = true;
+            }
         }
     }
 

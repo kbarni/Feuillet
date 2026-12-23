@@ -123,13 +123,16 @@ impl OpenFile {
         if now == self.seen {
             return None;
         }
-        self.seen = now;
         if now.is_none() {
+            self.seen = now;
             return Some(DiskState::Missing);
         }
         match read_text(&self.path) {
-            Ok(text) if self.is_known(&text) => None,
-            Ok(text) => Some(DiskState::Changed(text)),
+            Ok(text) => {
+                self.seen = now;
+                (!self.is_known(&text)).then_some(DiskState::Changed(text))
+            }
+            // Not marked as seen: it is reported until it can be read, and never saved over.
             Err(e) => Some(DiskState::Unreadable(e.to_string())),
         }
     }

@@ -1,6 +1,3 @@
-//! User-facing text goes through [`tr`] with English as the key (CLAUDE.md, rule 20). There are no
-//! translations yet, so it returns the English text.
+//! User-facing text goes through [`tr`] (CLAUDE.md, rule 20), which all front ends share.
 
-pub fn tr(english: &'static str) -> &'static str {
-    english
-}
+pub use feuillet_core::i18n::tr;

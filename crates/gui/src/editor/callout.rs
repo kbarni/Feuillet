@@ -10,7 +10,7 @@ use feuillet_core::{Block, BlockId, BlockKind, Family, Pos, Selection, model};
 use super::EditorView;
 use super::picker::{Entry, Picked, Picker};
 use super::widgets::{Choice, is_toggle};
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::theme::Tokens;
 

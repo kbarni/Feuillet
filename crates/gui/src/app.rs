@@ -7,7 +7,7 @@ use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::{Document, Editor};
 use feuillet_store::{History, Prefs};
 
-use crate::commands::{self, Command};
+use crate::commands::{self, Command, EguiCommand as _};
 use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
 use crate::files::{Relink, Renaming, Trash, no_trash};
 use crate::fonts::Faces;
@@ -322,7 +322,7 @@ impl App {
 
         // App-wide shortcuts, before the editor sees the keys.
         for cmd in commands::ALL.into_iter().filter(|c| c.is_app()) {
-            if cmd.shortcut().is_some_and(|sc| consume_exact(ui, &sc)) {
+            if cmd.keys().is_some_and(|sc| consume_exact(ui, &sc)) {
                 self.run_app_command(cmd);
             }
         }

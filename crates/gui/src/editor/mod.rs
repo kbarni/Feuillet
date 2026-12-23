@@ -33,7 +33,7 @@ use feuillet_core::inline;
 use feuillet_core::slash::{self, SlashEntry};
 use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
-use crate::commands::Command;
+use crate::commands::{self, Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::interop::{Attached, losses_text};
 use crate::theme::Tokens;
@@ -1026,7 +1026,7 @@ impl EditorView {
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
         // A table's shortcuts keep their usual meaning elsewhere.
         let applies = |c: &Command| !matches!(c, Command::Table(_)) || self.in_table();
-        if let Some(cmd) = Command::for_key(key, m).filter(applies) {
+        if let Some(cmd) = commands::for_key(key, m).filter(applies) {
             self.run_command(ui.ctx(), cmd, now);
             return;
         }

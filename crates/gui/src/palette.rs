@@ -8,7 +8,7 @@ use egui::{Align2, Area, Context, EventFilter, Frame, Key, Order, RichText, vec2
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
-use crate::commands::{self, Command};
+use crate::commands::{self, Command, EguiCommand as _};
 use crate::i18n::tr;
 
 /// What the palette lists.

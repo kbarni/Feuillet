@@ -10,7 +10,7 @@ use super::layout::BlockText;
 use super::parts::{Map, Part};
 use super::picker::{Entry, Picked, Picker};
 use super::widgets::Choice;
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::theme::Tokens;
 

@@ -610,7 +610,29 @@ impl App {
                 }
                 self.view.focus();
             }
-            Some(Item::Command(cmd)) if cmd.is_app() => self.run_app_command(cmd),
+            Some(Item::Command(cmd)) if cmd.is_app() => {
+                self.run_app_command(cmd);
+                // These may open nothing that takes the keyboard: there is no place to go back to, or a file
+                // dialog was cancelled. A message above the page keeps it for its button.
+                let stays = matches!(
+                    cmd,
+                    Command::ToggleSidebar
+                        | Command::ToggleFavourite
+                        | Command::GoBack
+                        | Command::GoForward
+                        | Command::ChooseLibrary
+                        | Command::Import
+                        | Command::Export
+                        | Command::ExportPdf
+                        | Command::ExportOdt
+                        | Command::ExportEpub
+                        | Command::ExportHtml
+                        | Command::ExportLatex
+                );
+                if stays && self.notice.is_none() && !self.settings.is_open() {
+                    self.view.focus();
+                }
+            }
             Some(Item::Command(cmd)) => {
                 // Editing commands act on the page, so show it.
                 self.show_the_page();

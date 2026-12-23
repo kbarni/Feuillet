@@ -140,3 +140,41 @@ fn a_document_opens_by_name() -> Res {
     assert_eq!(h.state().view.editor.doc().first().text, "Toute la vigne");
     Ok(())
 }
+
+#[test]
+fn commands_that_open_nothing_leave_the_keyboard_in_the_text() -> Res {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("a.md");
+    std::fs::write(&file, "un\n")?;
+    let prefs = dir.path().join("prefs.txt");
+    let app = App::with_library(
+        Some(dir.path().to_path_buf()),
+        Some(file),
+        Some((prefs.clone(), feuillet_store::Prefs::load(&prefs))),
+    );
+    let mut h = Harness::builder()
+        .with_size([1000.0, 600.0])
+        .build_ui_state(|ui, app: &mut App| app.ui(ui), app);
+    h.run_steps(3);
+    // The sidebar is hidden, then shown; the document becomes a favourite, then no longer is;
+    // and there is no place to go back or forward to.
+    for (n, cmd) in [
+        Command::ToggleSidebar,
+        Command::ToggleSidebar,
+        Command::ToggleFavourite,
+        Command::ToggleFavourite,
+        Command::GoBack,
+        Command::GoForward,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        key(&mut h, Key::P, Modifiers::COMMAND);
+        type_str(&mut h, cmd.name());
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        type_str(&mut h, "é");
+        let text = h.state().view.editor.doc().blocks()[0].text.to_string();
+        assert_eq!(text, format!("{}un", "é".repeat(n + 1)), "{cmd:?}");
+    }
+    Ok(())
+}

@@ -1,9 +1,10 @@
-//! Search in the whole library (`Ctrl+Shift+F`): results as you type, grouped by document, with the text
+//! Search in the library's folder (`Ctrl+Shift+F`), or in one of its sub-folders (from its row in the Folder
+//! tab): results as you type, grouped by document, with the text
 //! around each match. Case and accents don't matter unless asked. The open document is searched as it is
 //! on screen, unsaved edits included. The search runs in a thread; a newer one cancels it, so typing
 //! never waits. Down goes to the results, Enter opens the first one or the one with focus.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -14,7 +15,7 @@ use feuillet_core::find::{FindOptions, Query};
 use feuillet_store::Index;
 use feuillet_store::index::{Doc, Hits};
 
-use crate::backlinks::{Action, folder};
+use crate::backlinks::folder;
 use crate::hits::{self, Group, HitList, Place, Row};
 use crate::i18n::tr;
 use crate::theme::Tokens;
@@ -29,7 +30,8 @@ struct Asked {
     opts: FindOptions,
     index: Arc<Index>,
     /// The open document and its revision.
-    open: Option<(std::path::PathBuf, u64)>,
+    open: Option<(PathBuf, u64)>,
+    folder: Option<PathBuf>,
 }
 
 impl PartialEq for Asked {
@@ -38,6 +40,7 @@ impl PartialEq for Asked {
             && self.opts == o.opts
             && Arc::ptr_eq(&self.index, &o.index)
             && self.open == o.open
+            && self.folder == o.folder
     }
 }
 
@@ -66,6 +69,8 @@ impl Drop for Job {
 pub struct Search {
     query: String,
     opts: FindOptions,
+    /// The sub-folder searched; `None` for the whole library.
+    folder: Option<PathBuf>,
     asked: Option<Asked>,
     job: Option<Job>,
     results: Results,
@@ -116,6 +121,11 @@ impl Search {
         self.focus_pending = true;
     }
 
+    /// Searches only in this folder, or everywhere again.
+    pub fn set_folder(&mut self, folder: Option<PathBuf>) {
+        self.folder = folder;
+    }
+
     /// Starts a search when what it depends on changed, and takes the results of one that ended.
     fn update(
         &mut self,
@@ -132,6 +142,7 @@ impl Search {
             opts: self.opts,
             index: Arc::clone(index),
             open: open.map(|(p, d)| (p.to_path_buf(), d.revision())),
+            folder: self.folder.clone(),
         };
         if self.asked.as_ref() == Some(&asked) {
             return;
@@ -147,10 +158,13 @@ impl Search {
         let cancel = Arc::new(AtomicBool::new(false));
         let open = open.map(|(p, d)| Arc::new(Doc::of(p, d)));
         let (index, stop, ctx) = (Arc::clone(index), Arc::clone(&cancel), ctx.clone());
+        let within = self.folder.clone();
         let started = std::thread::Builder::new()
             .name("feuillet-search".to_owned())
             .spawn(move || {
-                if let Some(hits) = index.search(&query, open.as_ref(), MAX_ROWS, &stop) {
+                let within = within.as_deref();
+                let found = index.search_in(within, &query, open.as_ref(), MAX_ROWS, &stop);
+                if let Some(hits) = found {
                     let _ = send.send(results(&index, &hits));
                     ctx.request_repaint();
                 }
@@ -164,23 +178,28 @@ impl Search {
         }
     }
 
+    /// Returns the match chosen.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
         index: Option<&Arc<Index>>,
         open: Option<(&Path, &Document)>,
-    ) -> Option<Action> {
-        if hits::title(ui, tr("Search the library")) {
-            return Some(Action::Close);
-        }
+    ) -> Option<Place> {
+        let focus = std::mem::take(&mut self.focus_pending);
+        ui.strong(tr("Search in folder"));
+        ui.separator();
         let Some(index) = index else {
             ui.label(RichText::new(tr("Choose a library folder first.")).color(tokens.muted));
             return None;
         };
+        let hint = match self.folder {
+            Some(_) => tr("Search in this folder"),
+            None => tr("Search in all documents"),
+        };
         let field = ui.add(
             egui::TextEdit::singleline(&mut self.query)
-                .hint_text(tr("Search in all documents"))
+                .hint_text(hint)
                 .desired_width(f32::INFINITY)
                 .return_key(None)
                 .event_filter(EventFilter {
@@ -191,10 +210,23 @@ impl Search {
                 }),
         );
         ui.ctx().accesskit_node_builder(field.id, |n| {
-            n.set_label(tr("Search in all documents"));
+            n.set_label(hint);
         });
-        if std::mem::take(&mut self.focus_pending) {
+        if focus {
             field.request_focus();
+        }
+        // Always said, as it stays until changed.
+        if let Some(dir) = &self.folder {
+            let inside = dir.strip_prefix(index.root()).unwrap_or(dir);
+            let mut everywhere = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{} {}", tr("Only in"), inside.display()));
+                everywhere = ui.button(tr("Search everywhere")).clicked();
+            });
+            if everywhere {
+                self.folder = None;
+                field.request_focus();
+            }
         }
         ui.horizontal_wrapped(|ui| {
             crate::theme::outline_choices(ui);
@@ -246,6 +278,6 @@ impl Search {
         if leave {
             field.request_focus();
         }
-        chosen.or(picked).map(Action::Open)
+        chosen.or(picked)
     }
 }

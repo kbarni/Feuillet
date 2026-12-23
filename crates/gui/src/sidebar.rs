@@ -28,6 +28,8 @@ pub enum Action {
     /// Another library folder, used before.
     Library(PathBuf),
     ChooseLibrary,
+    /// Search in this folder only.
+    SearchIn(PathBuf),
 }
 
 /// What the preferences have for the sidebar.
@@ -82,6 +84,8 @@ pub struct Library {
     focused: Option<Id>,
     /// Its document.
     focused_doc: Option<PathBuf>,
+    /// Its folder, when it is one.
+    focused_folder: Option<PathBuf>,
 }
 
 impl Library {
@@ -95,6 +99,7 @@ impl Library {
             focus_pending: false,
             focused: None,
             focused_doc: None,
+            focused_folder: None,
         }
     }
 
@@ -117,19 +122,34 @@ impl Library {
         self.focused_doc.as_deref()
     }
 
+    /// The folder of the row with the keyboard focus.
+    pub fn focused_folder(&self) -> Option<&Path> {
+        self.focused_folder.as_deref()
+    }
+
+    /// The panel isn't on screen: no row has the focus.
+    pub fn blur(&mut self) {
+        self.focused = None;
+        self.focused_doc = None;
+        self.focused_folder = None;
+        self.focus_pending = false;
+    }
+
+    /// Reads the folder again when it is time to.
+    pub fn scan(&mut self, ctx: &egui::Context, now: f64) {
+        if self.scanned_at.is_none_or(|t| now - t >= RESCAN) {
+            self.entries = feuillet_store::scan(&self.root);
+            self.scanned_at = Some(now);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(RESCAN));
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
         current: Option<&Path>,
         shelf: &Shelf<'_>,
     ) -> Option<Action> {
-        let now = ui.input(|i| i.time);
-        if self.scanned_at.is_none_or(|t| now - t >= RESCAN) {
-            self.entries = feuillet_store::scan(&self.root);
-            self.scanned_at = Some(now);
-        }
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f64(RESCAN));
         let mut action = None;
         ui.horizontal(|ui| {
             let title = RichText::new(folder_name(&self.root)).strong();
@@ -223,6 +243,7 @@ impl Library {
         let mut toggle_section = None;
         let mut focused = None;
         let mut focused_doc = None;
+        let mut focused_folder = None;
 
         // Only the rows in view are drawn, and some around them for the arrow keys to go to.
         let height = ui.spacing().interact_size.y;
@@ -280,6 +301,21 @@ impl Library {
                                 ui.ctx().accesskit_node_builder(r.id, |n| {
                                     n.set_expanded(!folded);
                                 });
+                                if let Row::Tree(i) = row {
+                                    let folder = &self.entries[i].path;
+                                    if r.has_focus() {
+                                        focused_folder = Some(folder.clone());
+                                    }
+                                    r.context_menu(|ui| {
+                                        let keys = crate::commands::Command::SearchLibrary
+                                            .shortcut_text(ui.ctx())
+                                            .unwrap_or_default();
+                                        let item = egui::Button::new(tr("Search in this folder"));
+                                        if ui.add(item.shortcut_text(keys)).clicked() {
+                                            action = Some(Action::SearchIn(folder.clone()));
+                                        }
+                                    });
+                                }
                                 if r.clicked() {
                                     match row {
                                         Row::Section(s) => toggle_section = Some(s),
@@ -339,6 +375,7 @@ impl Library {
         });
         self.focused = focused;
         self.focused_doc = focused_doc;
+        self.focused_folder = focused_folder;
         if let Some(s) = toggle_section
             && !self.folded_sections.remove(&s)
         {
@@ -359,7 +396,7 @@ impl Library {
 }
 
 /// A row's name, over the rest of the row's width; a long one is cut.
-fn whole_row(ui: &mut Ui, on: bool, text: RichText) -> egui::Response {
+pub(crate) fn whole_row(ui: &mut Ui, on: bool, text: RichText) -> egui::Response {
     let layout = egui::Layout::top_down_justified(egui::Align::LEFT);
     ui.with_layout(layout, |ui| {
         ui.add(egui::Button::selectable(on, text).truncate())
@@ -400,7 +437,7 @@ fn document_menu(ui: &mut Ui, path: &Path, favourite: bool) -> Option<Action> {
 }
 
 /// A small triangle: pointing right for a folded folder, down for an open one.
-fn fold_arrow(ui: &mut Ui, folded: bool) {
+pub(crate) fn fold_arrow(ui: &mut Ui, folded: bool) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
     let c = rect.center();
     let r = 3.5;

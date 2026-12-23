@@ -327,6 +327,18 @@ impl Index {
         limit: usize,
         cancel: &AtomicBool,
     ) -> Option<Vec<Hits>> {
+        self.search_in(None, query, open, limit, cancel)
+    }
+
+    /// As [`Index::search`], only in the documents of `folder` and its sub-folders when one is given.
+    pub fn search_in(
+        &self,
+        folder: Option<&Path>,
+        query: &Query,
+        open: Option<&Arc<Doc>>,
+        limit: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Vec<Hits>> {
         let mut out = Vec::new();
         if query.is_empty() {
             return Some(out);
@@ -336,6 +348,9 @@ impl Index {
         for d in extra.into_iter().chain(&self.docs) {
             if cancel.load(Ordering::Relaxed) {
                 return None;
+            }
+            if folder.is_some_and(|f| !d.path.starts_with(f)) {
+                continue;
             }
             let doc = open.filter(|o| o.path == d.path).unwrap_or(d);
             let (matches, total) = doc.matches(query, limit);

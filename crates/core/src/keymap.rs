@@ -154,8 +154,11 @@ pub enum Command {
     TrashDocument,
     ToggleFavourite,
     Settings,
+    /// These go to a tab of the sidebar, as `SearchLibrary`, `ToggleBacklinks` and `FocusLibrary` do
+    /// ([`crate::sidebar`]).
     ToggleOutline,
     ToggleProperties,
+    ToggleSidebar,
     History,
     DeleteHistory,
     Export,
@@ -167,7 +170,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 103] = [
+pub const ALL: [Command; 104] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -176,6 +179,7 @@ pub const ALL: [Command; 103] = [
     Command::CopyBlockLink,
     Command::ToggleOutline,
     Command::ToggleProperties,
+    Command::ToggleSidebar,
     Command::History,
     Command::DeleteHistory,
     Command::Export,
@@ -366,20 +370,21 @@ impl Command {
             Command::AssistantFeedback => tr("Give feedback on the document (writing assistant)"),
             Command::FollowLink => tr("Follow link"),
             Command::CopyBlockLink => tr("Copy link to this block"),
-            Command::SearchLibrary => tr("Search the library"),
-            Command::ToggleBacklinks => tr("Show or hide the documents that link here"),
+            Command::SearchLibrary => tr("Search in folder"),
+            Command::ToggleBacklinks => tr("Show the documents that link here"),
             Command::GoBack => tr("Go back"),
             Command::GoForward => tr("Go forward"),
             Command::Palette => tr("Search commands and documents"),
             Command::NewDocument => tr("New document"),
-            Command::FocusLibrary => tr("Go to the library"),
+            Command::FocusLibrary => tr("Show the folder's documents"),
             Command::Settings => tr("Settings…"),
             Command::ChooseLibrary => tr("Open another library folder…"),
             Command::RenameDocument => tr("Rename the document…"),
             Command::TrashDocument => tr("Move the document to the trash"),
             Command::ToggleFavourite => tr("Add the document to favourites or remove it"),
-            Command::ToggleOutline => tr("Show or hide the outline"),
-            Command::ToggleProperties => tr("Show or hide the properties"),
+            Command::ToggleOutline => tr("Show the outline"),
+            Command::ToggleProperties => tr("Show the properties"),
+            Command::ToggleSidebar => tr("Show or hide the sidebar"),
             Command::History => tr("Version history"),
             Command::DeleteHistory => tr("Delete this document's history…"),
             Command::Export => tr("Export as Word document (.docx)…"),
@@ -486,6 +491,7 @@ impl Command {
             Command::TrashDocument | Command::ToggleFavourite => return None,
             Command::ToggleOutline => ctrl_shift('O'),
             Command::ToggleProperties => ctrl_shift('I'),
+            Command::ToggleSidebar => plain(Key::F(9)),
             Command::History => ctrl_shift('Y'),
             Command::Import
             | Command::DeleteHistory
@@ -548,6 +554,7 @@ impl Command {
                 | Command::Settings
                 | Command::ToggleOutline
                 | Command::ToggleProperties
+                | Command::ToggleSidebar
                 | Command::History
                 | Command::DeleteHistory
                 | Command::Export

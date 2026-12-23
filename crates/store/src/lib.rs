@@ -13,6 +13,7 @@ pub mod relink;
 pub mod save;
 pub mod session;
 pub mod trash;
+pub mod ui_state;
 pub mod words;
 
 pub use attachments::{attach_bytes, attach_file, is_picture};
@@ -24,3 +25,4 @@ pub use prefs::{Prefs, Theme};
 pub use save::write_atomic;
 pub use session::Session;
 pub use trash::move_to_trash;
+pub use ui_state::UiState;

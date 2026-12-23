@@ -87,9 +87,11 @@ fn the_outline_works_from_the_keyboard() {
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(caret_text(&h), "Méthodes");
     assert!(on_screen(&h));
-    // The shortcut hides the outline again.
+    // From the text the shortcut goes back to the outline; pressed there, it hides it.
     key(&mut h, Key::O, Modifiers::COMMAND | Modifiers::SHIFT);
-    assert!(h.query_by_label("Outline").is_none());
+    assert!(h.query_by_label("Introduction").is_some());
+    key(&mut h, Key::O, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(h.query_by_label("Introduction").is_none());
 }
 
 #[test]

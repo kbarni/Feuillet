@@ -163,19 +163,6 @@ impl HitList {
     }
 }
 
-/// A panel's title with a button that closes it. Returns whether it was pressed.
-pub fn title(ui: &mut Ui, name: &str) -> bool {
-    let mut close = false;
-    ui.horizontal(|ui| {
-        ui.strong(name);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            close = ui.button(crate::i18n::tr("Close")).clicked();
-        });
-    });
-    ui.separator();
-    close
-}
-
 /// The id of a panel's list, to keep two lists apart.
 pub fn list_id(panel: &str) -> Id {
     Id::unique(("feuillet-hits", panel))

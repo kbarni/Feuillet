@@ -27,6 +27,7 @@ pub mod ops;
 pub mod props;
 pub mod replace;
 pub mod selection;
+pub mod sidebar;
 pub mod slash;
 pub mod spans;
 pub mod table;

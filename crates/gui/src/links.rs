@@ -1,10 +1,10 @@
 //! Links between documents, on the app's side: the library's index, opening what a link points to, going
-//! back and forward between places, and the search and backlinks panels.
+//! back and forward between places.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use egui::{Panel, Ui};
+use egui::Ui;
 use feuillet_core::inline::Wiki;
 use feuillet_core::{Pos, Selection};
 use feuillet_store::index::is_attachment;
@@ -12,13 +12,11 @@ use feuillet_store::relink::{Names, affected};
 use feuillet_store::{Index, Indexer};
 
 use crate::app::App;
-use crate::backlinks::{Action, Backlinks};
-use crate::commands::Command;
+use crate::backlinks::Backlinks;
 use crate::editor::Request;
 use crate::hits::Place;
 use crate::i18n::tr;
 use crate::search::Search;
-use crate::theme::Tokens;
 
 /// Seconds between looks for changed files.
 const REFRESH: f64 = 3.0;
@@ -35,25 +33,17 @@ pub(crate) struct Visit {
     scroll: f32,
 }
 
-/// The side panel shown, if any: one at a time, to leave room for the text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
-    Backlinks,
-    Search,
-}
-
 #[derive(Debug, Default)]
 pub struct Links {
     indexer: Option<(PathBuf, Indexer)>,
-    index: Option<Arc<Index>>,
+    pub(crate) index: Option<Arc<Index>>,
     refreshed: f64,
     /// The open file and the revision last saved, to index it again after a save.
     saved: Option<(PathBuf, u64)>,
     back: Vec<Visit>,
     forward: Vec<Visit>,
-    side: Option<Side>,
-    backlinks: Backlinks,
-    search: Search,
+    pub(crate) backlinks: Backlinks,
+    pub(crate) search: Search,
     /// A link's missing document the user may want to create.
     offer: Option<String>,
 }
@@ -163,7 +153,7 @@ impl App {
     }
 
     /// "Go back" (or forward again): the document, caret and scroll position from before.
-    fn go_back(&mut self, forward: bool) {
+    pub(crate) fn go_back(&mut self, forward: bool) {
         let links = &mut self.links;
         let from = if forward {
             &mut links.forward
@@ -196,7 +186,8 @@ impl App {
     }
 
     /// Opens a document (or stays in the open one) at a place found by a search or a link.
-    fn open_place(&mut self, place: &Place) {
+    pub(crate) fn open_place(&mut self, place: &Place) {
+        self.history_view = None;
         if self.path().unwrap_or(Path::new("")) == place.path {
             self.leave_place();
         } else if !self.open(&place.path) {
@@ -288,58 +279,6 @@ impl App {
             && let Some(path) = self.create_linked(&name)
         {
             self.open(&path);
-        }
-    }
-
-    pub(crate) fn run_link_command(&mut self, cmd: Command) {
-        match cmd {
-            Command::GoBack => self.go_back(false),
-            Command::GoForward => self.go_back(true),
-            Command::SearchLibrary => {
-                self.links.side = Some(Side::Search);
-                self.links.search.focus();
-            }
-            Command::ToggleBacklinks if self.links.side == Some(Side::Backlinks) => {
-                self.links.side = None;
-                self.view.focus();
-            }
-            Command::ToggleBacklinks => {
-                self.links.side = Some(Side::Backlinks);
-                self.links.backlinks.focus();
-            }
-            _ => {}
-        }
-    }
-
-    /// The search or backlinks panel, when open.
-    pub(crate) fn link_panel(&mut self, ui: &mut Ui, tokens: &Tokens) {
-        let Some(side) = self.links.side else { return };
-        let path = self.path().map(Path::to_path_buf);
-        let shown = self.has_doc();
-        let mut action = None;
-        let (links, view) = (&mut self.links, &self.view);
-        Panel::right("links")
-            .frame(crate::theme::side_panel(ui))
-            .resizable(true)
-            .default_size(300.0)
-            .show(ui, |ui| {
-                let index = links.index.as_ref();
-                action = match side {
-                    Side::Backlinks => links.backlinks.show(ui, tokens, index, path.as_deref()),
-                    Side::Search => {
-                        let at = path.as_deref().unwrap_or(Path::new(""));
-                        let open = shown.then(|| (at, view.editor.doc()));
-                        links.search.show(ui, tokens, index, open)
-                    }
-                };
-            });
-        match action {
-            Some(Action::Open(place)) => self.open_place(&place),
-            Some(Action::Close) => {
-                self.links.side = None;
-                self.view.focus();
-            }
-            None => {}
         }
     }
 }

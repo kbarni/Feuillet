@@ -116,7 +116,8 @@ fn undo_after_typing_restores_the_text() {
 /// Writes a screenshot of the sample document to `$FEUILLET_SHOT` (a PNG path), for looking at the
 /// rendering, or of the Markdown file `$FEUILLET_SHOT_MD`, with its folder as the library, in the theme
 /// `$FEUILLET_SHOT_THEME` (its name in the preferences) and with the settings open if
-/// `$FEUILLET_SHOT_SETTINGS` is set. Does nothing without the first variable.
+/// `$FEUILLET_SHOT_SETTINGS` is set. `$FEUILLET_SHOT_KEYS` are letters pressed with Ctrl+Shift, to open a tab of
+/// the sidebar (`O` for the outline). Does nothing without the first variable.
 #[test]
 fn screenshot_of_the_sample() {
     let Ok(path) = std::env::var("FEUILLET_SHOT") else {
@@ -161,6 +162,15 @@ fn screenshot_of_the_sample() {
     if std::env::var("FEUILLET_SHOT_SETTINGS").is_ok() {
         h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
         h.run();
+    }
+    for c in std::env::var("FEUILLET_SHOT_KEYS")
+        .unwrap_or_default()
+        .chars()
+    {
+        if let Some(key) = Key::from_name(&c.to_string()) {
+            h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, key);
+            h.run();
+        }
     }
     match h.render() {
         Ok(img) => img

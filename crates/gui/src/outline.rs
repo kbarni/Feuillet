@@ -1,4 +1,4 @@
-//! The outline: the document's headings in a side panel (`Ctrl+Shift+O`). The heading of the section the
+//! The outline: the document's headings in the sidebar (`Ctrl+Shift+O`). The heading of the section the
 //! caret is in is marked; a click or Enter on a heading moves the caret there. Arrows move between
 //! headings (egui focus), Escape goes back to the text. Dragging a heading, or `Alt+↑/↓` on it, moves its
 //! whole section.
@@ -66,6 +66,8 @@ impl Outline {
 
     /// Shows the headings; returns what the user did.
     pub fn show(&mut self, ui: &mut Ui, doc: &Document, caret_block: BlockId) -> Option<Action> {
+        // Taken even with no heading to give it to: one typed later must not take the keyboard.
+        let focus = self.focus_pending.take();
         let rev = doc.revision();
         if self.cache.as_ref().is_none_or(|(r, _)| *r != rev) {
             self.cache = Some((rev, headings(doc)));
@@ -85,82 +87,85 @@ impl Outline {
         let row_h =
             ui.text_style_height(&egui::TextStyle::Button) + ui.spacing().item_spacing.y + 4.0;
         let mut chosen = None;
-        let focus = self.focus_pending.take();
+        let mut area = egui::ScrollArea::vertical().auto_shrink(false);
+        // The heading to give the focus to: only the rows in view are drawn, so bring it there.
+        let target = focus.map(|wanted| {
+            let moved = wanted.and_then(|b| heads.iter().position(|h| h.block == b));
+            moved.or(current).unwrap_or(0)
+        });
+        if let Some(t) = target {
+            let step = row_h + ui.spacing().item_spacing.y;
+            let middle = t as f32 * step - ui.available_height() / 2.0;
+            area = area.vertical_scroll_offset(middle.max(0.0));
+        }
         let line = Stroke::new(2.0, ui.visuals().selection.stroke.color);
-        egui::ScrollArea::vertical().auto_shrink(false).show_rows(
-            ui,
-            row_h,
-            heads.len(),
-            |ui, range| {
-                for i in range {
-                    let h = &heads[i];
-                    ui.horizontal(|ui| {
-                        ui.add_space(f32::from(h.level.saturating_sub(1)) * 12.0);
-                        let label = if h.text.trim().is_empty() {
-                            RichText::new(tr("(untitled heading)")).italics().weak()
-                        } else if h.level == 1 {
-                            RichText::new(&h.text).strong()
-                        } else {
-                            RichText::new(&h.text)
-                        };
-                        let on = current == Some(i);
-                        let r = ui.selectable_label(on, label).interact(Sense::drag());
-                        // Screen readers hear the current section as the selected item of the list.
-                        ui.ctx().accesskit_node_builder(r.id, |n| {
-                            n.set_role(egui::accesskit::Role::ListItem);
-                            n.set_selected(on);
-                        });
-                        match focus {
-                            Some(Some(b)) if b == h.block => r.request_focus(),
-                            Some(None) if on => r.request_focus(),
-                            _ => {}
-                        }
-                        if r.clicked() {
-                            chosen = Some(Action::Go(h.block));
-                        }
-                        if r.has_focus() {
-                            let alt = |key| {
-                                ui.input_mut(|i| {
-                                    i.consume_key(Modifiers::ALT, key)
-                                        || i.consume_key(Modifiers::ALT | Modifiers::SHIFT, key)
-                                })
-                            };
-                            for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
-                                if alt(key) {
-                                    chosen = Some(Action::Move {
-                                        heading: h.block,
-                                        up,
-                                    });
-                                    // Keep the focus on the moved heading.
-                                    self.focus_pending = Some(Some(h.block));
-                                }
-                            }
-                        }
-                        r.dnd_set_drag_payload(h.block);
-                        // Dropping on the upper half of a row puts the section before that heading, on
-                        // the lower half before the next one.
-                        if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
-                            let upper = pointer.y < r.rect.center().y;
-                            let before = if upper {
-                                Some(h.block)
-                            } else {
-                                heads.get(i + 1).map(|n| n.block)
-                            };
-                            if r.dnd_hover_payload::<BlockId>().is_some() {
-                                let y = if upper { r.rect.top() } else { r.rect.bottom() };
-                                ui.painter().hline(r.rect.x_range(), y, line);
-                            }
-                            if let Some(dragged) = r.dnd_release_payload::<BlockId>() {
-                                chosen = Some(Action::MoveTo {
-                                    heading: *dragged,
-                                    before,
-                                });
-                            }
-                        }
+        area.show_rows(ui, row_h, heads.len(), |ui, range| {
+            for i in range {
+                let h = &heads[i];
+                ui.horizontal(|ui| {
+                    ui.add_space(f32::from(h.level.saturating_sub(1)) * 12.0);
+                    let label = if h.text.trim().is_empty() {
+                        RichText::new(tr("(untitled heading)")).italics().weak()
+                    } else if h.level == 1 {
+                        RichText::new(&h.text).strong()
+                    } else {
+                        RichText::new(&h.text)
+                    };
+                    let on = current == Some(i);
+                    let r = ui.selectable_label(on, label).interact(Sense::drag());
+                    // Screen readers hear the current section as the selected item of the list.
+                    ui.ctx().accesskit_node_builder(r.id, |n| {
+                        n.set_role(egui::accesskit::Role::ListItem);
+                        n.set_selected(on);
                     });
-                }
-            },
-        );
+                    if target == Some(i) {
+                        r.request_focus();
+                    }
+                    if r.clicked() {
+                        chosen = Some(Action::Go(h.block));
+                    }
+                    if r.has_focus() {
+                        let alt = |key| {
+                            ui.input_mut(|i| {
+                                i.consume_key(Modifiers::ALT, key)
+                                    || i.consume_key(Modifiers::ALT | Modifiers::SHIFT, key)
+                            })
+                        };
+                        for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
+                            if alt(key) {
+                                chosen = Some(Action::Move {
+                                    heading: h.block,
+                                    up,
+                                });
+                                // Keep the focus on the moved heading.
+                                self.focus_pending = Some(Some(h.block));
+                            }
+                        }
+                    }
+                    r.dnd_set_drag_payload(h.block);
+                    // Dropping on the upper half of a row puts the section before that heading, on
+                    // the lower half before the next one.
+                    if let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) {
+                        let upper = pointer.y < r.rect.center().y;
+                        let before = if upper {
+                            Some(h.block)
+                        } else {
+                            heads.get(i + 1).map(|n| n.block)
+                        };
+                        if r.dnd_hover_payload::<BlockId>().is_some() {
+                            let y = if upper { r.rect.top() } else { r.rect.bottom() };
+                            ui.painter().hline(r.rect.x_range(), y, line);
+                        }
+                        if let Some(dragged) = r.dnd_release_payload::<BlockId>() {
+                            chosen = Some(Action::MoveTo {
+                                heading: *dragged,
+                                before,
+                            });
+                        }
+                    }
+                });
+            }
+        });
         chosen
     }
 }

@@ -1,4 +1,4 @@
-//! The backlinks panel (`Ctrl+Shift+L`): the documents that link to the open one, with the text around each
+//! The links to the open document (`Ctrl+Shift+L`), below its outline: the documents that link to the open one, with the text around each
 //! link. Enter or a click opens the document at the link.
 
 use std::path::{Path, PathBuf};
@@ -16,13 +16,6 @@ pub struct Backlinks {
     list: HitList,
     /// The groups for a document, as of an index.
     cache: Option<(Arc<Index>, PathBuf, Vec<Group>)>,
-}
-
-/// What the user did in a side panel.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Action {
-    Open(Place),
-    Close,
 }
 
 /// The links to `path`, by the document they are in.
@@ -66,42 +59,52 @@ impl Backlinks {
         self.list.focus_first();
     }
 
+    /// The groups for a document, worked out again when the index changed.
+    fn groups(&mut self, index: &Arc<Index>, path: &Path) -> &[Group] {
+        let fresh = |(i, p): (&Arc<Index>, &PathBuf)| Arc::ptr_eq(i, index) && p == path;
+        if !self.cache.as_ref().is_some_and(|(i, p, _)| fresh((i, p))) {
+            self.cache = Some((Arc::clone(index), path.to_path_buf(), groups(index, path)));
+        }
+        self.cache.as_ref().map_or(&[][..], |(_, _, g)| g)
+    }
+
+    /// The number of links, once the library has been read.
+    pub fn count(&mut self, index: Option<&Arc<Index>>, path: Option<&Path>) -> Option<usize> {
+        let index = index.filter(|i| i.complete)?;
+        Some(self.groups(index, path?).iter().map(|g| g.rows.len()).sum())
+    }
+
+    /// Returns the link chosen.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         tokens: &Tokens,
         index: Option<&Arc<Index>>,
         path: Option<&Path>,
-    ) -> Option<Action> {
-        if hits::title(ui, tr("Linked from")) {
-            return Some(Action::Close);
-        }
-        let (Some(index), Some(path)) = (index, path) else {
-            ui.label(
-                RichText::new(tr("Links need a document in a library folder.")).color(tokens.muted),
-            );
-            return None;
+    ) -> Option<Place> {
+        let mut list = std::mem::take(&mut self.list);
+        let groups = match (index, path) {
+            (Some(index), Some(path)) => self.groups(index, path),
+            _ => &[],
         };
-        let fresh =
-            |(i, p, _): &(Arc<Index>, PathBuf, Vec<Group>)| Arc::ptr_eq(i, index) && p == path;
-        if !self.cache.as_ref().is_some_and(fresh) {
-            self.cache = Some((Arc::clone(index), path.to_path_buf(), groups(index, path)));
-        }
-        let groups = self.cache.as_ref().map_or(&[][..], |(_, _, g)| g);
         if groups.is_empty() {
-            let text = if index.complete {
-                tr("No document links here yet. Type [[ in another document to link to this one.")
-            } else {
-                tr("Reading the library…")
+            let text = match index {
+                Some(i) if path.is_some() && !i.complete => tr("Reading the library…"),
+                Some(_) if path.is_some() => tr(
+                    "No document links here yet. Type [[ in another document to link to this one.",
+                ),
+                _ => tr("Links need a document in a library folder."),
             };
             ui.label(RichText::new(text).color(tokens.muted));
+            // The list is new again: links found later must not take the keyboard.
             return None;
         }
         let (chosen, _) = ui
             .push_id(hits::list_id("backlinks"), |ui| {
-                self.list.show(ui, tokens, groups)
+                list.show(ui, tokens, groups)
             })
             .inner;
-        chosen.map(Action::Open)
+        self.list = list;
+        chosen
     }
 }

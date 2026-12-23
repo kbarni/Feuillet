@@ -16,6 +16,7 @@ mod manage;
 mod math;
 mod outline;
 mod palette;
+mod panels;
 mod parts;
 mod properties;
 mod settings;

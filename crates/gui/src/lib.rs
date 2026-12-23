@@ -14,6 +14,7 @@ mod interop;
 pub mod links;
 pub mod outline;
 pub mod palette;
+pub mod panels;
 pub mod properties;
 pub mod sample;
 pub mod search;

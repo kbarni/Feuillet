@@ -1,4 +1,4 @@
-//! The properties panel (`Ctrl+Shift+I`): the document's front matter as named fields. A field's change
+//! The properties in the sidebar (`Ctrl+Shift+I`): the document's front matter as named fields. A field's change
 //! is applied when it loses focus or on Enter (one undo step); Escape cancels it. Values the fields can't
 //! show (nested maps, multi-line text) are listed and changed with "Edit as YAML". The panel only sends
 //! commands: the text of the front matter is rewritten by `feuillet_core::props`.
@@ -132,52 +132,55 @@ impl Properties {
             ui.label(RichText::new(tr("No properties yet.")).weak());
         }
         let mut first_field = focus == Some(None);
-        // The value column takes what the name and the Remove button leave.
-        let field_w = (ui.available_width() - 150.0).max(100.0);
-        egui::Grid::new("feuillet-properties")
-            .num_columns(3)
-            .spacing([8.0, 4.0])
-            .show(ui, |ui| {
-                for Property { key, value } in &list {
-                    let name = ui.label(key);
-                    match field_text(value) {
-                        Some(shown) => {
-                            let draft = self.drafts.entry(key.clone()).or_insert(shown.clone());
-                            let mut edit = TextEdit::singleline(draft).desired_width(field_w);
-                            if matches!(value, Value::List(_)) {
-                                edit = edit.hint_text(tr("comma, separated"));
-                            }
-                            let r = ui.add(edit).labelled_by(name.id);
-                            let wanted = matches!(&focus, Some(Some(k)) if k == key);
-                            if wanted || std::mem::take(&mut first_field) {
-                                r.request_focus();
-                            }
-                            if r.lost_focus() {
-                                let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
-                                let text = self.drafts.remove(key).unwrap_or_default();
-                                if !cancelled && text != shown {
-                                    change =
-                                        Some(Change::Set(key.clone(), parse_field(value, &text)));
-                                }
-                            } else if !r.has_focus() {
-                                // Not being edited: follow the document (undo, external changes).
-                                self.drafts.remove(key);
-                            }
+        // Each value is below its name: beside it, there is no room in a sidebar.
+        for Property { key, value } in &list {
+            ui.push_id(key, |ui| {
+                let name = ui
+                    .horizontal(|ui| {
+                        let name = ui.label(key);
+                        let right = egui::Layout::right_to_left(egui::Align::Center);
+                        let remove = ui
+                            .with_layout(right, |ui| ui.small_button(tr("Remove")))
+                            .inner;
+                        let label = format!("{} {key}", tr("Remove"));
+                        ui.ctx()
+                            .accesskit_node_builder(remove.id, |n| n.set_label(label));
+                        if remove.clicked() {
+                            change = Some(Change::Remove(key.clone()));
                         }
-                        None => {
-                            ui.label(RichText::new(tr("(edit as YAML)")).weak().italics());
+                        name
+                    })
+                    .inner;
+                match field_text(value) {
+                    Some(shown) => {
+                        let draft = self.drafts.entry(key.clone()).or_insert(shown.clone());
+                        let mut edit = TextEdit::singleline(draft).desired_width(f32::INFINITY);
+                        if matches!(value, Value::List(_)) {
+                            edit = edit.hint_text(tr("comma, separated"));
+                        }
+                        let r = ui.add(edit).labelled_by(name.id);
+                        let wanted = matches!(&focus, Some(Some(k)) if k == key);
+                        if wanted || std::mem::take(&mut first_field) {
+                            r.request_focus();
+                        }
+                        if r.lost_focus() {
+                            let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+                            let text = self.drafts.remove(key).unwrap_or_default();
+                            if !cancelled && text != shown {
+                                change = Some(Change::Set(key.clone(), parse_field(value, &text)));
+                            }
+                        } else if !r.has_focus() {
+                            // Not being edited: follow the document (undo, external changes).
+                            self.drafts.remove(key);
                         }
                     }
-                    let remove = ui.small_button(tr("Remove"));
-                    let label = format!("{} {key}", tr("Remove"));
-                    ui.ctx()
-                        .accesskit_node_builder(remove.id, |n| n.set_label(label));
-                    if remove.clicked() {
-                        change = Some(Change::Remove(key.clone()));
+                    None => {
+                        ui.label(RichText::new(tr("(edit as YAML)")).weak().italics());
                     }
-                    ui.end_row();
                 }
+                ui.add_space(4.0);
             });
+        }
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {

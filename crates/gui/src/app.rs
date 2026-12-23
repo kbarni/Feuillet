@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{CentralPanel, Frame, Panel, RichText, Ui};
+use feuillet_core::sidebar::{Place, Sidebar, Tab};
 use feuillet_core::{Document, Editor};
 use feuillet_store::session::{Session, Status};
 use feuillet_store::{History, Prefs};
@@ -16,11 +17,12 @@ use crate::fonts::Faces;
 use crate::history::{self, HistoryView};
 use crate::i18n::tr;
 use crate::links::Links;
-use crate::outline::{self, Outline};
+use crate::outline::Outline;
 use crate::palette::{Doc, Item, Palette};
+use crate::panels::Side;
 use crate::properties::{Change, Properties};
 use crate::settings::{Settings, Values};
-use crate::sidebar::{Action, Library, Shelf};
+use crate::sidebar::Library;
 use crate::spelling::Spelling;
 use crate::theme::{self, Colours, Tokens};
 use crate::web::Web;
@@ -29,27 +31,26 @@ use crate::web::Web;
 pub struct App {
     pub view: EditorView,
     /// The open document's file; `None` for the sample document or when no document is open.
-    session: Option<Session>,
+    pub(crate) session: Option<Session>,
     /// A document is shown (the sample, or an open file).
     has_doc: bool,
-    library: Option<Library>,
+    pub(crate) library: Option<Library>,
     /// Preferences and where they are kept; `None` keeps nothing (tests, the sample).
-    prefs: Option<(PathBuf, Prefs)>,
+    pub(crate) prefs: Option<(PathBuf, Prefs)>,
     palette: Palette,
     pub(crate) settings: Settings,
     /// The settings in use.
     pub(crate) values: Values,
     pub(crate) spelling: Spelling,
     pub(crate) assistant: Assistant,
-    outline: Outline,
-    /// The outline panel is shown.
-    outline_open: bool,
-    properties: Properties,
-    properties_open: bool,
+    /// The sidebar: its tabs, and which one is shown.
+    pub(crate) side: Side,
+    pub(crate) outline: Outline,
+    pub(crate) properties: Properties,
     /// Where the documents' earlier versions are kept; `None` keeps none (tests, the sample).
     history: Option<History>,
     /// The version history, shown in place of the page.
-    history_view: Option<HistoryView>,
+    pub(crate) history_view: Option<HistoryView>,
     /// The library's index, and what uses it (links, backlinks, search).
     pub(crate) links: Links,
     /// A message for the user (an error opening a file).
@@ -88,10 +89,9 @@ impl App {
             values: Values::default(),
             spelling: Spelling::default(),
             assistant: Assistant::default(),
+            side: Side::default(),
             outline: Outline::default(),
-            outline_open: false,
             properties: Properties::default(),
-            properties_open: false,
             history: None,
             history_view: None,
             links: Links::default(),
@@ -162,6 +162,10 @@ impl App {
     pub(crate) fn set_library(&mut self, root: PathBuf) {
         self.change_prefs(|p| p.use_library(&root));
         self.library = Some(Library::new(root));
+        self.links.search.set_folder(None);
+        let backlinks = self.side.state.backlinks;
+        self.side.state = Sidebar::new(Tab::Folder, true);
+        self.side.state.backlinks = backlinks;
     }
 
     pub(crate) fn prefs(&self) -> Option<&Prefs> {
@@ -249,7 +253,7 @@ impl App {
         }
     }
 
-    fn new_document(&mut self) {
+    pub(crate) fn new_document(&mut self) {
         let Some(lib) = &mut self.library else {
             self.notice = Some(tr("Choose a library folder first.").to_owned());
             return;
@@ -367,78 +371,9 @@ impl App {
         self.update_spelling(ui.ctx());
 
         self.status_bar(ui);
-        if let Some(lib) = &mut self.library {
-            let current = self.session.as_ref().map(|s| s.path().to_path_buf());
-            let none = Prefs::default();
-            let prefs = self.prefs.as_ref().map_or(&none, |(_, p)| p);
-            let shelf = Shelf {
-                favourites: &prefs.favourites,
-                recent: &prefs.recent,
-                libraries: &prefs.libraries,
-            };
-            let mut action = None;
-            Panel::left("library")
-                .frame(theme::side_panel(ui))
-                .resizable(true)
-                .default_size(220.0)
-                .show(ui, |ui| action = lib.show(ui, current.as_deref(), &shelf));
-            match action {
-                Some(Action::Open(p)) => {
-                    if current.as_deref() != Some(p.as_path()) {
-                        self.open(&p);
-                    }
-                    self.view.focus();
-                }
-                Some(Action::New) => self.new_document(),
-                Some(Action::Rename(p)) => self.ask_name(&p),
-                Some(Action::Trash(p)) => self.trash_document(&p),
-                Some(Action::ToggleFavourite(p)) => self.toggle_favourite(&p),
-                Some(Action::Library(root)) => self.open_library(&root),
-                Some(Action::ChooseLibrary) => self.choose_library(),
-                None => {}
-            }
-        }
+        self.show_sidebar(ui, &tokens, now);
         self.show_feedback(ui, &tokens);
-        if self.history_view.is_some() {
-            self.show_history(ui, now);
-        } else if (self.outline_open || self.properties_open) && self.has_doc {
-            let caret = self.view.editor.selection().head.block;
-            let mut chosen = None;
-            let mut change = None;
-            Panel::right("outline")
-                .frame(theme::side_panel(ui))
-                .resizable(true)
-                .default_size(240.0)
-                .show(ui, |ui| {
-                    if self.properties_open {
-                        let fm = self.view.editor.doc().front_matter.as_deref();
-                        egui::ScrollArea::vertical()
-                            .id_salt("properties")
-                            .max_height(ui.available_height() * 0.5)
-                            .show(ui, |ui| change = self.properties.show(ui, fm));
-                        ui.add_space(12.0);
-                    }
-                    if self.outline_open {
-                        chosen = self.outline.show(ui, self.view.editor.doc(), caret);
-                    }
-                });
-            let now = ui.input(|i| i.time);
-            if let Some(change) = change {
-                self.apply_property_change(change, now);
-            }
-            match chosen {
-                Some(outline::Action::Go(block)) => self.view.go_to_block(block),
-                Some(outline::Action::Move { heading, up }) => {
-                    self.view.editor.move_section(Some(heading), up, now);
-                }
-                Some(outline::Action::MoveTo { heading, before }) => {
-                    self.view.editor.move_section_to(heading, before, now);
-                    self.view.go_to_block(heading);
-                }
-                None => {}
-            }
-        }
-        self.link_panel(ui, &tokens);
+        self.show_history(ui, now);
         // One at a time: a button's focus would be lost when the bar above it goes.
         if self.renaming.is_some() {
             self.rename_bar(ui);
@@ -549,7 +484,9 @@ impl App {
         Some(self.history_view.insert(view))
     }
 
-    fn apply_property_change(&mut self, change: Change, now: f64) {
+    pub(crate) fn apply_property_change(&mut self, change: Change, now: f64) {
+        // It changes the page, so show it.
+        self.history_view = None;
         let ed = &mut self.view.editor;
         let result = match &change {
             Change::Set(key, value) => ed.set_property(key, value, now),
@@ -564,15 +501,14 @@ impl App {
     }
 
     fn run_app_command(&mut self, cmd: Command) {
+        if let Some(place) = Place::of(cmd) {
+            self.run_side_command(place);
+            return;
+        }
         match cmd {
             Command::Palette => self.palette.open(),
             Command::Settings => self.settings.open(),
             Command::NewDocument => self.new_document(),
-            Command::FocusLibrary => {
-                if let Some(lib) = &mut self.library {
-                    lib.focus();
-                }
-            }
             Command::ChooseLibrary => self.choose_library(),
             Command::RenameDocument | Command::TrashDocument | Command::ToggleFavourite => {
                 // The sidebar's row with the keyboard focus, or the open document.
@@ -593,18 +529,8 @@ impl App {
             Command::ExportHtml => self.export_dialog(feuillet_interop::Format::Html),
             Command::ExportLatex => self.export_dialog(feuillet_interop::Format::Latex),
             Command::Import => self.import_dialog(),
-            Command::SearchLibrary
-            | Command::ToggleBacklinks
-            | Command::GoBack
-            | Command::GoForward => self.run_link_command(cmd),
-            Command::ToggleProperties => {
-                self.properties_open = !self.properties_open;
-                if self.properties_open {
-                    self.properties.focus();
-                } else {
-                    self.view.focus();
-                }
-            }
+            Command::GoBack | Command::GoForward => self.go_back(cmd == Command::GoForward),
+            Command::ToggleSidebar => self.toggle_sidebar(),
             Command::History => {
                 if self.history_view.take().is_some() {
                     self.view.focus();
@@ -615,14 +541,6 @@ impl App {
             Command::DeleteHistory => {
                 if let Some(h) = self.open_history() {
                     h.ask_to_delete();
-                }
-            }
-            Command::ToggleOutline => {
-                self.outline_open = !self.outline_open;
-                if self.outline_open {
-                    self.outline.focus();
-                } else {
-                    self.view.focus();
                 }
             }
             _ => {}

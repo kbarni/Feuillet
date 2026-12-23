@@ -100,6 +100,9 @@ fn library_app(path: Option<PathBuf>) -> App {
     if let Some(dir) = feuillet_store::History::default_dir() {
         app.set_history(dir);
     }
+    if let Some(path) = feuillet_store::UiState::default_path("window.txt") {
+        app.set_ui_state(path);
+    }
     app
 }
 

@@ -22,9 +22,9 @@ pub enum Act {
 
 const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
-/// Every command, in the palette's order. The writing assistant isn't built here.
+/// Every command, in the palette's order. The writing assistant and the sidebar's tabs aren't built here.
 pub fn all() -> impl Iterator<Item = Act> {
-    let commands = ALL.into_iter().filter(|c| !c.is_assistant());
+    let commands = ALL.into_iter().filter(|c| !c.is_assistant() && *c != Command::ToggleSidebar);
     commands.map(Act::Core).chain(OWN)
 }
 

@@ -167,7 +167,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
   `gui/src/settings.rs`) has four sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`), Spelling, Typography and Writing assistant; new
   settings go there. Not built: the automatic merge of external
-  changes, moving a document to another folder, renaming or deleting folders. **M2** done, pending sign-off: the palette
+  changes, moving a document to another folder, renaming or deleting folders. The left sidebar has four tabs, one
+  at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its
+  drawing `gui/src/panels.rs`, its state kept by `store::ui_state`; `F9` hides it. New permanent panels go there. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `core::keymap` with its shortcut and every library document;
   find and replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
   sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document properties

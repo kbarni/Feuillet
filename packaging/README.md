@@ -5,6 +5,7 @@
 | Package | Built from | Runs on |
 |---|---|---|
 | `feuillet_VERSION-1_amd64.deb` | `[package.metadata.deb]` in `crates/gui/Cargo.toml` | Ubuntu 24.04+, Debian 13+ (x86-64) |
+| `Feuillet-VERSION-x86_64.AppImage` | `appimage/build.sh`; one file to make executable and run, nothing to install | Linux with glibc 2.39+ (Ubuntu 24.04+, Debian 13+, Fedora 40+; x86-64) |
 | `Feuillet-VERSION-x86_64.flatpak` | `flatpak/` | Any x86-64 Linux with Flatpak (the runtime comes from Flathub) |
 | `Feuillet-VERSION-x86_64-setup.exe` | `windows/feuillet.iss` (Inno Setup) | 64-bit Windows 10 and 11 |
 | `Feuillet-VERSION-universal.dmg` | `macos/` | macOS 11+, Apple silicon and Intel |

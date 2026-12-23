@@ -107,6 +107,9 @@ pub struct Question {
     pub text: String,
     pub buttons: Vec<(String, Answer)>,
     pub selected: usize,
+    /// Two versions to choose from, compared; the first line shown.
+    pub lines: Vec<DiffLine>,
+    pub scroll: usize,
 }
 
 impl Question {
@@ -118,7 +121,14 @@ impl Question {
                 .map(|(name, a)| (name.to_owned(), a))
                 .collect(),
             selected: 0,
+            lines: Vec::new(),
+            scroll: 0,
         }
+    }
+
+    pub fn comparing(mut self, lines: Vec<DiffLine>) -> Self {
+        self.lines = lines;
+        self
     }
 
     /// Adds the button that changes nothing. It is the one selected, unless what is asked can't lose
@@ -852,6 +862,18 @@ impl App {
         }
     }
 
+    /// The version on disk compared with the document, while they conflict.
+    pub(crate) fn conflict_lines(&self) -> Vec<DiffLine> {
+        let disk = self.session.as_ref().and_then(|s| s.conflicting());
+        let Some(disk) = disk else { return Vec::new() };
+        let said =
+            tr("Struck out: only on disk. Underlined: only in your version. PgUp and PgDn scroll.");
+        let mut lines = vec![vec![(Tag::Same, said.to_owned())], Vec::new()];
+        lines.extend(compared(&disk, &feuillet_md::write(self.page.editor.doc())));
+        lines.push(Vec::new());
+        lines
+    }
+
     pub(crate) fn properties(&self) -> Vec<Item> {
         let fm = self.page.editor.doc().front_matter.as_deref();
         if fm.is_some() && props::body(fm).is_none() {
@@ -1094,6 +1116,9 @@ impl App {
 
     pub(crate) fn move_in_list(&mut self, rows: isize) {
         self.scroll_assistant(rows);
+        if let Some(Overlay::Question(q)) = &mut self.overlay {
+            q.scroll = q.scroll.saturating_add_signed(rows);
+        }
         if let Some(Overlay::List(c)) = &mut self.overlay {
             let last = c.items.len().saturating_sub(1);
             c.selected = c.selected.saturating_add_signed(rows).min(last);
@@ -1146,6 +1171,8 @@ impl App {
                     KeyCode::Down | KeyCode::Right | KeyCode::Tab => {
                         q.selected = (q.selected + 1) % n;
                     }
+                    KeyCode::PageUp => q.scroll = q.scroll.saturating_sub(10),
+                    KeyCode::PageDown => q.scroll = q.scroll.saturating_add(10),
                     KeyCode::Enter => self.answer(now),
                     _ => {}
                 }

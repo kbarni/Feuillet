@@ -1,6 +1,7 @@
 //! The app window: the library sidebar, the editor in the middle, a status bar at the bottom, and the
 //! open document's file (autosave, changes on disk).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use egui::{CentralPanel, Frame, Panel, RichText, Ui};
@@ -15,7 +16,7 @@ use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
 use crate::files::{Relink, Renaming, Trash, no_trash};
 use crate::fonts::{self, Faces};
 use crate::goal::GoalEdit;
-use crate::history::{self, HistoryView};
+use crate::history::{self, HistoryView, Line, changed_lines, legend, show_lines};
 use crate::i18n::tr;
 use crate::links::Links;
 use crate::outline::Outline;
@@ -28,6 +29,32 @@ use crate::source::Source;
 use crate::spelling::Spelling;
 use crate::theme::{self, Colours, Tokens};
 use crate::web::Web;
+
+/// The two versions of a document that conflict, compared.
+#[derive(Debug)]
+struct Differences {
+    /// The revision of the document and the text on disk that were compared.
+    of: Option<(u64, String)>,
+    lines: Vec<Line>,
+    opened: HashSet<usize>,
+    limit: usize,
+}
+
+impl Differences {
+    /// Lines drawn at first, and added on request.
+    const PAGE: usize = 200;
+}
+
+impl Default for Differences {
+    fn default() -> Self {
+        Self {
+            of: None,
+            lines: Vec::new(),
+            opened: HashSet::new(),
+            limit: Self::PAGE,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct App {
@@ -59,6 +86,8 @@ pub struct App {
     pub(crate) links: Links,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
+    /// The version on disk compared with the document, while the user looks at it.
+    conflict: Option<Differences>,
     title: String,
     /// Words and characters shown in the status bar: the document's, and the selection's if there is one.
     counts: (Count, Option<Count>),
@@ -103,6 +132,7 @@ impl App {
             source: None,
             links: Links::default(),
             notice: None,
+            conflict: None,
             title: String::new(),
             counts: Default::default(),
             renaming: None,
@@ -401,7 +431,7 @@ impl App {
                 ui.ctx().request_repaint();
             }
         } else {
-            self.banner(ui);
+            self.banner(ui, &tokens);
         }
         self.view.focus_mode = self.values.focus_mode;
         self.view.typewriter = self.values.typewriter;
@@ -678,6 +708,10 @@ impl App {
                         ui.label(state);
                         ui.separator();
                     }
+                    if self.session.as_ref().is_some_and(Session::just_merged) {
+                        ui.label(tr("Merged with the changes of another program"));
+                        ui.separator();
+                    }
                     if self.has_doc {
                         let (all, selected) = self.counts;
                         let text = |n: usize, part: Option<usize>, what: &str| match part {
@@ -713,7 +747,7 @@ impl App {
 
     /// A calm message above the page: a change on disk that conflicts with local edits, a missing file,
     /// or an error opening a file. Its first button takes keyboard focus when it appears.
-    fn banner(&mut self, ui: &mut Ui) {
+    fn banner(&mut self, ui: &mut Ui, tokens: &Tokens) {
         let status = self.session.as_ref().map(|s| s.status(&self.view));
         let offer = self.links.offer();
         let relink = self.relink.as_ref().map(Relink::question);
@@ -721,7 +755,12 @@ impl App {
             (Some(Status::Conflict), _) => (
                 tr("This document was changed by another program while you were editing it.")
                     .to_owned(),
-                &["Keep my version", "Use the version on disk"],
+                // The first button has the focus, and the user may be typing: it changes nothing.
+                &[
+                    "Show the differences",
+                    "Keep my version",
+                    "Use the version on disk",
+                ],
             ),
             (Some(Status::Missing), _) => (
                 tr("This document was moved or deleted by another program.").to_owned(),
@@ -748,8 +787,21 @@ impl App {
                     }
                 }
             });
+            if status == Some(Status::Conflict) {
+                self.show_differences(ui, tokens);
+            } else {
+                self.conflict = None;
+            }
         });
         let Some(b) = clicked else { return };
+        if b == "Show the differences" {
+            self.conflict = match self.conflict {
+                Some(_) => None,
+                None => Some(Differences::default()),
+            };
+            return;
+        }
+        self.conflict = None;
         let now = Self::now(ui);
         ui.data_mut(|d| d.remove::<bool>(id));
         match (b, &mut self.session) {
@@ -762,6 +814,38 @@ impl App {
             _ => self.notice = None,
         }
         self.view.focus();
+    }
+
+    /// The version on disk compared with the document, under the question which one to keep.
+    fn show_differences(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        let Some(d) = &mut self.conflict else { return };
+        let Some(disk) = self.session.as_ref().and_then(Session::conflicting) else {
+            return;
+        };
+        let rev = self.view.editor.doc().revision();
+        if d.of.as_ref().is_none_or(|(r, t)| (*r, t) != (rev, &disk)) {
+            let mine = feuillet_md::write(self.view.editor.doc());
+            d.lines = changed_lines(&disk, &mine);
+            d.opened.clear();
+            d.of = Some((rev, disk));
+        }
+        legend(
+            ui,
+            tokens,
+            tr("− only on disk"),
+            tr("+ only in your version"),
+        );
+        let height = ui.ctx().content_rect().height() * 0.4;
+        egui::ScrollArea::vertical()
+            .id_salt("feuillet-differences")
+            .max_height(height)
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                let more = show_lines(ui, tokens, width, &d.lines, &mut d.opened, d.limit);
+                if more && ui.button(tr("Show more changes")).clicked() {
+                    d.limit += Differences::PAGE;
+                }
+            });
     }
 
     /// What the page shows with no document open.

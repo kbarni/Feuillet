@@ -9,6 +9,7 @@ mod figure;
 mod formatting;
 mod kinds;
 mod math;
+mod merge;
 mod props;
 mod replace;
 mod tables;

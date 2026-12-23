@@ -1,11 +1,13 @@
 //! The open document's file: autosave 500 ms after the last edit, and a check for changes by other
 //! programs about once a second (design §2.4). With no local edits a change on disk is loaded silently;
-//! with local edits nothing is written until the user chooses which version to keep. The session also says
-//! when to keep a version of the document in its history.
+//! with local edits the two are merged when they don't overlap ([`feuillet_core::merge`]), and otherwise
+//! nothing is written until the user chooses which version to keep. The session also says when to keep a
+//! version of the document in its history.
 
 use std::path::Path;
 use std::time::SystemTime;
 
+use feuillet_core::merge::{merge, says_the_same};
 use feuillet_core::{Document, Editor, NewBlock};
 
 use crate::{DiskState, History, OpenFile, ReadError, Saved};
@@ -33,6 +35,8 @@ impl Page for Editor {
 pub const AUTOSAVE_DELAY: f64 = 0.5;
 /// Seconds between checks of the file on disk.
 pub const CHECK_INTERVAL: f64 = 1.0;
+/// Seconds during which a merge is worth telling the user.
+const MERGE_SHOWN: f64 = 10.0;
 /// Seconds before trying again after a failed save.
 const RETRY_DELAY: f64 = 3.0;
 /// Seconds of editing between two versions in the history.
@@ -64,6 +68,9 @@ pub struct Session {
     retry_at: f64,
     /// The text on disk, while it conflicts with local edits.
     conflict: Option<String>,
+    /// When changes of another program were last merged with local edits, and the last tick.
+    merged_at: Option<f64>,
+    now: f64,
     missing: bool,
     error: Option<String>,
     /// The error is that the file can't be read.
@@ -88,6 +95,8 @@ impl Session {
             last_check: 0.0,
             retry_at: 0.0,
             conflict: None,
+            merged_at: None,
+            now: 0.0,
             missing: false,
             error: None,
             unreadable: false,
@@ -210,9 +219,21 @@ impl Session {
         }
     }
 
+    /// Whether changes of another program were merged with local edits a moment ago.
+    pub fn just_merged(&self) -> bool {
+        self.merged_at.is_some_and(|t| self.now - t < MERGE_SHOWN)
+    }
+
+    /// The text on disk, in Feuillet's own form, while it conflicts with local edits.
+    pub fn conflicting(&self) -> Option<String> {
+        let text = self.conflict.as_deref()?;
+        Some(feuillet_md::write(&feuillet_md::read(text)))
+    }
+
     /// Runs once a frame: saves after the autosave delay and checks the file. Returns how many seconds
     /// until it needs to run again.
     pub fn tick(&mut self, view: &mut impl Page, now: f64) -> f64 {
+        self.now = now;
         let rev = view.editor().doc().revision();
         if rev != self.seen_rev {
             self.seen_rev = rev;
@@ -250,8 +271,11 @@ impl Session {
 
     /// Saves now if there are unsaved edits (before closing the window or opening another document).
     pub fn flush(&mut self, view: &mut impl Page, now: f64) {
-        if self.wants_save(view) {
-            self.save(view, now);
+        // A second time when the first one found changes to merge.
+        for _ in 0..2 {
+            if self.wants_save(view) {
+                self.save(view, now);
+            }
         }
     }
 
@@ -263,8 +287,10 @@ impl Session {
                 self.error = None;
             }
             Ok(Saved::Conflict) => {
-                self.retry_at = now + RETRY_DELAY;
                 self.check(view, now);
+                if self.error.is_some() {
+                    self.retry_at = now + RETRY_DELAY;
+                }
             }
             Err(e) => {
                 self.error = Some(e.to_string());
@@ -288,7 +314,7 @@ impl Session {
             Some(DiskState::Changed(text)) => {
                 if view.editor().doc().revision() == self.saved_rev {
                     self.reload(view, &text, now);
-                } else {
+                } else if !self.merge(view, &text, now) {
                     self.conflict = Some(text);
                 }
             }
@@ -298,6 +324,34 @@ impl Session {
                 self.unreadable = true;
             }
         }
+    }
+
+    /// Puts the changes another program made (`theirs` is the file now) together with the local edits, as
+    /// one undo step. False, and nothing done, when they overlap.
+    fn merge(&mut self, view: &mut impl Page, theirs: &str, now: f64) -> bool {
+        // An empty file is more likely one being written than a text somebody deleted.
+        let Some(base) = self.file.known_text().filter(|_| !theirs.trim().is_empty()) else {
+            return false;
+        };
+        let (base, disk) = (feuillet_md::read(base), feuillet_md::read(theirs));
+        let Some((blocks, front_matter)) = merge(&base, view.editor().doc(), &disk) else {
+            return false;
+        };
+        let mut merged = Document::from_blocks(blocks.iter().cloned());
+        merged.front_matter.clone_from(&front_matter);
+        let read = feuillet_md::read(&feuillet_md::write(&merged));
+        if !says_the_same(&blocks, &read) || read.front_matter != front_matter {
+            return false;
+        }
+        // Both versions stay in the history: undoing the merge writes the local one over the other.
+        self.keep_version(view);
+        self.keep_text(theirs);
+        view.replace_document(blocks, front_matter, now);
+        self.file.accept(theirs);
+        self.conflict = None;
+        self.error = None;
+        self.merged_at = Some(now);
+        true
     }
 
     /// Replaces the document with `text` from disk, as one undo step. The file holds this version, so

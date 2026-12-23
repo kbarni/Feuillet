@@ -237,3 +237,28 @@ fn the_library_search_can_be_exact_and_for_whole_words() -> Res {
     b.until(|b| b.shows("une forêt"));
     Ok(())
 }
+
+#[test]
+fn changes_made_elsewhere_are_merged_or_compared() -> Res {
+    let mut b = Bench::sized(&[("a.md", "un\n\ndeux\n")], 100, 24)?;
+    b.type_text("X");
+    std::fs::write(b.path("a.md"), "un\n\ndeux là\n")?;
+    b.wait(2.0);
+    b.wait(2.0);
+    assert_eq!(b.file("a.md"), "Xun\n\ndeux là\n");
+    assert!(b.shows("merged with the changes"), "{}", b.screen());
+    b.wait(20.0);
+    assert!(!b.shows("merged with the changes"));
+
+    // The same paragraph on both sides: what differs is shown with the question.
+    b.type_text("Y");
+    std::fs::write(b.path("a.md"), "Xun ailleurs\n\ndeux là\n")?;
+    b.wait(2.0);
+    assert!(
+        b.shows("Keep my version") && b.shows("ailleurs"),
+        "{}",
+        b.screen()
+    );
+    assert!(b.shows("Struck out: only on disk"));
+    Ok(())
+}

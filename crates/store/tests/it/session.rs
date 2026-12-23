@@ -79,3 +79,83 @@ fn a_file_that_is_not_text_any_more_is_never_saved_over() -> Res {
     assert_eq!(d.status(), Status::Saved);
     Ok(())
 }
+
+#[test]
+fn edits_elsewhere_in_the_document_are_merged_and_saved() -> Res {
+    let mut d = Desk::new("---\ntitle: a\n---\n\nun\n\ndeux\n\ntrois\n")?;
+    d.type_in(0, " ici");
+    let caret = d.editor.selection();
+    fs::write(
+        &d.path,
+        "---\ntitle: b\n---\n\nun\n\ndeux\n\ntrois là\n\n- quatre\n",
+    )?;
+    d.wait(3.0);
+    let both = "---\ntitle: b\n---\n\nun ici\n\ndeux\n\ntrois là\n\n- quatre\n";
+    assert_eq!(d.file(), both);
+    assert_eq!(d.status(), Status::Saved);
+    assert!(d.session.just_merged());
+    assert_eq!(d.editor.selection(), caret, "typing goes on where it was");
+    // Said for a moment only.
+    d.wait(15.0);
+    assert!(!d.session.just_merged());
+
+    // One undo step, and the other program's text is still in the history.
+    d.editor.undo();
+    assert!(
+        d.text().starts_with("---\ntitle: a\n---\n\nun ici"),
+        "{}",
+        d.text()
+    );
+    d.wait(3.0);
+    let history = d.session.history().ok_or("no history")?;
+    let mut kept = Vec::new();
+    for v in history.versions(&d.path)? {
+        kept.push(history.read(&d.path, &v)?);
+    }
+    assert!(
+        kept.iter()
+            .any(|t| t.contains("quatre") && !t.contains("ici")),
+        "{kept:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_document_closed_just_after_a_change_elsewhere_has_both() -> Res {
+    let mut d = Desk::new("un\n\ndeux\n")?;
+    d.type_in(0, "X");
+    fs::write(&d.path, "un\n\ndeux, plus long\n")?;
+    d.session.close(&mut d.editor, d.now);
+    assert_eq!(d.file(), "unX\n\ndeux, plus long\n");
+    Ok(())
+}
+
+#[test]
+fn a_conflict_waits_for_the_user_until_the_other_side_makes_room() -> Res {
+    let mut d = Desk::new("un\n\ndeux\n")?;
+    d.type_in(0, " ici");
+    fs::write(&d.path, "un là\n\ndeux\n")?;
+    d.wait(5.0);
+    assert_eq!(d.status(), Status::Conflict);
+    assert_eq!(d.file(), "un là\n\ndeux\n");
+    assert_eq!(d.text(), "un ici\n\ndeux\n");
+    assert_eq!(d.session.conflicting().as_deref(), Some("un là\n\ndeux\n"));
+    // Written again, elsewhere this time: still measured from the text both started from.
+    fs::write(&d.path, "un\n\ndeux là\n")?;
+    d.wait(5.0);
+    assert_eq!(d.status(), Status::Saved);
+    assert_eq!(d.file(), "un ici\n\ndeux là\n");
+    Ok(())
+}
+
+#[test]
+fn a_file_found_empty_is_not_merged() -> Res {
+    let mut d = Desk::new("un\n\ndeux\n")?;
+    d.type_in(1, "\n");
+    d.type_in(1, " fin");
+    fs::write(&d.path, "")?;
+    d.wait(5.0);
+    assert_eq!(d.status(), Status::Conflict);
+    assert_eq!(d.file(), "");
+    Ok(())
+}

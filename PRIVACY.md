@@ -111,7 +111,8 @@ Feuillet keeps a version of a document, with its whole text including its proper
 - after about five minutes of editing, and when you leave it after editing (close the window or open another
   document);
 - before you restore an earlier version;
-- before a change made by another program replaces what you were editing, or your version replaces theirs;
+- before a change made by another program replaces what you were editing, is merged with it (both versions are
+  kept then), or your version replaces theirs;
 - before `feuillet-cli` edits it, for you or for an AI agent.
 
 An identical version is never kept twice in a row. Versions are thinned out when a new one is kept: all of them

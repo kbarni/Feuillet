@@ -318,7 +318,11 @@ impl App {
     /// Runs often: saves, checks the file, takes in what threads found. Returns whether there may be
     /// something new to show.
     pub fn tick(&mut self, now: f64) -> bool {
-        let before = (self.status(), self.page.editor.doc().revision());
+        let state = |a: &Self| {
+            let merged = a.session.as_ref().is_some_and(Session::just_merged);
+            (a.status(), a.page.editor.doc().revision(), merged)
+        };
+        let before = state(self);
         if let Some(s) = &mut self.session {
             s.tick(&mut self.page, now);
         }
@@ -328,7 +332,7 @@ impl App {
         let listed = self.update_lists();
         let answered = self.update_assistant();
         self.ask_about_file();
-        woken || listed || answered || before != (self.status(), self.page.editor.doc().revision())
+        woken || listed || answered || before != state(self)
     }
 
     /// Asks what to do when the document can't be saved because of its file, once for each time.
@@ -344,7 +348,8 @@ impl App {
                     (tr("Keep my version"), Answer::KeepMine),
                     (tr("Load the version on disk"), Answer::UseDisk),
                 ],
-            )),
+            ))
+            .map(|q| q.comparing(self.conflict_lines())),
             Some(Status::Missing) => Some(Question::new(
                 tr("The file of this document was moved or deleted."),
                 vec![(tr("Save it again in the same place"), Answer::KeepMine)],

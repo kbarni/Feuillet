@@ -15,7 +15,7 @@ use crate::selection::{Pos, Selection};
 use crate::text::char_len;
 
 /// A block compared by its content.
-struct Content<'a>(&'a Block);
+pub(crate) struct Content<'a>(pub &'a Block);
 
 impl PartialEq for Content<'_> {
     fn eq(&self, other: &Self) -> bool {

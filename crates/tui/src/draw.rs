@@ -7,7 +7,7 @@ use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
 use feuillet_core::sidebar::Tab;
 use feuillet_core::{Family, containers, props};
-use feuillet_store::session::Status;
+use feuillet_store::session::{Session, Status};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -163,7 +163,8 @@ impl App {
                 self.overlay = Some(Overlay::Prompt(p));
             }
             Some(Overlay::Question(q)) => {
-                self.draw_question(f, &q);
+                let mut q = q;
+                self.draw_question(f, &mut q);
                 self.overlay = Some(Overlay::Question(q));
             }
             Some(Overlay::Assistant(mut run)) => {
@@ -221,6 +222,12 @@ impl App {
                 Some(Status::Failed(e)) => format!("{}: {e}", tr("NOT SAVED")),
             };
             left = format!(" {name} · {state}");
+            if self.session.as_ref().is_some_and(Session::just_merged) {
+                left = format!(
+                    "{left} · {}",
+                    tr("merged with the changes of another program")
+                );
+            }
             if self.source.is_some() {
                 left = format!("{left} · {}", tr("Markdown source, Esc: back to the page"));
             } else if let Some(why) = self.spelling_trouble() {
@@ -698,21 +705,7 @@ impl App {
             .flat_map(|l| wrapped_line(l, usize::from(w.saturating_sub(4)).max(1)))
             .collect();
         let body = self.draw_window(f, window, column(lines.len()), w);
-        *scroll = (*scroll).min(lines.len().saturating_sub(usize::from(body.height)));
-        let rows = lines.iter().skip(*scroll).take(usize::from(body.height));
-        for (y, line) in rows.enumerate() {
-            let mut x = 0;
-            for (tag, text) in line {
-                let style = match tag {
-                    Tag::Same => Style::new(),
-                    // Never only a colour, as in the version history.
-                    Tag::Removed => theme::removed().crossed_out(),
-                    Tag::Added => theme::added().underlined(),
-                };
-                put(f.buffer_mut(), body, x, y, text, style);
-                x += width(text);
-            }
-        }
+        draw_compared(f.buffer_mut(), body, &lines, scroll);
     }
 
     fn draw_feedback(&mut self, f: &mut Frame<'_>, selected: usize) {
@@ -794,11 +787,17 @@ impl App {
         }
     }
 
-    fn draw_question(&mut self, f: &mut Frame<'_>, q: &Question) {
+    fn draw_question(&mut self, f: &mut Frame<'_>, q: &mut Question) {
         let all = f.area();
-        let w = 64.min(all.width);
-        let text = wrapped(&q.text, usize::from(w.saturating_sub(4)));
-        let lines = column(text.len());
+        let w = if q.lines.is_empty() { 64 } else { 84 }.min(all.width);
+        let room = usize::from(w.saturating_sub(4));
+        let text = wrapped(&q.text, room);
+        let compared: Vec<DiffLine> = q
+            .lines
+            .iter()
+            .flat_map(|l| wrapped_line(l, room.max(1)))
+            .collect();
+        let lines = column(text.len() + compared.len());
         let n = column(q.buttons.len());
         let area = centred(all, w, lines + n + 3);
         let inner = frame(f, area, "Feuillet");
@@ -814,6 +813,13 @@ impl App {
             ..inner
         };
         put_lines(f.buffer_mut(), above, &text, Style::new());
+        let used = column(text.len()).min(above.height);
+        let below = Rect {
+            y: above.y + used,
+            height: above.height - used,
+            ..above
+        };
+        draw_compared(f.buffer_mut(), below, &compared, &mut q.scroll);
         self.areas.list = list;
         self.areas.list_top = 0;
         for (i, (name, _)) in q.buttons.iter().enumerate() {
@@ -840,6 +846,25 @@ struct Window<'a> {
     note: &'a str,
     buttons: &'a Buttons,
     selected: usize,
+}
+
+/// The lines of a comparison that fit. `scroll` stops at the end of the text.
+fn draw_compared(buf: &mut Buffer, area: Rect, lines: &[DiffLine], scroll: &mut usize) {
+    *scroll = (*scroll).min(lines.len().saturating_sub(usize::from(area.height)));
+    let rows = lines.iter().skip(*scroll).take(usize::from(area.height));
+    for (y, line) in rows.enumerate() {
+        let mut x = 0;
+        for (tag, text) in line {
+            let style = match tag {
+                Tag::Same => Style::new(),
+                // Never only a colour, as in the version history.
+                Tag::Removed => theme::removed().crossed_out(),
+                Tag::Added => theme::added().underlined(),
+            };
+            put(buf, area, x, y, text, style);
+            x += width(text);
+        }
+    }
 }
 
 /// A line cut into lines of `max` columns, after spaces where it can.

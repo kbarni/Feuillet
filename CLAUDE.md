@@ -166,8 +166,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
   renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
   `gui/src/settings.rs`) has five sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`; the fonts: Inter with Source Serif 4 for the page, bundled, or the system's, `gui/src/fonts.rs`), Page (focus and typewriter modes), Spelling, Typography and Writing assistant; new
-  settings go there. Not built: the automatic merge of external
-  changes, moving a document to another folder, renaming or deleting folders. The left sidebar has four tabs, one
+  settings go there. External changes that don't
+  overlap local edits are merged by blocks (`core::merge`, used by `store::session`); otherwise the prompt shows the
+  differences. Not built: moving a document to another folder, renaming or deleting folders. The left sidebar has four tabs, one
   at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its
   drawing `gui/src/panels.rs`, its state kept by `store::ui_state`; `F9` hides it. New permanent panels go there. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `core::keymap` with its shortcut and every library document;

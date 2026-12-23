@@ -237,3 +237,46 @@ fn a_big_library_draws_the_rows_in_view_and_the_keys_reach_the_others() -> Res {
     assert_eq!(opened, Some(dir.path().join("n0560.md")));
     Ok(())
 }
+
+#[test]
+fn changes_elsewhere_are_merged_while_typing() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "un\n\ndeux\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "mon ");
+    external_write(&path, "un\n\ndeux là\n")?;
+    h.run_steps(8);
+    assert!(h.query_by_label("Keep my version").is_none());
+    assert!(
+        h.query_by_label("Merged with the changes of another program")
+            .is_some()
+    );
+    // The keyboard never left the text.
+    type_str(&mut h, "cher ");
+    h.run_steps(8);
+    assert_eq!(fs::read_to_string(&path)?, "mon cher un\n\ndeux là\n");
+    Ok(())
+}
+
+#[test]
+fn a_conflict_shows_its_differences_first() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("note.md");
+    fs::write(&path, "début\n")?;
+    let mut h = open(dir.path(), Some("note.md"));
+    type_str(&mut h, "mon ");
+    external_write(&path, "début ailleurs\n")?;
+    h.run_steps(8);
+    // Its first button has the focus: Enter, perhaps meant for the text, changes no version.
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert!(h.query_by_label("− only on disk").is_some());
+    assert!(h.query_by_label_contains("ailleurs]").is_some());
+    assert_eq!(fs::read_to_string(&path)?, "début ailleurs\n");
+    h.get_by_label("Keep my version").click();
+    h.run_steps(4);
+    assert_eq!(fs::read_to_string(&path)?, "mon début\n");
+    assert!(h.query_by_label("− only on disk").is_none());
+    Ok(())
+}

@@ -21,6 +21,7 @@ pub mod inline;
 pub mod keymap;
 pub mod labels;
 pub mod math;
+pub mod merge;
 pub mod model;
 pub mod numbering;
 pub mod ops;

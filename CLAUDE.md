@@ -49,7 +49,7 @@ from a SHOULD, say so and why in your summary or PR.
       request. MCP runs over stdio only, opens no port, is read-only unless started with `--allow-write`, and
       reads and writes only inside the library folder it was given.
     - Only `ai` (the writing assistant's client) depends on an HTTP client for the assistant; only `gui`
-      depends on `ai`.
+      and `tui` depend on `ai`.
 12. Edits are operations on the model (`core::ops`), composed into commands (`core::commands`). The GUI MUST
     NOT edit Markdown strings or reach into the model directly: it sends commands, so undo, the palette, the
     TUI and tests all see the same behaviour.

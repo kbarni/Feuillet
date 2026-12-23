@@ -176,13 +176,15 @@ belong to a provider you choose.
   The name of the document, its folder, its properties and your other documents are never sent. A name or an
   address written out in the text itself is part of the text, and is sent.
 - **Whole documents:** before all the text of a document is sent, Feuillet asks, once for each server.
-- **To whom:** only to that server, over HTTPS (plain HTTP is accepted only on your own computer). Feuillet doesn't
+- **To whom:** only to that server. Use an `https://` address when you can: with `http://` to another computer, the
+  text and your key travel unencrypted, and others on the network could read them. Feuillet accepts it, and warns
+  you in the settings and before it sends a whole document. Feuillet doesn't
   follow it to another address. As with any request, the server sees your IP address, the time, and that the
   request comes from Feuillet. The window of the command shows the server's name.
 - **What comes back:** the answer is shown to you and changes the document only if you accept it; feedback never
   changes it. It is kept in memory until you close its window or panel, or the document, and never on disk (in the terminal, closing the window of
   the feedback keeps it until you choose *Forget it* or close the document). *Cancel*, or Escape in the terminal, closes the connection; text already sent can't be called back.
-- **The key** is kept in your system's keyring, under *Feuillet* and the server's address, and is sent to that
+- **The key** is optional: many servers of your own need none. It is kept in your system's keyring, under *Feuillet* and the server's address, and is sent to that
   server only. If the environment variable `FEUILLET_API_KEY` is set, Feuillet uses its key instead, for whichever
   server you have set up, and keeps no copy.
 

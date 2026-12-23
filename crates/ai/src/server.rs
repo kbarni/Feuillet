@@ -2,7 +2,8 @@
 
 use url::{Host, Url};
 
-/// The address of a server with an OpenAI-compatible API, checked: HTTPS, or HTTP on this computer.
+/// The address of a server with an OpenAI-compatible API, checked. HTTPS or HTTP: with
+/// HTTP to another computer the user is warned ([`Address::warning`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     base: Url,
@@ -13,8 +14,6 @@ pub struct Address {
 pub enum BadAddress {
     /// Not a web address.
     Unreadable,
-    /// HTTP to another computer: the text would travel unencrypted.
-    NotEncrypted,
     /// A name or password in the address: it would end up in the preferences.
     Credentials,
     /// Something after `?` or `#`, which can hold a key too.
@@ -31,9 +30,7 @@ impl Address {
             None => return Err(BadAddress::Unreadable),
         };
         match base.scheme() {
-            "https" => {}
-            "http" if local => {}
-            "http" => return Err(BadAddress::NotEncrypted),
+            "https" | "http" => {}
             _ => return Err(BadAddress::Unreadable),
         }
         if !base.username().is_empty() || base.password().is_some() {
@@ -72,6 +69,11 @@ impl Address {
     /// On this computer.
     pub fn is_local(&self) -> bool {
         self.local
+    }
+
+    /// Whether the text and the key go over a network that others could read them on.
+    pub fn is_exposed(&self) -> bool {
+        !self.local && self.base.scheme() == "http"
     }
 }
 

@@ -3,20 +3,18 @@
 use feuillet_ai::{Address, BadAddress, Key, KeyStore, Server};
 
 #[test]
-fn only_encrypted_addresses_or_this_computer() {
+fn addresses_that_could_hold_a_secret_are_refused() {
     for ok in [
         "https://api.example.org/v1",
         "http://localhost:11434",
         "http://127.0.0.1:8080/v1/",
         "http://[::1]:8080",
+        "http://192.168.1.10:11434",
+        "http://ollama.example.org/v1",
     ] {
         assert!(Address::parse(ok).is_ok(), "{ok}");
     }
     for (bad, why) in [
-        ("http://api.example.org/v1", BadAddress::NotEncrypted),
-        ("http://192.168.1.10:11434", BadAddress::NotEncrypted),
-        ("http://localhost.example.org", BadAddress::NotEncrypted),
-        ("http://127.0.0.1.example.org", BadAddress::NotEncrypted),
         ("https://me:secret@api.example.org", BadAddress::Credentials),
         ("https://api.example.org/v1?key=secret", BadAddress::Query),
         ("ftp://localhost", BadAddress::Unreadable),
@@ -46,5 +44,29 @@ fn a_key_belongs_to_one_server_and_is_never_shown() -> Result<(), String> {
         assert_eq!(store.get(&address(other)?)?, None, "{other}");
     }
     assert!(Key::new("two\nlines").is_none());
+    Ok(())
+}
+
+#[test]
+fn the_user_is_warned_when_the_text_travels_unencrypted() -> Result<(), Box<dyn std::error::Error>>
+{
+    let address = |text: &str| Address::parse(text).map_err(|e| e.message());
+    for (text, warned) in [
+        ("http://192.168.1.10:11434", true),
+        // Not this computer, whatever the names look like.
+        ("http://localhost.example.org", true),
+        ("http://127.0.0.1.example.org", true),
+        ("http://localhost:11434", false),
+        ("http://127.0.0.1:8080", false),
+        ("https://192.168.1.10", false),
+    ] {
+        assert_eq!(address(text)?.warning().is_some(), warned, "{text}");
+    }
+    // A key kept for the encrypted address is not sent to the other one.
+    let (https, http) = (
+        address("https://example.org")?,
+        address("http://example.org")?,
+    );
+    assert_ne!(https.origin(), http.origin());
     Ok(())
 }

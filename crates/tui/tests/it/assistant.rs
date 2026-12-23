@@ -249,6 +249,16 @@ fn without_a_server_the_command_opens_its_settings() -> Res {
     b.type_text("https://me:secret@example.org\n");
     assert!(b.shows("Leave the user name and password out"));
     assert!(!prefs(&b).contains("secret"));
+    // One that isn't encrypted is accepted, with a warning.
+    b.ctrl('u');
+    b.type_text("http://192.0.2.1:11434\n");
+    assert!(
+        b.shows("Not encrypted: others on the network"),
+        "{}",
+        b.screen()
+    );
+    assert!(b.shows("API key (optional)"));
+    b.key(KeyCode::Enter);
     b.ctrl('u');
     b.type_text(&address);
     b.key(KeyCode::Enter);

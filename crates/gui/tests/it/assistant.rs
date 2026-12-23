@@ -287,8 +287,14 @@ fn without_a_server_the_command_opens_its_settings() -> Res {
     ));
     assert!(!prefs().contains("secret"));
 
+    // One that isn't encrypted is accepted, with a warning.
+    let warning = "Not encrypted: others on the network could read the text and the key.";
+    fill(&mut h, "Server address", "http://192.0.2.1:11434");
+    assert!(shown(&h, warning) && shown(&h, "API key (optional)"));
+
     fill(&mut h, "Server address", &address);
-    fill(&mut h, "Key, if the server needs one", "sk-test");
+    assert!(!shown(&h, warning));
+    fill(&mut h, "API key (optional)", "sk-test");
     key(&mut h, Key::Enter, Modifiers::NONE);
     let host = address
         .trim_start_matches("http://")

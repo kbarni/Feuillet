@@ -221,6 +221,9 @@ works on is sent to this server, and nothing else of your documents: not their n
                 let help =
                     tr("Any server with an OpenAI-compatible API, on this computer or online.");
                 ui.label(RichText::new(help).small());
+                if let Some(w) = address.as_ref().ok().and_then(Address::warning) {
+                    ui.colored_label(ui.visuals().warn_fg_color, w);
+                }
             }
         }
         ui.add_space(4.0);
@@ -234,6 +237,12 @@ works on is sent to this server, and nothing else of your documents: not their n
         ui.add_space(4.0);
         if done {
             draft.commit(values);
+        }
+        if address.is_err() && !environment {
+            ui.strong(tr("API key (optional)"));
+            ui.label(tr(
+                "Give the server's address first: a key is kept for one server.",
+            ));
         }
         if let Ok(address) = &address {
             if environment {
@@ -287,7 +296,7 @@ impl Draft {
 
     fn key_settings(&mut self, ui: &mut Ui, keys: &KeyStore, address: &Address, typing: bool) {
         let ctx = ui.ctx().clone();
-        let label = ui.strong(tr("Key, if the server needs one"));
+        let label = ui.strong(tr("API key (optional)"));
         let mut keep = false;
         ui.horizontal(|ui| {
             let r = ui
@@ -451,6 +460,9 @@ impl Run {
                     "Its name, its properties and the addresses of its links are not sent. You won't be asked \
 again for this server.",
                 ));
+                if let Some(w) = self.server.address.warning() {
+                    ui.colored_label(ui.visuals().warn_fg_color, w);
+                }
                 buttons = vec![(tr("Send it"), Choice::Send), (tr("Cancel"), Choice::Close)];
             }
             State::Waiting(_) => {

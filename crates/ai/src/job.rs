@@ -7,7 +7,7 @@ use feuillet_core::i18n::tr;
 use crate::client::{Cancel, Error, ask};
 use crate::key::{Key, KeyStore, VARIABLE};
 use crate::passage::{Passage, Rewrite};
-use crate::server::{BadAddress, Server};
+use crate::server::{Address, BadAddress, Server};
 use crate::task::Task;
 
 /// A request ready to be sent.
@@ -49,8 +49,10 @@ impl Job {
             Some(k) => Some(k),
             None => match self.keys.get(&self.server.address) {
                 Ok(k) => k,
-                // A server on this computer rarely needs one.
-                Err(_) if self.server.address.is_local() => None,
+                // A server at home rarely needs one, and says so if it does.
+                Err(_) if self.server.address.is_local() || self.server.address.is_exposed() => {
+                    None
+                }
                 Err(e) => return Err(Trouble::Keyring(e)),
             },
         };
@@ -86,13 +88,18 @@ impl Task {
     }
 }
 
+impl Address {
+    /// What the user has to know before using this server.
+    pub fn warning(&self) -> Option<&'static str> {
+        self.is_exposed()
+            .then(|| tr("Not encrypted: others on the network could read the text and the key."))
+    }
+}
+
 impl BadAddress {
     pub fn message(self) -> &'static str {
         match self {
-            BadAddress::Unreadable => tr("A server's address starts with https://."),
-            BadAddress::NotEncrypted => {
-                tr("Only a server on this computer can use http://. Any other needs https://.")
-            }
+            BadAddress::Unreadable => tr("A server's address starts with https:// or http://."),
             BadAddress::Credentials => tr("Leave the user name and password out of the address."),
             BadAddress::Query => tr("Leave out what follows ? or # in the address."),
         }

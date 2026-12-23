@@ -181,7 +181,7 @@ fn agent(server: &Server) -> ureq::Agent {
         .max_redirects(0)
         .http_status_as_error(false)
         .tls_config(tls);
-    if server.address.is_local() {
+    if server.address.is_local() || server.address.is_exposed() {
         // A proxy would receive the text, unencrypted.
         config = config.proxy(None);
     }

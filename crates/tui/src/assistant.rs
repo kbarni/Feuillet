@@ -178,16 +178,20 @@ impl Run {
     pub fn text(&self, current: bool) -> Vec<DiffLine> {
         let host = self.server.address.host();
         match &self.state {
-            State::Permission => vec![
-                plain(format!(
+            State::Permission => [
+                Some(plain(format!(
                     "{} {host}?",
                     tr("Send the text of the whole document to")
-                )),
-                plain(tr(
+                ))),
+                Some(plain(tr(
                     "Its name, its properties and the addresses of its links are not sent. You won't be asked \
 again for this server.",
-                )),
-            ],
+                ))),
+                self.server.address.warning().map(plain),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             State::Waiting(_) => vec![
                 plain(format!("{} {host}…", tr("Waiting for the answer of"))),
                 plain(tr("Escape cancels.")),
@@ -492,16 +496,21 @@ impl App {
                     Some(KeyState::Failed) => tr("the system's keyring can't be used"),
                     Some(KeyState::Known(false)) | None => tr("none"),
                 };
-                let name = tr("Key, if the server needs one");
+                let name = tr("API key (optional)");
                 Item::new(name, kept, ask(Ask::AssistantKey, ""))
             });
+        }
+        if s.address.is_empty() && self.assistant.environment.is_none() {
+            let first = tr("give the server's address first");
+            items.push(Item::new(tr("API key (optional)"), first, Pick::Nothing));
         }
         if !s.address.is_empty() {
             let forget = tr("Forget this server and its key");
             items.push(Item::new(forget, "", Pick::ForgetServer));
         }
         let note = tr("Off without a server. Only the text a command works on is sent.");
-        (items, note.to_owned())
+        let warning = Address::parse(&s.address).ok().and_then(|a| a.warning());
+        (items, warning.unwrap_or(note).to_owned())
     }
 
     /// What was typed for one of the rows.

@@ -82,7 +82,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
       set up a server. It then sends a request only when the user runs one of its commands, only to that
       server, and only the text the command needs and its language: never file names, paths, front matter or
       other documents. The UI shows the server's host, and sending a whole document asks once per server.
-      HTTPS is required except on localhost. The API key is kept in the system keyring or read from an
+      HTTP is accepted as well as HTTPS; where it goes to another computer, the UI warns that the text and the key
+      travel unencrypted. The API key is optional; it is kept in the system keyring or read from an
       environment variable, never in preferences or logs. A result changes the document only after the user
       accepts it, as one undo step, and the model is given no tools.
 23. **Local data is limited and documented.** The app keeps only: preferences and recent/favourite paths in the

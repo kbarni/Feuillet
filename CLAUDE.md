@@ -199,14 +199,15 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
   pictures as their name and formulas as LaTeX, and pastes only text (read as Markdown). `source.rs` is the
   Markdown source (`Alt+S`), a read-only `Page` of its own. Not built there: dragging blocks, editing
-  properties as YAML, syntax colours in code, the preview of formulas, the writing assistant.
+  properties as YAML, syntax colours in code, the preview of formulas.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
   earlier text in the version history. The writing assistant (`crates/ai`, `gui/src/assistant.rs`): the server in
   the settings, its key in the keyring (`key.rs`), what is sent and how an answer comes back (`passage.rs`), the
   request (`client.rs`), the commands and what the model is told (`task.rs`): *Correct grammar and spelling*
   (`Ctrl+Shift+G`), *Reformulate* and *Develop this idea* with a preview, *Give feedback on the document* in a side
-  panel that is kept nowhere. Not built: a free-form request.
+  panel that is kept nowhere. One command from its key to its answer is `ai::Job` (`job.rs`), which both front
+  ends run on a thread; the terminal's windows and settings for it are `tui/src/assistant.rs` (`Alt+G` corrects). Not built: a free-form request.
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
   `ai`, `core`, `md`, `math`, `proof`, `store`, `interop`, `cli` (binary `feuillet-cli`), `tui` (binary

@@ -23,6 +23,7 @@ use feuillet_store::relink::Names;
 use feuillet_store::{History, Version, attachments};
 
 use crate::app::App;
+use crate::assistant::Run;
 use crate::complete::ranked;
 use crate::field::Field;
 use crate::files::stem;
@@ -69,6 +70,10 @@ pub enum Overlay {
     List(Box<Chooser>),
     Prompt(Prompt),
     Question(Question),
+    /// The writing assistant at work.
+    Assistant(Box<Run>),
+    /// What it said of the document; the button selected.
+    Feedback(usize),
 }
 
 impl Overlay {
@@ -77,7 +82,7 @@ impl Overlay {
         match self {
             Overlay::List(c) => c.query.as_mut(),
             Overlay::Prompt(p) => Some(&mut p.field),
-            Overlay::Question(_) => None,
+            Overlay::Question(_) | Overlay::Assistant(_) | Overlay::Feedback(_) => None,
         }
     }
 }
@@ -151,6 +156,10 @@ pub enum Ask {
     NewProperty,
     Property(String, Value),
     WordGoal,
+    /// The writing assistant's server.
+    AssistantServer,
+    AssistantModel,
+    AssistantKey,
     /// The language of documents that don't say theirs.
     Language,
 }
@@ -209,6 +218,9 @@ pub enum Pick {
     IgnoreWord(String),
     RemoveWord(String),
     Setting(Setting),
+    /// The writing assistant's settings.
+    AssistantSettings,
+    ForgetServer,
     /// The next alignment for a picture.
     Align(BlockId),
     /// Asks for a text.
@@ -257,6 +269,8 @@ pub enum List {
     CodeLanguage(BlockId),
     Corrections(Match, String),
     Settings,
+    /// The writing assistant's server.
+    Assistant,
     Table(BlockId),
     Image(BlockId),
 }
@@ -271,7 +285,7 @@ impl List {
             List::CalloutKind(_) => Command::CalloutKind,
             List::CodeLanguage(_) => Command::CodeLanguage,
             List::Corrections(..) => Command::Corrections,
-            List::Settings => Command::Settings,
+            List::Settings | List::Assistant => Command::Settings,
             List::Table(_) => Command::TableMenu,
             List::Image(_) => Command::ImageProperties,
         }
@@ -329,7 +343,7 @@ fn caption_error(e: CaptionError) -> &'static str {
 }
 
 /// What changed from `old` to `new`, line by line, with a little of what is around.
-fn compared(old: &str, new: &str) -> Vec<DiffLine> {
+pub(crate) fn compared(old: &str, new: &str) -> Vec<DiffLine> {
     let mut out: Vec<DiffLine> = Vec::new();
     let hunks = diff::compare(old, new);
     let last = hunks.len().saturating_sub(1);
@@ -374,7 +388,7 @@ fn time_of(v: &Version) -> String {
 }
 
 impl App {
-    fn open_list(&mut self, title: &str, query: bool, list: List) {
+    pub(crate) fn open_list(&mut self, title: &str, query: bool, list: List) {
         self.page.popup = None;
         self.overlay = Some(Overlay::List(Box::new(Chooser {
             title: title.to_owned(),
@@ -389,9 +403,11 @@ impl App {
 
     pub(crate) fn ask(&mut self, title: &str, text: impl Into<String>, hint: &str, ask: Ask) {
         self.page.popup = None;
+        let mut field = Field::new(text);
+        field.secret = ask == Ask::AssistantKey;
         self.overlay = Some(Overlay::Prompt(Prompt {
             title: title.to_owned(),
-            field: Field::new(text),
+            field,
             hint: hint.to_owned(),
             error: None,
             ask,
@@ -594,7 +610,7 @@ impl App {
         self.ask(tr("Footnote"), text.unwrap_or_default(), "", ask);
     }
 
-    fn select(&mut self, is: impl Fn(&Pick) -> bool) {
+    pub(crate) fn select(&mut self, is: impl Fn(&Pick) -> bool) {
         if let Some(Overlay::List(c)) = &mut self.overlay {
             let row = c.items.iter().position(|i| is(&i.pick));
             c.selected = row.unwrap_or(c.selected);
@@ -636,7 +652,7 @@ impl App {
 
     // ---- what the lists hold --------------------------------------------------------------------------
 
-    fn fill_list(&mut self) {
+    pub(crate) fn fill_list(&mut self) {
         let Some(Overlay::List(mut c)) = self.overlay.take() else {
             return;
         };
@@ -678,6 +694,7 @@ impl App {
             List::CodeLanguage(id) => (self.code_languages(*id, query), String::new()),
             List::Corrections(at, word) => self.corrections(*at, word),
             List::Settings => self.settings_items(),
+            List::Assistant => self.assistant_items(),
             List::Table(id) => (self.table_items(*id), String::new()),
             List::Image(id) => (self.image_items(*id), String::new()),
         };
@@ -958,6 +975,11 @@ impl App {
             .into_iter()
             .map(|(name, value, s)| item(name, value, Pick::Setting(s)))
             .collect();
+        items.push(item(
+            tr("Writing assistant…"),
+            self.assistant_host(),
+            Pick::AssistantSettings,
+        ));
         items.extend(self.spelling.words.iter().map(|w| {
             let label = format!("{} “{w}”", tr("Remove from the dictionary:"));
             item(label, "", Pick::RemoveWord(w.clone()))
@@ -1071,6 +1093,7 @@ impl App {
     // ---- keys and clicks ------------------------------------------------------------------------------
 
     pub(crate) fn move_in_list(&mut self, rows: isize) {
+        self.scroll_assistant(rows);
         if let Some(Overlay::List(c)) = &mut self.overlay {
             let last = c.items.len().saturating_sub(1);
             c.selected = c.selected.saturating_add_signed(rows).min(last);
@@ -1104,6 +1127,9 @@ impl App {
         let act = Act::for_key(k, false);
         if act == Some(Act::Paste) {
             self.run(Act::Paste, now);
+            return;
+        }
+        if self.assistant_key(k, now) {
             return;
         }
         if k.code == KeyCode::Esc {
@@ -1140,7 +1166,7 @@ impl App {
                 }
                 self.list_key(k, now);
             }
-            None => {}
+            Some(Overlay::Assistant(_) | Overlay::Feedback(_)) | None => {}
         }
     }
 
@@ -1260,6 +1286,8 @@ impl App {
                 self.fill_list();
             }
             Pick::Setting(s) => self.change_setting(s),
+            Pick::AssistantSettings => self.open_assistant_settings(),
+            Pick::ForgetServer => self.forget_server(),
             Pick::Align(b) => {
                 let next = match self.alignment(b) {
                     Some("left") => None,
@@ -1276,10 +1304,22 @@ impl App {
                     Ask::TableCaption(_) => tr("Caption of the table"),
                     Ask::ImageUrl(_) => tr("File or address of the image"),
                     Ask::ImageWidth(_) => tr("Width of the image"),
+                    Ask::AssistantServer => tr("Server address"),
+                    Ask::AssistantModel => tr("Model"),
+                    Ask::AssistantKey => tr("Key of the server"),
                     _ => tr("Label"),
                 };
                 let hint = match ask {
                     Ask::ImageWidth(_) => tr("50%, 8cm… Empty: its own size"),
+                    Ask::AssistantServer => tr(
+                        "Any server with an OpenAI-compatible API, on this computer or online, such as \
+http://localhost:11434/v1. When you run one of the assistant's commands, the text it works on is sent to this \
+server, and nothing else of your documents: not their names, their properties or the addresses of their links.",
+                    ),
+                    Ask::AssistantModel => tr("Its name on the server"),
+                    Ask::AssistantKey => {
+                        tr("Kept in the system's keyring, and sent to this server only.")
+                    }
                     _ => "",
                 };
                 self.ask(title, text, hint, ask);
@@ -1318,7 +1358,7 @@ impl App {
         self.fill_list();
     }
 
-    fn keep_settings(&mut self) {
+    pub(crate) fn keep_settings(&mut self) {
         let s = self.settings.clone();
         self.change_prefs(|p| {
             p.spelling_off = s.spelling_off;
@@ -1326,6 +1366,7 @@ impl App {
             p.typography = s.typography;
             p.focus_mode = s.focus_mode;
             p.typewriter = s.typewriter;
+            p.assistant = s.assistant;
         });
     }
 
@@ -1510,6 +1551,9 @@ impl App {
             Ask::WordGoal => {
                 let set = ed.set_word_goal(text, now);
                 return set.map_err(|e| property_error(&e).to_owned());
+            }
+            Ask::AssistantServer | Ask::AssistantModel | Ask::AssistantKey => {
+                return self.set_assistant(ask, text);
             }
             Ask::Language => {
                 let tag = text.trim();

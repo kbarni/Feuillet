@@ -2307,6 +2307,7 @@ dependencies = [
  "arboard",
  "chrono",
  "crossterm",
+ "feuillet-ai",
  "feuillet-core",
  "feuillet-interop",
  "feuillet-math",

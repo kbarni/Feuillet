@@ -16,9 +16,10 @@ use feuillet_core::sidebar::{Sidebar, Tab};
 use feuillet_core::typography::Options;
 use feuillet_core::{Document, Editor, Selection};
 use feuillet_store::session::{Session, Status};
-use feuillet_store::{History, Prefs, UiState};
+use feuillet_store::{History, Prefs, UiState, prefs};
 use ratatui::layout::Rect;
 
+use crate::assistant::Assistant;
 use crate::clipboard::Clipboard;
 use crate::files::{Side, no_trash};
 use crate::find::FindBar;
@@ -58,6 +59,8 @@ pub struct Settings {
     pub focus_mode: bool,
     /// The line being written stays in the middle.
     pub typewriter: bool,
+    /// The writing assistant's server.
+    pub assistant: prefs::Assistant,
 }
 
 /// Where things were drawn, for the mouse.
@@ -76,6 +79,8 @@ pub struct Areas {
     /// The rows of the open list, and the first one shown.
     pub list: Rect,
     pub list_top: usize,
+    /// The buttons of the assistant's windows.
+    pub buttons: [Rect; 4],
 }
 
 #[derive(Debug, Default)]
@@ -106,6 +111,7 @@ pub struct App {
     pub(crate) find: Option<FindBar>,
     pub(crate) links: Links,
     pub(crate) spelling: Spelling,
+    pub(crate) assistant: Assistant,
     pub(crate) wake: Wake,
     /// A message for the user, until the next key.
     notice: Option<String>,
@@ -140,6 +146,7 @@ impl App {
                 typography: p.typography,
                 focus_mode: p.focus_mode,
                 typewriter: p.typewriter,
+                assistant: p.assistant.clone(),
             });
         let mut app = Self {
             page: Page::new(Editor::new(Document::new())),
@@ -158,6 +165,7 @@ impl App {
             find: None,
             links: Links::default(),
             spelling: Spelling::default(),
+            assistant: Assistant::default(),
             wake: Wake::default(),
             notice: None,
             asked: None,
@@ -266,6 +274,7 @@ impl App {
         self.close_find();
         self.page = Page::new(editor);
         self.source = None;
+        self.assistant.feedback = None;
         self.session = session;
         self.has_doc = shown;
         self.asked = None;
@@ -317,8 +326,9 @@ impl App {
         self.update_links(Some(now));
         self.update_spelling();
         let listed = self.update_lists();
+        let answered = self.update_assistant();
         self.ask_about_file();
-        woken || listed || before != (self.status(), self.page.editor.doc().revision())
+        woken || listed || answered || before != (self.status(), self.page.editor.doc().revision())
     }
 
     /// Asks what to do when the document can't be saved because of its file, once for each time.
@@ -455,6 +465,7 @@ impl App {
                 match c {
                     _ if c.is_find() => self.run_find(c),
                     Command::Corrections | Command::NextMistake => self.run_spelling(c),
+                    _ if c.is_assistant() => self.run_assistant(c),
                     _ if self.ask_for_command(c) => {}
                     _ => self.page.run(c, now),
                 }
@@ -549,7 +560,10 @@ impl App {
                 self.mouse.clicks = if again { self.mouse.clicks % 3 + 1 } else { 1 };
                 self.mouse.last = Some((now, m.column, m.row));
                 if self.overlay.is_some() {
-                    if inside(self.areas.list) {
+                    let mut buttons = self.areas.buttons.iter();
+                    if let Some(i) = buttons.position(|b| inside(*b)) {
+                        self.press_assistant(i, now);
+                    } else if inside(self.areas.list) {
                         let row = usize::from(m.row - self.areas.list.y) + self.areas.list_top;
                         self.press_in_list(row, now);
                     }

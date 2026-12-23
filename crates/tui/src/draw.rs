@@ -16,11 +16,12 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Widget, Wrap};
 
 use crate::app::App;
+use crate::assistant::{Buttons, feedback_buttons};
 use crate::field::Field;
 use crate::find::options_text;
 use crate::keys::Act;
 use crate::layout::{Glyph, Sym, width};
-use crate::lists::{Chooser, List, Overlay, Pick, Prompt, Question};
+use crate::lists::{Chooser, DiffLine, List, Overlay, Pick, Prompt, Question};
 use crate::page::{Page, Row};
 use crate::panel::tab_columns;
 use crate::theme;
@@ -151,6 +152,7 @@ impl App {
             self.areas.handle = corner;
         }
         self.areas.list = Rect::default();
+        self.areas.buttons = Default::default();
         match self.overlay.take() {
             Some(Overlay::List(c)) => {
                 self.draw_list(f, &c);
@@ -163,6 +165,22 @@ impl App {
             Some(Overlay::Question(q)) => {
                 self.draw_question(f, &q);
                 self.overlay = Some(Overlay::Question(q));
+            }
+            Some(Overlay::Assistant(mut run)) => {
+                let current = run.is_current(self.page.editor.doc());
+                let (text, buttons) = (run.text(current), run.buttons(current));
+                let window = Window {
+                    title: &run.title(),
+                    note: run.note(),
+                    buttons: &buttons,
+                    selected: run.selected,
+                };
+                self.draw_answer(f, &window, &text, &mut run.scroll);
+                self.overlay = Some(Overlay::Assistant(run));
+            }
+            Some(Overlay::Feedback(selected)) => {
+                self.draw_feedback(f, selected);
+                self.overlay = Some(Overlay::Feedback(selected));
             }
             None => {}
         }
@@ -483,30 +501,12 @@ impl App {
         let Some(s) = &mut self.source else { return };
         let text = lay_out(&mut s.page, area);
         self.areas.text = text;
-        let ed = &s.page.editor;
-        let selected = ed.selection().range_in_block(ed.doc(), 0);
-        let rows = s.page.rows().iter().skip(s.page.scroll);
-        for (y, line) in rows.take(usize::from(area.height)).enumerate() {
-            let Some(line) = line.line() else { continue };
-            let buf = f.buffer_mut();
-            for d in &line.deco {
-                put(buf, text, d.x, y, &d.text, d.look.style());
+        draw_text(f.buffer_mut(), text, &s.page, |g| {
+            match s.is_syntax(g.start) {
+                true => theme::weak(),
+                false => Style::new(),
             }
-            for seg in &line.segs {
-                let mut x = seg.x;
-                for g in &seg.glyphs {
-                    let mut style = match s.is_syntax(g.start) {
-                        true => theme::weak(),
-                        false => Style::new(),
-                    };
-                    if selected.is_some_and(|(a, z, _)| a <= g.start && g.start < z) {
-                        style = style.patch(theme::selected());
-                    }
-                    put_glyph(buf, text, x, y, g, style);
-                    x += usize::from(g.width);
-                }
-            }
-        }
+        });
         if focused {
             put_cursor(f, text, &s.page);
         }
@@ -681,6 +681,119 @@ impl App {
         f.set_cursor_position(cursor);
     }
 
+    // ---- the writing assistant ------------------------------------------------------------------------
+
+    /// An answer, or what is said while there is none. `scroll` stops at the end of the text.
+    fn draw_answer(
+        &mut self,
+        f: &mut Frame<'_>,
+        window: &Window<'_>,
+        text: &[DiffLine],
+        scroll: &mut usize,
+    ) {
+        let all = f.area();
+        let w = 84.min(all.width);
+        let lines: Vec<DiffLine> = text
+            .iter()
+            .flat_map(|l| wrapped_line(l, usize::from(w.saturating_sub(4)).max(1)))
+            .collect();
+        let body = self.draw_window(f, window, column(lines.len()), w);
+        *scroll = (*scroll).min(lines.len().saturating_sub(usize::from(body.height)));
+        let rows = lines.iter().skip(*scroll).take(usize::from(body.height));
+        for (y, line) in rows.enumerate() {
+            let mut x = 0;
+            for (tag, text) in line {
+                let style = match tag {
+                    Tag::Same => Style::new(),
+                    // Never only a colour, as in the version history.
+                    Tag::Removed => theme::removed().crossed_out(),
+                    Tag::Added => theme::added().underlined(),
+                };
+                put(f.buffer_mut(), body, x, y, text, style);
+                x += width(text);
+            }
+        }
+    }
+
+    fn draw_feedback(&mut self, f: &mut Frame<'_>, selected: usize) {
+        let Some(mut feedback) = self.assistant.feedback.take() else {
+            return;
+        };
+        let window = Window {
+            title: &format!("{} {}", tr("Feedback of"), feedback.host),
+            note: tr("It is not part of the document, and is kept nowhere."),
+            buttons: &feedback_buttons(),
+            selected,
+        };
+        let body = self.draw_window(f, &window, u16::MAX, 94);
+        if body.width >= 10 && body.height > 0 {
+            let text = lay_out(&mut feedback.page, body);
+            draw_text(f.buffer_mut(), text, &feedback.page, |g| g.look.style());
+        }
+        self.assistant.feedback = Some(feedback);
+    }
+
+    /// A window with buttons under a text of `rows` lines. Returns the room for the text.
+    fn draw_window(&mut self, f: &mut Frame<'_>, window: &Window<'_>, rows: u16, w: u16) -> Rect {
+        let all = f.area();
+        let w = w.min(all.width);
+        // The buttons go on as many lines as they need.
+        let room = usize::from(w.saturating_sub(4));
+        let (mut x, mut y) = (0, 0);
+        let mut places = Vec::new();
+        for (name, _) in window.buttons {
+            let wide = width(name) + 4;
+            if x > 0 && x + wide > room {
+                (x, y) = (0, y + 1);
+            }
+            places.push((x, y, wide));
+            x += wide + 1;
+        }
+        let lines = if places.is_empty() { 0 } else { y + 1 };
+        let note = usize::from(!window.note.is_empty());
+        let foot = column(lines + note + usize::from(lines + note > 0));
+        let area = centred(all, w, rows.saturating_add(foot + 2));
+        let inner = frame(f, area, window.title);
+        // Where there is no room for everything, the buttons come first.
+        let foot = foot.min(inner.height);
+        let below = Rect {
+            y: inner.bottom() - foot,
+            height: foot,
+            ..inner
+        };
+        let buf = f.buffer_mut();
+        let first = usize::from(foot).saturating_sub(lines);
+        if note > 0 && first > 0 {
+            let note = cut(window.note, usize::from(inner.width));
+            put(buf, below, 0, first - 1, &note, theme::weak());
+        }
+        let mut cursor = (inner.x, inner.y);
+        for (i, ((name, _), (x, y, wide))) in window.buttons.iter().zip(places).enumerate() {
+            let on = i == window.selected;
+            let style = if on { theme::selected() } else { Style::new() };
+            let mark = if on { "›" } else { " " };
+            put(buf, below, x, first + y, &format!("{mark} {name}  "), style);
+            let at = Rect {
+                x: below.x + column(x),
+                y: below.y + column(first + y),
+                width: column(wide),
+                height: 1,
+            };
+            let at = at.intersection(below);
+            if on && !at.is_empty() {
+                cursor = (at.x, at.y);
+            }
+            if let Some(b) = self.areas.buttons.get_mut(i) {
+                *b = at;
+            }
+        }
+        f.set_cursor_position(cursor);
+        Rect {
+            height: inner.height - foot,
+            ..inner
+        }
+    }
+
     fn draw_question(&mut self, f: &mut Frame<'_>, q: &Question) {
         let all = f.area();
         let w = 64.min(all.width);
@@ -718,6 +831,78 @@ impl App {
         }
         let row = column(q.selected).min(list_h.saturating_sub(1));
         f.set_cursor_position((list.x, list.y + row));
+    }
+}
+
+/// What is around the text of one of the assistant's windows.
+struct Window<'a> {
+    title: &'a str,
+    note: &'a str,
+    buttons: &'a Buttons,
+    selected: usize,
+}
+
+/// A line cut into lines of `max` columns, after spaces where it can.
+fn wrapped_line(line: &DiffLine, max: usize) -> Vec<DiffLine> {
+    let tagged = |(tag, text): &(Tag, String)| {
+        let tag = *tag;
+        text.chars().map(move |c| (tag, c)).collect::<Vec<_>>()
+    };
+    let chars: Vec<(Tag, char)> = line.iter().flat_map(tagged).collect();
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < chars.len() {
+        let (mut to, mut wide, mut space) = (from, 0, None);
+        while let Some((_, c)) = chars.get(to) {
+            wide += width(c.encode_utf8(&mut [0; 4]));
+            if wide > max && to > from {
+                break;
+            }
+            to += 1;
+            if *c == ' ' {
+                space = Some(to);
+            }
+        }
+        if to < chars.len() {
+            to = space.unwrap_or(to);
+        }
+        let mut one = DiffLine::new();
+        for &(tag, c) in &chars[from..to] {
+            match one.last_mut() {
+                Some((t, text)) if *t == tag => text.push(c),
+                _ => one.push((tag, c.to_string())),
+            }
+        }
+        out.push(one);
+        from = to;
+    }
+    if out.is_empty() {
+        out.push(DiffLine::new());
+    }
+    out
+}
+
+/// A page that is only read, laid out for `area`.
+fn draw_text(buf: &mut Buffer, area: Rect, page: &Page, look: impl Fn(&Glyph) -> Style) {
+    let ed = &page.editor;
+    let rows = page.rows().iter().skip(page.scroll);
+    for (y, row) in rows.take(usize::from(area.height)).enumerate() {
+        let Some(line) = row.line() else { continue };
+        let selected = ed.selection().range_in_block(ed.doc(), row.block);
+        for d in &line.deco {
+            put(buf, area, row.indent() + d.x, y, &d.text, d.look.style());
+        }
+        for seg in &line.segs {
+            let mut x = row.indent() + seg.x;
+            for g in &seg.glyphs {
+                let mut style = look(g);
+                if selected.is_some_and(|(a, z, _)| a <= g.start && g.start < z) {
+                    style = style.patch(theme::selected());
+                }
+                put_glyph(buf, area, x, y, g, style);
+                x += usize::from(g.width);
+            }
+        }
     }
 }
 
@@ -803,7 +988,8 @@ fn draw_field(
     room: usize,
     field: &Field,
 ) -> usize {
-    let chars: Vec<char> = field.text.chars().collect();
+    let shown = |c: char| if field.secret { '•' } else { c };
+    let chars: Vec<char> = field.text.chars().map(shown).collect();
     let w = |c: &[char]| width(&c.iter().collect::<String>());
     let caret = field.caret.min(chars.len());
     let mut from = 0;

@@ -547,7 +547,7 @@ impl Command {
         )
     }
 
-    /// Whether this is a command of the writing assistant, which only the desktop app has.
+    /// Whether this is a command of the writing assistant.
     pub fn is_assistant(self) -> bool {
         matches!(
             self,

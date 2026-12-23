@@ -3,6 +3,7 @@
 //! so tests need no terminal.
 
 pub mod app;
+mod assistant;
 mod clipboard;
 mod complete;
 mod draw;

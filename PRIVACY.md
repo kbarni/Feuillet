@@ -179,7 +179,8 @@ belong to a provider you choose.
   follow it to another address. As with any request, the server sees your IP address, the time, and that the
   request comes from Feuillet. The window of the command shows the server's name.
 - **What comes back:** the answer is shown to you and changes the document only if you accept it; feedback never
-  changes it. It is kept in memory until you close its window or panel, or the document, and never on disk. *Cancel* closes the connection; text already sent can't be called back.
+  changes it. It is kept in memory until you close its window or panel, or the document, and never on disk (in the terminal, closing the window of
+  the feedback keeps it until you choose *Forget it* or close the document). *Cancel*, or Escape in the terminal, closes the connection; text already sent can't be called back.
 - **The key** is kept in your system's keyring, under *Feuillet* and the server's address, and is sent to that
   server only. If the environment variable `FEUILLET_API_KEY` is set, Feuillet uses its key instead, for whichever
   server you have set up, and keeps no copy.
@@ -204,8 +205,8 @@ including document names, text and properties. What happens to it there depends 
 give it a folder that holds only what you are willing to share with them.
 
 `feuillet-tui` is Feuillet in a terminal. It keeps the same data in the same places as the desktop app, and
-nothing else. It doesn't have the writing assistant. It makes no network request: images on the web are neither shown nor fetched, not even for an
-export. Following a web or mail link opens it in your default browser or mail program. Text you copy goes to your desktop's
+nothing else. Its only network requests are those of the [writing assistant](#writing-assistant), under the same
+rules and with the same server and key: images on the web are neither shown nor fetched, not even for an export. Following a web or mail link opens it in your default browser or mail program. Text you copy goes to your desktop's
 clipboard; where there is none (over SSH, for example), it is sent to the terminal, which can put it on the
 clipboard of the computer you are sitting at. The terminal receives everything shown on screen, and the
 document's name as the window title.

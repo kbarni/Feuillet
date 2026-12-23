@@ -88,7 +88,7 @@ impl App {
     }
 
     /// The open document's language: its own, else the one in the settings, else the system's.
-    fn document_language(&self) -> String {
+    pub(crate) fn document_language(&self) -> String {
         let own = props::language(self.page.editor.doc().front_matter.as_deref());
         own.or_else(|| self.settings.language.clone())
             .or_else(|| self.spelling.system.clone())

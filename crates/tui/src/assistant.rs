@@ -1,0 +1,603 @@
+//! The writing assistant (design §2.6, CLAUDE.md rule 22a): the window that says where the text goes and
+//! shows an answer before it changes anything, the feedback on a document, which is kept nowhere, and the
+//! server's settings. The request is [`feuillet_ai::Job`], on a thread of its own. Without a server, the
+//! commands open its settings and send nothing.
+
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use crossterm::event::{KeyCode, KeyEvent};
+use feuillet_ai::{
+    Address, Cancel, Job, Key, KeyStore, Outcome, Passage, Rewrite, Server, Task, Trouble,
+    VARIABLE, keyring_trouble,
+};
+use feuillet_core::diff::Tag;
+use feuillet_core::i18n::tr;
+use feuillet_core::keymap::Command;
+use feuillet_core::{Document, Editor};
+use feuillet_store::prefs;
+use feuillet_store::session::Page as _;
+
+use crate::app::{App, Wake};
+use crate::lists::{Ask, DiffLine, Item, List, Overlay, Pick, compared};
+use crate::page::Page;
+
+/// The assistant's keys, and what it said of the open document.
+#[derive(Debug, Default)]
+pub struct Assistant {
+    keys: KeyStore,
+    /// The key of the environment variable, used instead of the keyring's.
+    environment: Option<Key>,
+    /// Whether the keyring has a key for the server whose origin is given.
+    kept: Option<(String, KeyState)>,
+    pub feedback: Option<Feedback>,
+}
+
+#[derive(Debug)]
+enum KeyState {
+    Looking(Receiver<Result<bool, String>>),
+    Known(bool),
+    Failed,
+}
+
+/// What the server said of the document. Forgotten with it.
+#[derive(Debug)]
+pub struct Feedback {
+    pub host: String,
+    pub page: Page,
+    /// The same in Markdown, to copy.
+    text: String,
+}
+
+/// One command, from its request to what the user does with the answer.
+#[derive(Debug)]
+pub struct Run {
+    task: Task,
+    passage: Passage,
+    server: Server,
+    cancel: Cancel,
+    state: State,
+    /// The button Enter presses.
+    pub selected: usize,
+    /// The first line shown.
+    pub scroll: usize,
+}
+
+/// Closing the window, or the document, stops the request.
+impl Drop for Run {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+#[derive(Debug)]
+enum State {
+    /// May the whole document be sent to this server?
+    Permission,
+    Waiting(Receiver<Result<Outcome, Trouble>>),
+    Ready {
+        rewrite: Rewrite,
+        /// The passage with the answer, in Markdown.
+        text: String,
+        /// What it changes; empty when nothing.
+        lines: Vec<DiffLine>,
+    },
+    Failed(Trouble),
+}
+
+/// What a button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Close,
+    Send,
+    Accept,
+    Copy,
+    Settings,
+    Again,
+    Forget,
+}
+
+pub type Buttons = Vec<(&'static str, Choice)>;
+
+/// The buttons under the feedback.
+pub fn feedback_buttons() -> Buttons {
+    vec![
+        (tr("Back to the text"), Choice::Close),
+        (tr("Copy it"), Choice::Copy),
+        (tr("Ask again"), Choice::Again),
+        (tr("Forget it"), Choice::Forget),
+    ]
+}
+
+/// Runs `work` on a thread of its own; its result wakes the app.
+fn spawn<T: Send + 'static>(
+    wake: &Wake,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> std::io::Result<Receiver<T>> {
+    let (tx, rx) = channel();
+    let wake = wake.waker();
+    std::thread::Builder::new()
+        .name("assistant".to_owned())
+        .spawn(move || {
+            // Nobody listens any more after a cancellation.
+            let _ = tx.send(work());
+            wake();
+        })?;
+    Ok(rx)
+}
+
+fn plain(text: impl Into<String>) -> DiffLine {
+    vec![(Tag::Same, text.into())]
+}
+
+impl Run {
+    pub fn title(&self) -> String {
+        format!("{} · {}", self.task.name(), self.server.address.host())
+    }
+
+    /// Said under the text.
+    pub fn note(&self) -> &'static str {
+        if self.passage.leaves_out() {
+            tr("Tables, code, formulas and pictures are not sent.")
+        } else {
+            ""
+        }
+    }
+
+    /// Whether the passage is still in the document as it was sent.
+    pub fn is_current(&self, doc: &Document) -> bool {
+        self.passage.is_current(doc)
+    }
+
+    pub fn buttons(&self, current: bool) -> Buttons {
+        match &self.state {
+            State::Permission => {
+                vec![(tr("Send it"), Choice::Send), (tr("Cancel"), Choice::Close)]
+            }
+            // Only Escape: Enter must not be a key the user is about to press when the answer comes.
+            State::Waiting(_) => vec![],
+            State::Failed(t) if t.is_about_settings() => vec![
+                (tr("Close"), Choice::Close),
+                (tr("Settings"), Choice::Settings),
+            ],
+            State::Failed(_) => vec![(tr("Close"), Choice::Close)],
+            State::Ready { lines, .. } if lines.is_empty() => {
+                vec![(tr("Close"), Choice::Close)]
+            }
+            State::Ready { .. } => {
+                let accept = current.then(|| (tr("Accept"), Choice::Accept));
+                let others = [
+                    (tr("Copy the answer"), Choice::Copy),
+                    (tr("Reject"), Choice::Close),
+                ];
+                accept.into_iter().chain(others).collect()
+            }
+        }
+    }
+
+    /// The text of the window.
+    pub fn text(&self, current: bool) -> Vec<DiffLine> {
+        let host = self.server.address.host();
+        match &self.state {
+            State::Permission => vec![
+                plain(format!(
+                    "{} {host}?",
+                    tr("Send the text of the whole document to")
+                )),
+                plain(tr(
+                    "Its name, its properties and the addresses of its links are not sent. You won't be asked \
+again for this server.",
+                )),
+            ],
+            State::Waiting(_) => vec![
+                plain(format!("{} {host}…", tr("Waiting for the answer of"))),
+                plain(tr("Escape cancels.")),
+            ],
+            State::Failed(t) => vec![plain(t.message(&host))],
+            State::Ready { lines, .. } if lines.is_empty() => vec![plain(match self.task {
+                Task::Correct => tr("Nothing to correct."),
+                _ => tr("No change proposed."),
+            })],
+            State::Ready { lines, .. } => {
+                let changed = (!current).then(|| {
+                    plain(tr(
+                        "This text has changed since: the answer can only be copied.",
+                    ))
+                });
+                changed.into_iter().chain(lines.iter().cloned()).collect()
+            }
+        }
+    }
+
+    fn send(&mut self, assistant: &Assistant, language: String, wake: &Wake) {
+        let job = Job {
+            task: self.task,
+            passage: self.passage.clone(),
+            language,
+            server: self.server.clone(),
+            keys: assistant.keys.clone(),
+            environment: assistant.environment.clone(),
+            cancel: self.cancel.clone(),
+        };
+        self.selected = 0;
+        self.state = match spawn(wake, move || job.run()) {
+            Ok(rx) => State::Waiting(rx),
+            Err(e) => State::Failed(Trouble::NoThread(e.to_string())),
+        };
+    }
+
+    /// What came, if anything did.
+    fn poll(&mut self) -> Option<Result<Outcome, Trouble>> {
+        let State::Waiting(rx) = &self.state else {
+            return None;
+        };
+        match rx.try_recv() {
+            Ok(came) => Some(came),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(Trouble::Unusable)),
+        }
+    }
+}
+
+impl App {
+    /// Where the assistant's keys are; without this there are none (tests).
+    pub fn set_assistant_keys(&mut self, keys: KeyStore, environment: Option<Key>) {
+        self.assistant.keys = keys;
+        self.assistant.environment = environment;
+    }
+
+    // ---- the commands ---------------------------------------------------------------------------------
+
+    pub(crate) fn run_assistant(&mut self, cmd: Command) {
+        let task = match cmd {
+            Command::AssistantCorrect => Task::Correct,
+            Command::AssistantReformulate => Task::Reformulate,
+            Command::AssistantDevelop => Task::Develop,
+            Command::AssistantFeedback => Task::Feedback,
+            _ => return,
+        };
+        if task == Task::Feedback && self.assistant.feedback.is_some() {
+            // Back to what was said; it has a button to ask again.
+            self.overlay = Some(Overlay::Feedback(0));
+        } else {
+            self.start_assistant(task);
+        }
+    }
+
+    fn start_assistant(&mut self, task: Task) {
+        let settings = &self.settings.assistant;
+        let Some(server) = Server::new(&settings.address, &settings.model) else {
+            self.open_assistant_settings();
+            return;
+        };
+        let ed = &self.page.editor;
+        let passage = if task.rewrites() {
+            Passage::new(ed.doc(), ed.selection())
+        } else {
+            Passage::document(ed.doc())
+        };
+        let Some(passage) = passage else {
+            self.say(tr("There is no text here for the assistant to work on."));
+            return;
+        };
+        let agreed = settings.whole_documents == server.address.origin();
+        let ask = passage.is_whole_document() && !agreed;
+        self.page.popup = None;
+        let mut run = Run {
+            task,
+            passage,
+            server,
+            cancel: Cancel::default(),
+            state: State::Permission,
+            // "Cancel": the key that ran the command must not send a document by being pressed twice.
+            selected: 1,
+            scroll: 0,
+        };
+        if !ask {
+            run.send(&self.assistant, self.document_language(), &self.wake);
+        }
+        self.overlay = Some(Overlay::Assistant(Box::new(run)));
+    }
+
+    /// Takes in what came from the threads. Returns whether something did.
+    pub(crate) fn update_assistant(&mut self) -> bool {
+        let looked = self.update_key();
+        let Some(Overlay::Assistant(run)) = &mut self.overlay else {
+            return looked;
+        };
+        let Some(came) = run.poll() else {
+            return looked;
+        };
+        run.state = match came {
+            Ok(Outcome::Comments(blocks, text)) => {
+                let mut page = Page::new(Editor::new(Document::from_blocks(blocks)));
+                page.read_only = true;
+                self.assistant.feedback = Some(Feedback {
+                    host: run.server.address.host(),
+                    page,
+                    text,
+                });
+                self.overlay = Some(Overlay::Feedback(0));
+                return true;
+            }
+            Ok(Outcome::Rewrite(rewrite, text)) => {
+                let before = run.passage.before();
+                let lines = if before == text {
+                    Vec::new()
+                } else {
+                    compared(&before, &text)
+                };
+                State::Ready {
+                    rewrite,
+                    text,
+                    lines,
+                }
+            }
+            Err(t) => State::Failed(t),
+        };
+        true
+    }
+
+    // ---- the windows ----------------------------------------------------------------------------------
+
+    /// The buttons of the open window, and the one selected.
+    fn assistant_buttons(&mut self) -> Option<(Buttons, &mut usize)> {
+        match &mut self.overlay {
+            Some(Overlay::Assistant(run)) => {
+                let current = run.is_current(self.page.editor.doc());
+                Some((run.buttons(current), &mut run.selected))
+            }
+            Some(Overlay::Feedback(selected)) => Some((feedback_buttons(), selected)),
+            _ => None,
+        }
+    }
+
+    /// Keys while one of the assistant's windows is open. Returns whether one is.
+    pub(crate) fn assistant_key(&mut self, k: &KeyEvent, now: f64) -> bool {
+        let Some((buttons, selected)) = self.assistant_buttons() else {
+            return false;
+        };
+        let n = buttons.len();
+        match k.code {
+            KeyCode::Esc => {
+                self.overlay = None;
+                self.say_kept();
+            }
+            KeyCode::Left | KeyCode::BackTab if n > 0 => *selected = (*selected + n - 1) % n,
+            KeyCode::Right | KeyCode::Tab if n > 0 => *selected = (*selected + 1) % n,
+            KeyCode::Enter => {
+                let i = *selected;
+                self.press_assistant(i, now);
+            }
+            KeyCode::Up => self.scroll_assistant(-1),
+            KeyCode::Down => self.scroll_assistant(1),
+            KeyCode::PageUp => self.scroll_assistant(-10),
+            KeyCode::PageDown => self.scroll_assistant(10),
+            KeyCode::Home => self.scroll_assistant(isize::MIN),
+            KeyCode::End => self.scroll_assistant(isize::MAX),
+            _ => {}
+        }
+        true
+    }
+
+    /// Scrolls the text of the open window; drawing it knows where it ends.
+    pub(crate) fn scroll_assistant(&mut self, by: isize) {
+        match (&mut self.overlay, &mut self.assistant.feedback) {
+            (Some(Overlay::Assistant(run)), _) => {
+                run.scroll = run.scroll.saturating_add_signed(by);
+            }
+            (Some(Overlay::Feedback(_)), Some(f)) => f.page.scroll_by(by),
+            _ => {}
+        }
+    }
+
+    /// The feedback stays when its window closes: say how to come back to it.
+    fn say_kept(&mut self) {
+        if self.assistant.feedback.is_some() && self.overlay.is_none() {
+            self.say(tr(
+                "The feedback is there until you close the document: the same command shows it again.",
+            ));
+        }
+    }
+
+    pub(crate) fn press_assistant(&mut self, button: usize, now: f64) {
+        let Some((buttons, _)) = self.assistant_buttons() else {
+            return;
+        };
+        let Some(&(_, choice)) = buttons.get(button) else {
+            return;
+        };
+        match self.overlay.take() {
+            Some(Overlay::Assistant(run)) => self.finish_run(run, choice, now),
+            Some(Overlay::Feedback(_)) => match choice {
+                Choice::Copy => {
+                    if let Some(f) = &self.assistant.feedback {
+                        self.clipboard.copy(f.text.trim_end().to_owned());
+                        self.say(tr("Copied."));
+                    }
+                    self.overlay = Some(Overlay::Feedback(button));
+                }
+                Choice::Again => self.start_assistant(Task::Feedback),
+                Choice::Forget => self.assistant.feedback = None,
+                _ => self.say_kept(),
+            },
+            other => self.overlay = other,
+        }
+    }
+
+    fn finish_run(&mut self, mut run: Box<Run>, choice: Choice, now: f64) {
+        match (choice, &run.state) {
+            (Choice::Send, _) => {
+                self.settings.assistant.whole_documents = run.server.address.origin();
+                self.keep_settings();
+                run.send(&self.assistant, self.document_language(), &self.wake);
+                self.overlay = Some(Overlay::Assistant(run));
+            }
+            (Choice::Accept, State::Ready { rewrite, .. }) => {
+                let doc = self.page.editor.doc();
+                if let Some(blocks) = run.passage.applied(doc, rewrite) {
+                    let properties = doc.front_matter.clone();
+                    self.page.replace_document(blocks, properties, now);
+                    self.page.after_edit();
+                }
+            }
+            (Choice::Copy, State::Ready { text, .. }) => {
+                self.clipboard.copy(text.trim_end().to_owned());
+                self.say(tr("Copied."));
+            }
+            (Choice::Settings, _) => self.open_assistant_settings(),
+            _ => {}
+        }
+    }
+
+    // ---- the settings ---------------------------------------------------------------------------------
+
+    pub(crate) fn open_assistant_settings(&mut self) {
+        self.look_for_key();
+        self.open_list(tr("Writing assistant"), false, List::Assistant);
+    }
+
+    /// The server's host, for the list of settings.
+    pub(crate) fn assistant_host(&self) -> String {
+        let s = &self.settings.assistant;
+        Server::new(&s.address, &s.model).map_or_else(|| tr("off").to_owned(), |s| s.address.host())
+    }
+
+    /// The rows of the assistant's settings, and what is said under them.
+    pub(crate) fn assistant_items(&self) -> (Vec<Item>, String) {
+        let s = &self.settings.assistant;
+        let ask = |ask: Ask, text: &str| Pick::Ask(Box::new((ask, text.to_owned())));
+        let mut items = vec![
+            Item::new(
+                tr("Server address"),
+                s.address.clone(),
+                ask(Ask::AssistantServer, &s.address),
+            ),
+            Item::new(
+                tr("Model"),
+                s.model.clone(),
+                ask(Ask::AssistantModel, &s.model),
+            ),
+        ];
+        if let Ok(address) = Address::parse(&s.address) {
+            let origin = address.origin();
+            let state = self.assistant.kept.as_ref();
+            let state = state.filter(|(o, _)| *o == origin).map(|(_, s)| s);
+            items.push(if self.assistant.environment.is_some() {
+                let from = format!("{} {VARIABLE}", tr("read from the variable"));
+                Item::new(tr("Key"), from, Pick::Nothing)
+            } else {
+                let kept = match state {
+                    Some(KeyState::Known(true)) => tr("in the system's keyring"),
+                    Some(KeyState::Looking(_)) => tr("looking in the system's keyring…"),
+                    Some(KeyState::Failed) => tr("the system's keyring can't be used"),
+                    Some(KeyState::Known(false)) | None => tr("none"),
+                };
+                let name = tr("Key, if the server needs one");
+                Item::new(name, kept, ask(Ask::AssistantKey, ""))
+            });
+        }
+        if !s.address.is_empty() {
+            let forget = tr("Forget this server and its key");
+            items.push(Item::new(forget, "", Pick::ForgetServer));
+        }
+        let note = tr("Off without a server. Only the text a command works on is sent.");
+        (items, note.to_owned())
+    }
+
+    /// What was typed for one of the rows.
+    pub(crate) fn set_assistant(&mut self, ask: &Ask, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        match ask {
+            Ask::AssistantServer => {
+                // A refused address is not kept: it may hold a password.
+                if !text.is_empty() {
+                    Address::parse(text).map_err(|e| e.message().to_owned())?;
+                }
+                text.clone_into(&mut self.settings.assistant.address);
+                self.keep_settings();
+            }
+            Ask::AssistantModel => {
+                text.clone_into(&mut self.settings.assistant.model);
+                self.keep_settings();
+            }
+            _ => {
+                let key = Key::new(text).ok_or_else(|| {
+                    tr("A key is letters, digits and signs, without spaces.").to_owned()
+                })?;
+                if let Ok(address) = Address::parse(&self.settings.assistant.address) {
+                    self.in_keyring(&address, move |keys, a| {
+                        keys.set(a, Some(&key)).map(|()| true)
+                    });
+                }
+            }
+        }
+        self.open_assistant_settings();
+        self.select(|p| matches!(p, Pick::Ask(a) if a.0 == *ask));
+        Ok(())
+    }
+
+    pub(crate) fn forget_server(&mut self) {
+        if let Ok(address) = Address::parse(&self.settings.assistant.address) {
+            self.in_keyring(&address, |keys, a| keys.set(a, None).map(|()| false));
+        }
+        self.settings.assistant = prefs::Assistant::default();
+        self.keep_settings();
+        self.open_assistant_settings();
+    }
+
+    /// Looks whether the server has a key, once for each server: the keyring may ask the user to unlock it.
+    fn look_for_key(&mut self) {
+        let Ok(address) = Address::parse(&self.settings.assistant.address) else {
+            return;
+        };
+        let origin = address.origin();
+        let known = self.assistant.kept.as_ref().is_some_and(|k| k.0 == origin);
+        if !known && self.assistant.environment.is_none() {
+            self.in_keyring(&address, |keys, a| keys.get(a).map(|k| k.is_some()));
+        }
+    }
+
+    /// Works with the keyring on a thread. The result is whether it holds a key for this server then.
+    fn in_keyring(
+        &mut self,
+        address: &Address,
+        work: impl FnOnce(&KeyStore, &Address) -> Result<bool, String> + Send + 'static,
+    ) {
+        let (keys, address) = (self.assistant.keys.clone(), address.clone());
+        let origin = address.origin();
+        let state = match spawn(&self.wake, move || work(&keys, &address)) {
+            Ok(rx) => KeyState::Looking(rx),
+            Err(e) => {
+                self.say(keyring_trouble(&e.to_string()));
+                KeyState::Failed
+            }
+        };
+        self.assistant.kept = Some((origin, state));
+    }
+
+    fn update_key(&mut self) -> bool {
+        let Some((_, state)) = &mut self.assistant.kept else {
+            return false;
+        };
+        let KeyState::Looking(rx) = state else {
+            return false;
+        };
+        let error = match rx.try_recv() {
+            Ok(Ok(there)) => {
+                *state = KeyState::Known(there);
+                None
+            }
+            Ok(Err(e)) => Some(e),
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Some(String::new()),
+        };
+        if let Some(e) = error {
+            *state = KeyState::Failed;
+            self.say(keyring_trouble(&e));
+        }
+        if matches!(&self.overlay, Some(Overlay::List(c)) if matches!(c.list, List::Assistant)) {
+            self.fill_list();
+        }
+        true
+    }
+}

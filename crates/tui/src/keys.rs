@@ -22,15 +22,9 @@ pub enum Act {
 
 const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
-/// Whether the command is built here: the writing assistant is not.
-fn is_built(c: Command) -> bool {
-    !c.is_assistant()
-}
-
 /// Every command, in the palette's order.
 pub fn all() -> impl Iterator<Item = Act> {
-    let commands = ALL.into_iter().filter(|c| is_built(*c));
-    commands.map(Act::Core).chain(OWN)
+    ALL.into_iter().map(Act::Core).chain(OWN)
 }
 
 /// The second keys.
@@ -60,7 +54,8 @@ const ALTERNATES: [(Command, char); 24] = [
     (Command::ToggleOutline, 'O'),
     (Command::ToggleProperties, 'P'),
 ];
-const MORE_ALTERNATES: [(Command, char); 5] = [
+const MORE_ALTERNATES: [(Command, char); 6] = [
+    (Command::AssistantCorrect, 'G'),
     (Command::SourceView, 'S'),
     (Command::History, 'Y'),
     (Command::Settings, ','),
@@ -170,9 +165,7 @@ impl Act {
                 .find(|a| a.shortcut() == Some(s))
                 .or_else(|| {
                     let mut extra = ALIASES.iter();
-                    extra
-                        .find(|(c, a)| *a == s && is_built(*c))
-                        .map(|(c, _)| Act::Core(*c))
+                    extra.find(|(_, a)| *a == s).map(|(c, _)| Act::Core(*c))
                 })
                 .or_else(|| {
                     let mut all = ALL.into_iter();

@@ -91,6 +91,10 @@ fn start(path: Option<PathBuf>) -> App {
     app.trash = feuillet_store::move_to_trash;
     app.open_url = |url| open::that_detached(url);
     app.set_spelling(Places::system());
+    app.set_assistant_keys(
+        feuillet_ai::KeyStore::System,
+        feuillet_ai::Key::from_environment(),
+    );
     if let Some(path) = feuillet_store::UiState::default_path("terminal.txt") {
         app.set_ui_state(path);
     }

@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+feuillet-ai.workspace = true
 feuillet-core.workspace = true
 feuillet-md.workspace = true
 feuillet-store.workspace = true

@@ -3,18 +3,31 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use feuillet_core::text;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Field {
     pub text: String,
     /// In chars.
     pub caret: usize,
+    /// A key is typed: it is never shown.
+    pub secret: bool,
+}
+
+impl std::fmt::Debug for Field {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = if self.secret { "…" } else { &self.text };
+        f.debug_tuple("Field").field(&text).finish()
+    }
 }
 
 impl Field {
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
         let caret = text::char_len(&text);
-        Self { text, caret }
+        Self {
+            text,
+            caret,
+            secret: false,
+        }
     }
 
     pub fn insert(&mut self, s: &str) {

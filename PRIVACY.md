@@ -25,7 +25,12 @@ you have unsaved edits, Feuillet doesn't overwrite it: it asks which version to 
 
 Exporting (for example to a Word document) writes only the file you name in the save dialog. Importing a
 file reads it and creates a new `.md` document in your library folder (or next to the open document), under a
-name no other file uses; the imported file itself is not changed. Exported files carry the document's
+name no other file uses; the imported file itself is not changed. Its pictures are copied, as they are, to the
+`attachments/` folder next to the new document, named after the imported file; pasting formatted text does the
+same with the pictures it holds, as `image.png` (or the picture's own type). A web page's picture files are read
+only from the folder the page is in, and not at all when pasting. A picture on the web stays a link: it is
+loaded from its site when the document shows it, as any image on the web (below). One-dot pictures, which web
+pages use to track their readers, are left out. Exported files carry the document's
 title, author and tags from its properties (Word and OpenDocument files also its description and date), in
 the format's own place for them: document properties, the web page's `<head>`, or the PDF information of a
 LaTeX file; an e-book (EPUB) also records the date and time of the export, which the format requires.

@@ -303,7 +303,8 @@ fn html_harness(blocks: Vec<NewBlock>, html: &str) -> Harness<'static, App> {
 
 const WEB: &str = "<html><body><!--StartFragment--><h2>Résultats</h2><p>Du <b>gras</b> et un \
                    <a href=\"https://example.org/\">lien</a>.</p><ul><li>un</li><li>deux</li></ul>\
-                   <p><img src=\"https://example.org/x.png\" alt=\"x\"></p><!--EndFragment--></body></html>";
+                   <p><img src=\"https://example.org/x.png\" alt=\"x\"></p>\
+                   <p><img src=\"file:///photos/y.png\" alt=\"y\"></p><!--EndFragment--></body></html>";
 
 #[test]
 fn pasting_html_from_a_browser_makes_blocks_and_says_what_it_left_out() {
@@ -322,6 +323,12 @@ fn pasting_html_from_a_browser_makes_blocks_and_says_what_it_left_out() {
             .any(|s| s.mark == Mark::Link("https://example.org/".into()))
     );
     assert!(matches!(block(&h, 2).kind, BlockKind::ListItem { .. }));
+    // A picture on the web stays a link to it; a file on this computer isn't read.
+    assert!(
+        matches!(&block(&h, 4).kind, BlockKind::Image { url, .. } if url == "https://example.org/x.png"),
+        "{:?}",
+        block(&h, 4).kind
+    );
     assert!(
         h.state().notice().is_some_and(|n| n.contains("images (1)")),
         "{:?}",

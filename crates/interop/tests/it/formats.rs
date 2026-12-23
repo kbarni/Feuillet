@@ -90,7 +90,7 @@ fn word_opendocument_and_web_pages_are_the_formats_imported() {
     assert!(Format::Docx.imports() && Format::Odt.imports() && Format::Html.imports());
     for format in [Format::Pdf, Format::Latex, Format::Epub] {
         assert!(!format.imports());
-        assert!(import(b"anything", format).is_err());
+        assert!(import(b"anything", format, &mut feuillet_interop::NoPictures).is_err());
     }
 }
 
@@ -112,7 +112,12 @@ fn table_columns_keep_their_alignment() -> Result<(), Box<dyn std::error::Error>
     let doc = feuillet_md::read(md);
     let none = |_: &str| None;
     for format in [Format::Docx, Format::Odt] {
-        let back = import(&export(&doc, format, &none)?.bytes, format)?.doc;
+        let back = import(
+            &export(&doc, format, &none)?.bytes,
+            format,
+            &mut feuillet_interop::NoPictures,
+        )?
+        .doc;
         assert_eq!(back.first().kind, doc.first().kind, "{format:?}");
     }
     // On a PDF page, a short text moves right when its wide column is centred or on the right.

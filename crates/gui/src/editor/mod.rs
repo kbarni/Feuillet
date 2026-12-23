@@ -20,6 +20,7 @@ mod pictures;
 mod table;
 mod widgets;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use egui::text::{CCursor, CharIndex};
@@ -33,6 +34,7 @@ use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Sel
 
 use crate::commands::Command;
 use crate::i18n::tr;
+use crate::interop::{Attached, losses_text};
 use crate::theme::Tokens;
 pub use image::Desk;
 use image::ImageState;
@@ -931,10 +933,22 @@ impl EditorView {
         self.editor.insert_text(s, now);
     }
 
-    /// Inserts HTML as blocks, and says what it couldn't bring in. `false` (nothing inserted) when it
+    /// Inserts HTML as blocks, its pictures copied to the attachments, and says what it couldn't bring in. `false` (nothing inserted) when it
     /// holds only plain paragraphs: the text is pasted instead, as typed.
     fn paste_html(&mut self, html: &str, now: f64) -> bool {
-        let imported = feuillet_interop::import_html(html);
+        let dir = self.pictures.dir().map(Path::to_path_buf);
+        let imported = match &dir {
+            // The files a copied page names on this computer are not read.
+            Some(dir) => feuillet_interop::import_html(
+                html,
+                &mut Attached {
+                    dir,
+                    name: "image",
+                    from: None,
+                },
+            ),
+            None => feuillet_interop::import_html(html, &mut feuillet_interop::NoPictures),
+        };
         // Tables and code come as Markdown source: read them into blocks.
         let doc = &feuillet_md::read(&feuillet_md::write(&imported.doc));
         let simple = doc
@@ -953,24 +967,8 @@ impl EditorView {
         if !blocks.is_empty() {
             self.editor.insert_fragment(&blocks, now);
         }
-        let l = &imported.losses;
-        let lost = l.images + l.equations + l.objects;
-        if lost > 0 {
-            let mut parts = Vec::new();
-            if l.images > 0 {
-                parts.push(format!("{} ({})", tr("images"), l.images));
-            }
-            if l.equations > 0 {
-                parts.push(format!(
-                    "{} ({})",
-                    tr("equations, kept as text"),
-                    l.equations
-                ));
-            }
-            if l.objects > 0 {
-                parts.push(format!("{} ({})", tr("other objects"), l.objects));
-            }
-            self.notice = Some(format!("{} {}.", tr("Not pasted:"), parts.join(", ")));
+        if let Some(lost) = losses_text(tr("Not pasted:"), &imported.losses) {
+            self.notice = Some(lost);
         }
         true
     }

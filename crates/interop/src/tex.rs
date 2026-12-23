@@ -1,8 +1,9 @@
 //! LaTeX formulas put in terms craft-math reads (for Word, OpenDocument and MathML): it knows fewer
 //! commands than our own translator, and drops the font of `\mathbb{R}` or `\mathbf{x}`.
 
-use craft_math::math::{MScr, math_alnum, to_linear};
+use craft_math::math::{MAX_DEPTH, MNode, MScr, math_alnum, to_linear};
 use craft_math::math_latex::parse_latex;
+use craft_math::math_tree;
 
 /// A formula in craft's linear format; `None` when something in it has no equivalent there. The formula
 /// is one our translator accepts, so its groups are balanced and not nested too deep.
@@ -15,8 +16,64 @@ pub fn linear(tex: &str, multiline: bool) -> Option<String> {
     if multiline {
         simple = format!("\\begin{{aligned}}{simple}\\end{{aligned}}");
     }
-    let linear = to_linear(&parse_latex(&simple));
+    let linear = to_linear(&bracketed(parse_latex(&simple), 0));
     (!linear.contains('\\')).then_some(linear)
+}
+
+/// The linear format drops the brackets around a whole operand (`∏(1-x)` reads back as `∏ 1-x`): those that
+/// are part of the formula are doubled.
+fn bracketed(mut nodes: Vec<MNode>, depth: usize) -> Vec<MNode> {
+    if depth >= MAX_DEPTH {
+        return nodes;
+    }
+    for n in &mut nodes {
+        let operand = !matches!(
+            n,
+            MNode::Delim { .. } | MNode::Matrix { .. } | MNode::EqArr { .. }
+        );
+        let script = matches!(n, MNode::Script { .. });
+        for i in 0..math_tree::child_count(n) {
+            let Some(child) = math_tree::child_mut(n, i) else {
+                continue;
+            };
+            let mut inner = bracketed(std::mem::take(child), depth + 1);
+            // The base of a script keeps its own.
+            if operand
+                && !(i == 0 && script)
+                && let [
+                    MNode::Delim {
+                        beg: Some('('),
+                        end: Some(')'),
+                        elems,
+                        ..
+                    },
+                ] = &mut inner[..]
+                && elems.len() == 1
+            {
+                let whole = MNode::Delim {
+                    beg: Some('('),
+                    end: Some(')'),
+                    sep: None,
+                    grow: true,
+                    shp_match: false,
+                    elems: std::mem::take(elems),
+                };
+                *elems = vec![vec![whole]];
+            }
+            *child = inner;
+        }
+    }
+    nodes
+}
+
+/// Whether what comes next is the bracket of a `\left` or a `\big`.
+fn after_size(tex: &str) -> bool {
+    let tex = tex.trim_end();
+    let name = tex.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let command = &tex[name.len()..];
+    name.ends_with('\\')
+        && (["left", "right", "middle"].contains(&command)
+            || command.to_ascii_lowercase().starts_with("big"))
 }
 
 /// The font a command sets: bold, italic, script. `None` for a command that sets none.
@@ -49,10 +106,49 @@ impl Simplifier {
                     out.push_str(&self.command(&name));
                 }
                 '%' => self.comment(),
+                // As a pair, so that craft takes `(x_i + 1)` whole as what `\sum` applies to.
+                '(' if !after_size(&out) => match self.closing() {
+                    Some(end) => {
+                        let inner: String = self.chars[self.i..end].iter().collect();
+                        self.i = end + 1;
+                        out.push_str(&format!("\\left({}\\right)", simplified(&inner)));
+                    }
+                    None => out.push(c),
+                },
                 c => out.push(c),
             }
         }
         out
+    }
+
+    /// Where the parenthesis just read closes, in the same group and cell.
+    fn closing(&self) -> Option<usize> {
+        let (mut groups, mut open) = (0usize, 0usize);
+        let mut i = self.i;
+        while let Some(&c) = self.chars.get(i) {
+            match c {
+                '\\' => {
+                    let rest = &self.chars[i + 1..];
+                    let sized = ["left", "right", "middle", "begin", "end", "\\"];
+                    if sized
+                        .iter()
+                        .any(|s| rest.iter().take(s.len()).copied().eq(s.chars()))
+                    {
+                        return None;
+                    }
+                    i += 1;
+                }
+                '%' | '&' => return None,
+                '{' => groups += 1,
+                '}' => groups = groups.checked_sub(1)?,
+                '(' if groups == 0 => open += 1,
+                ')' if groups == 0 && open == 0 => return Some(i),
+                ')' if groups == 0 => open -= 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        None
     }
 
     fn comment(&mut self) {
@@ -135,6 +231,15 @@ impl Simplifier {
                 }
                 self.argument();
                 String::new()
+            }
+            // As columns, which every format sets apart.
+            "begin" | "end" => {
+                let env = self.argument();
+                match (name, env.as_str()) {
+                    ("begin", "cases") => "\\left\\{\\begin{matrix}".to_owned(),
+                    ("end", "cases") => "\\end{matrix}\\right.".to_owned(),
+                    _ => format!("\\{name}{{{env}}}"),
+                }
             }
             "nonumber" | "notag" => String::new(),
             "text" | "textrm" | "textnormal" | "textup" | "mbox" | "hbox" | "textbf" | "textit"

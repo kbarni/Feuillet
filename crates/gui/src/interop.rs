@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use feuillet_interop::{Format, Losses, Problem};
+use feuillet_interop::{Format, Losses, Pictures, Problem};
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -106,16 +106,6 @@ impl App {
             self.set_notice(fail(tr("this kind of file can't be imported").to_owned()));
             return None;
         };
-        let imported = std::fs::read(path)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| feuillet_interop::import(&bytes, format).map_err(|e| e.to_string()));
-        let imported = match imported {
-            Ok(i) => i,
-            Err(e) => {
-                self.set_notice(fail(e));
-                return None;
-            }
-        };
         let dir = self
             .library_root()
             .or_else(|| {
@@ -127,6 +117,23 @@ impl App {
             || tr("Imported").to_owned(),
             |s| s.to_string_lossy().into_owned(),
         );
+        let mut pictures = Attached {
+            dir: &dir,
+            name: &stem,
+            from: path.parent(),
+        };
+        let imported = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                feuillet_interop::import(&bytes, format, &mut pictures).map_err(|e| e.to_string())
+            });
+        let imported = match imported {
+            Ok(i) => i,
+            Err(e) => {
+                self.set_notice(fail(e));
+                return None;
+            }
+        };
         let dest = feuillet_store::free_name(&dir, &stem);
         let text = feuillet_md::write(&imported.doc);
         if let Err(e) = feuillet_store::write_atomic(&dest, text.as_bytes()) {
@@ -140,12 +147,34 @@ impl App {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut msg = format!("{} {name}.", tr("Imported as"));
-        if let Some(lost) = losses_text(&imported.losses) {
+        if let Some(lost) = losses_text(tr("Not imported:"), &imported.losses) {
             msg.push(' ');
             msg.push_str(&lost);
         }
         self.set_notice(msg);
         Some(dest)
+    }
+}
+
+/// Keeps the pictures of an imported or pasted document in the attachments of the document in `dir`.
+pub(crate) struct Attached<'a> {
+    pub dir: &'a Path,
+    /// What the files are named after.
+    pub name: &'a str,
+    /// The folder of the page being imported, whose pictures are files next to it; `None` reads none.
+    pub from: Option<&'a Path>,
+}
+
+impl Pictures for Attached<'_> {
+    fn load(&self, path: &str) -> Option<Vec<u8>> {
+        feuillet_interop::load_from(self.from?)(path)
+    }
+
+    fn save(&mut self, extension: &str, bytes: &[u8]) -> Option<String> {
+        let name = format!("{}.{extension}", self.name);
+        // A kind the editor can't show (a Windows drawing) counts as lost.
+        feuillet_store::is_picture(Path::new(&name))
+            .then(|| feuillet_store::attach_bytes(self.dir, &name, bytes).ok())?
     }
 }
 
@@ -185,8 +214,8 @@ fn problem_text(p: &Problem) -> String {
     }
 }
 
-/// What an import couldn't bring over, in words; `None` when nothing was lost.
-fn losses_text(l: &Losses) -> Option<String> {
+/// What an import or a paste couldn't bring over, in words after `lead`; `None` when nothing was lost.
+pub(crate) fn losses_text(lead: &str, l: &Losses) -> Option<String> {
     if l.is_empty() {
         return None;
     }
@@ -204,5 +233,5 @@ fn losses_text(l: &Losses) -> Option<String> {
     if l.objects > 0 {
         parts.push(format!("{} ({})", tr("other objects"), l.objects));
     }
-    Some(format!("{} {}.", tr("Not imported yet:"), parts.join(", ")))
+    Some(format!("{} {}.", lead, parts.join(", ")))
 }

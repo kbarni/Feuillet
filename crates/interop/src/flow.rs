@@ -10,18 +10,21 @@
 //! end (see [`crate::cite`]).
 //!
 //! In: the reverse. Code paragraphs become one fenced code block and footnotes their Markdown (as `Raw`
-//! blocks), and what has no place in a Markdown document is counted in [`Losses`].
+//! blocks), equations LaTeX, and pictures files that [`Pictures`] keeps. A picture on its own, or a large
+//! one anchored in a paragraph, is a block, and the caption under it becomes its caption. What has no place
+//! in a Markdown document is counted in [`Losses`].
 
 use std::sync::Arc;
 
 use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para};
 use craft_wordmodel::{Align, Rgb};
 use feuillet_core::props::{self, Value};
-use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans, table};
+use feuillet_core::{Attrs, BlockKind, Document, Mark, NewBlock, Span, spans, table};
 
 use crate::cite::{self, Runs};
 use crate::math::{self, Formula};
-use crate::{Losses, Problem, images, refs};
+use crate::webpage::{Found, Source};
+use crate::{Losses, Pictures, Problem, images, refs};
 
 /// The background a highlight is written with (and any background read back as a highlight).
 const HIGHLIGHT: Rgb = Rgb(255, 240, 120);
@@ -485,15 +488,30 @@ fn meta_of(front_matter: Option<&str>) -> Meta {
 
 // ---- in --------------------------------------------------------------------------------------------
 
-pub fn from_flow(flow: &Flow) -> (Document, Losses) {
-    let mut r = Reader::default();
+/// Pictures shown larger than this, in points, are not part of a line of text.
+const LINE_PICTURE: f32 = 36.0;
+
+pub fn from_flow(flow: &Flow, pictures: &mut dyn Pictures) -> (Document, Losses) {
+    read(flow, &Found::default(), pictures)
+}
+
+/// A flow, and what was set aside when it was read from a web page.
+pub(crate) fn read(flow: &Flow, found: &Found, pictures: &mut dyn Pictures) -> (Document, Losses) {
+    let mut r = Reader {
+        blocks: Vec::new(),
+        code: Vec::new(),
+        losses: Losses::default(),
+        notes: Vec::new(),
+        figure: None,
+        found,
+        pictures,
+    };
     for b in &flow.blocks {
         // A title paragraph that repeats the file's title: the title is in the properties already.
-        // (Read apart, so a note in it isn't counted.)
         if let FBlock::Para(p) = b
             && p.kind == Kind::Title
             && !flow.meta.title.trim().is_empty()
-            && Reader::default().inlines(&p.inlines).0.trim() == flow.meta.title.trim()
+            && plain(&p.inlines).trim() == flow.meta.title.trim()
         {
             continue;
         }
@@ -515,19 +533,33 @@ pub fn from_flow(flow: &Flow) -> (Document, Losses) {
     (doc, r.losses)
 }
 
-#[derive(Default)]
-struct Reader {
+/// The text of inlines, without anything else they hold.
+fn plain(inlines: &[Inline]) -> String {
+    let text = |i: &Inline| match i {
+        Inline::Text(t, _) => t.clone(),
+        _ => String::new(),
+    };
+    inlines.iter().map(text).collect()
+}
+
+struct Reader<'a> {
     blocks: Vec<NewBlock>,
     /// Lines of the code block being read.
     code: Vec<String>,
     losses: Losses,
     /// Footnotes (and endnotes) read so far: the Markdown of each one's definition, after `[^n]: `.
     notes: Vec<String>,
+    /// The block of a picture that the next paragraph may be the caption of.
+    figure: Option<usize>,
+    found: &'a Found,
+    pictures: &'a mut dyn Pictures,
 }
 
-impl Reader {
+impl Reader<'_> {
     fn block(&mut self, b: &FBlock) {
+        let figure = self.figure.take();
         match b {
+            FBlock::Para(p) if figure.is_some_and(|at| self.caption(at, p)) => {}
             FBlock::Para(p) if p.kind == Kind::Code => {
                 let (text, _) = self.inlines(&p.inlines);
                 self.code.push(text);
@@ -557,8 +589,141 @@ impl Reader {
         ));
     }
 
+    /// Reads a paragraph as the caption of the picture above it, if that is what it is: it repeats the
+    /// picture's description, or starts like "Figure 2:". The number stays: the text may name it.
+    fn caption(&mut self, at: usize, p: &Para) -> bool {
+        let said = plain(&p.inlines);
+        let said = said.trim();
+        let described = self.blocks.get(at).map_or("", |b| b.text.trim());
+        if p.kind != Kind::Normal
+            || p.list.is_some()
+            || !(numbered(said) || !described.is_empty() && said == described)
+        {
+            return false;
+        }
+        let (text, mut marks) = self.inlines(&p.inlines);
+        let whole = text.trim_end().chars().count();
+        // The look of the caption style, not a part of the text that stands out.
+        marks.retain(|s| {
+            !(matches!(s.mark, Mark::Bold | Mark::Italic) && s.start == 0 && s.end >= whole)
+        });
+        if let Some(b) = self.blocks.get_mut(at)
+            && let BlockKind::Image { attrs, .. } = &mut b.kind
+        {
+            let alt = std::mem::replace(&mut b.text, text);
+            b.spans = marks;
+            // As Pandoc writes a description that is not the caption.
+            let alt = alt.trim().replace('"', "'");
+            if !alt.is_empty() && !b.text.contains(&alt) {
+                attrs.set("alt", Some(&alt));
+            }
+        }
+        true
+    }
+
+    /// A paragraph; its pictures and equations are blocks where they stand on their own.
     fn para(&mut self, p: &Para) {
-        let (mut text, mut marks) = self.inlines(&p.inlines);
+        let blank = |i: &Inline| match i {
+            Inline::Text(t, _) => t.trim().is_empty(),
+            Inline::Anchor(_) | Inline::AnchorEnd(_) => true,
+            _ => false,
+        };
+        let object =
+            |i: &Inline| matches!(i, Inline::Image(_) | Inline::Equation { display: true, .. });
+        let large = |i: &Inline| matches!(i, Inline::Image(i) if i.w.max(i.h) > LINE_PICTURE);
+        if p.list.is_some() {
+            return self.text(p, &p.inlines);
+        }
+        if p.inlines.iter().any(object) && p.inlines.iter().all(|i| object(i) || blank(i)) {
+            for i in &p.inlines {
+                self.object(i);
+            }
+            let one = p.inlines.iter().filter(|i| object(i)).count() == 1;
+            let last = self.blocks.last().map(|b| &b.kind);
+            if one && matches!(last, Some(BlockKind::Image { .. })) {
+                self.figure = Some(self.blocks.len() - 1);
+            }
+            return;
+        }
+        if !p.inlines.iter().any(large) {
+            return self.text(p, &p.inlines);
+        }
+        // Pictures anchored in the text stand before it or after it.
+        let starts = p.inlines.iter().position(|i| !blank(i) && !large(i));
+        let starts = starts.unwrap_or(p.inlines.len());
+        for i in p.inlines[..starts].iter().filter(|i| large(i)) {
+            self.object(i);
+        }
+        let text: Vec<Inline> = p.inlines.iter().filter(|i| !large(i)).cloned().collect();
+        self.text(p, &text);
+        for i in p.inlines[starts..].iter().filter(|i| large(i)) {
+            self.object(i);
+        }
+    }
+
+    /// A picture or an equation as a block of its own.
+    fn object(&mut self, i: &Inline) {
+        let block = match i {
+            Inline::Image(img) => match self.picture(img) {
+                Some(b) => b,
+                None if img.alt.trim().is_empty() => return,
+                None => NewBlock::new(BlockKind::Paragraph, one_line(&img.alt)),
+            },
+            Inline::Equation { linear, .. } => match self.formula(linear) {
+                Ok(tex) => NewBlock::new(
+                    BlockKind::Math {
+                        attrs: Attrs::default(),
+                    },
+                    tex,
+                ),
+                Err(text) => NewBlock::new(BlockKind::Paragraph, text),
+            },
+            _ => return,
+        };
+        self.blocks.push(block);
+    }
+
+    /// An equation as LaTeX, or as the text to show when it has no form that Feuillet reads.
+    fn formula(&mut self, linear: &str) -> Result<String, String> {
+        let tex = self.found.equations.tex(linear);
+        if !tex.is_empty() && feuillet_math::translate(&tex).is_ok() {
+            return Ok(tex);
+        }
+        self.losses.equations += 1;
+        Err(tex)
+    }
+
+    /// A picture as a block, its file kept; `None` when it can't be, or when there is nothing to see.
+    fn picture(&mut self, img: &craft_flow::Img) -> Option<NewBlock> {
+        let source = self.found.of(&img.data);
+        if source.is_some() && img.w <= 1.5 && img.h <= 1.5 {
+            // One dot from a web page only tells its site that the page was opened.
+            return None;
+        }
+        let url = match source {
+            Some(Source::Web(url)) => Some(url.clone()),
+            Some(Source::File(ext, bytes)) => self.pictures.save(ext, bytes),
+            None => self.pictures.save(&img.ext, &img.data),
+        };
+        let Some(url) = url else {
+            self.losses.images += 1;
+            return None;
+        };
+        let mut attrs = Attrs::default();
+        if source.is_none()
+            && let Some(width) = images::width_of(&img.data, img.w)
+        {
+            attrs.set("width", Some(&width));
+        }
+        Some(NewBlock::new(
+            BlockKind::Image { url, attrs },
+            one_line(&img.alt),
+        ))
+    }
+
+    /// The text of a paragraph as a block.
+    fn text(&mut self, p: &Para, inlines: &[Inline]) {
+        let (mut text, mut marks) = self.inlines(inlines);
         let mut kind = match p.kind {
             Kind::Heading(n) => BlockKind::Heading(n.clamp(1, 6)),
             Kind::Title => BlockKind::Heading(1),
@@ -602,7 +767,8 @@ impl Reader {
     fn inlines(&mut self, inlines: &[Inline]) -> (String, Vec<Span>) {
         let mut text = String::new();
         let mut marks = Vec::new();
-        let mut note_refs = Vec::new();
+        // Markdown source in the text: notes, formulas and pictures.
+        let mut sources = Vec::new();
         let mut push = |text: &mut String, s: &str, fmt: &Fmt| {
             let start = text.chars().count();
             text.push_str(s);
@@ -634,17 +800,34 @@ impl Reader {
                 add(Mark::Link(url.to_string()));
             }
         };
+        let mut source = |text: &mut String, s: &str| {
+            let start = text.chars().count();
+            text.push_str(s);
+            let end = text.chars().count();
+            let mark = Mark::Raw;
+            sources.push(Span { start, end, mark });
+        };
         for i in inlines {
             match i {
                 Inline::Text(t, fmt) => push(&mut text, t, fmt),
                 Inline::Ruby { base, fmt, .. } => push(&mut text, base, fmt),
                 Inline::Control { text: t, fmt, .. } => push(&mut text, t, fmt),
                 Inline::Field { result, .. } => push(&mut text, result, &Fmt::default()),
-                Inline::Equation { linear, .. } => {
-                    self.losses.equations += 1;
-                    push(&mut text, linear, &Fmt::default());
-                }
-                Inline::Image(_) => self.losses.images += 1,
+                Inline::Equation { linear, .. } => match self.formula(linear) {
+                    Ok(tex) => source(&mut text, &format!("${tex}$")),
+                    Err(linear) => push(&mut text, &linear, &Fmt::default()),
+                },
+                Inline::Image(img) => match self.picture(img) {
+                    Some(mut b) => {
+                        // Attributes are for pictures on their own.
+                        if let BlockKind::Image { attrs, .. } = &mut b.kind {
+                            *attrs = Attrs::default();
+                        }
+                        let md = feuillet_md::write_blocks(None, &[b]);
+                        source(&mut text, md.trim_end());
+                    }
+                    None => push(&mut text, &one_line(&img.alt), &Fmt::default()),
+                },
                 Inline::Note { blocks, .. } => {
                     // A Markdown footnote: `[^n]` here, its definition at the end of the document.
                     self.notes.push(String::new());
@@ -653,20 +836,13 @@ impl Reader {
                     if let Some(slot) = self.notes.get_mut(n - 1) {
                         *slot = body;
                     }
-                    let start = text.chars().count();
-                    text.push_str(&format!("[^{n}]"));
-                    let end = text.chars().count();
-                    note_refs.push(Span {
-                        start,
-                        end,
-                        mark: Mark::Raw,
-                    });
+                    source(&mut text, &format!("[^{n}]"));
                 }
                 Inline::Anchor(_) | Inline::AnchorEnd(_) => {}
                 _ => self.losses.objects += 1,
             }
         }
-        marks.extend(note_refs);
+        marks.extend(sources);
         spans::normalize(&mut marks);
         (text, marks)
     }
@@ -779,6 +955,40 @@ impl Reader {
         }
         (text, marks)
     }
+}
+
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether text starts as a numbered caption: "Figure 2: …", "Fig. 2 – …", "Figure 2 Title", and not as a
+/// sentence about the figure.
+fn numbered(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let word = [
+        "figure",
+        "fig.",
+        "fig",
+        "abbildung",
+        "abb.",
+        "figura",
+        "image",
+        "photo",
+    ];
+    let Some(rest) = word.iter().find_map(|w| lower.strip_prefix(w)) else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    if after.len() == rest.len() {
+        return false;
+    }
+    let after = after.trim_start();
+    // In its own case: a title starts with a capital, a verb doesn't.
+    let title = text.chars().rev().take(after.chars().count()).last();
+    after.is_empty()
+        || after.starts_with([':', '.', '-', '–', '—', ')', '|'])
+        || title.is_some_and(char::is_uppercase)
 }
 
 /// How the text of a table cell is aligned.

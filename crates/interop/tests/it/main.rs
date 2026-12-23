@@ -6,6 +6,7 @@ mod epub;
 mod formats;
 mod html;
 mod images;
+mod imports;
 mod latex;
 mod math;
 mod notes;

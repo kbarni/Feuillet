@@ -17,7 +17,7 @@ fn none(_: &str) -> Option<Vec<u8>> {
 fn footnotes_round_trip_through_word_and_opendocument() -> Res {
     for format in [Format::Docx, Format::Odt] {
         let bytes = export(&feuillet_md::read(MD), format, &none)?.bytes;
-        let back = import(&bytes, format)?;
+        let back = import(&bytes, format, &mut feuillet_interop::NoPictures)?;
         let out = feuillet_md::write(&back.doc);
         // Labels become numbers; text, formatting and paragraphs are kept.
         assert!(out.contains("Texte[^1] et suite[^2]."), "{format:?}: {out}");

@@ -6,7 +6,7 @@ use feuillet_interop::{Format, Problem, export, import, load_from};
 use crate::no_images;
 
 /// A 40×20 PNG.
-const PNG: &[u8] = &[
+pub const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x14, 0x08, 0x02, 0x00, 0x00, 0x00, 0x70, 0x24, 0xe8,
     0xec, 0x00, 0x00, 0x00, 0x27, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x3c, 0x61, 0x23, 0xc7,
@@ -48,8 +48,14 @@ fn a_figure_goes_in_the_file_with_its_caption_and_without_its_attributes() -> Re
     }
     // The Word file holds a picture: reading it back finds one.
     let docx = export(&doc, Format::Docx, &fig)?.bytes;
-    assert_eq!(import(&docx, Format::Docx)?.losses.images, 1);
-    let back = feuillet_md::write(&import(&docx, Format::Docx)?.doc);
+    assert_eq!(
+        import(&docx, Format::Docx, &mut feuillet_interop::NoPictures)?
+            .losses
+            .images,
+        1
+    );
+    let back =
+        feuillet_md::write(&import(&docx, Format::Docx, &mut feuillet_interop::NoPictures)?.doc);
     assert!(back.contains("Conductance stomatique"), "{back}");
     assert!(!back.contains("{#fig"), "{back}");
 

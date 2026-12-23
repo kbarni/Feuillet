@@ -198,7 +198,7 @@ fn footnotes_written_by_a_note_style_come_back_as_markdown_footnotes() -> Res {
     );
     for format in [Format::Docx, Format::Odt] {
         let bytes = export(&feuillet_md::read(&md), format, &files)?.bytes;
-        let back = feuillet_interop::import(&bytes, format)?;
+        let back = feuillet_interop::import(&bytes, format, &mut feuillet_interop::NoPictures)?;
         assert!(back.losses.is_empty(), "{format:?}: {:?}", back.losses);
         let out = feuillet_md::write(&back.doc);
         assert!(out.contains("Vu[^1]. Puis[^2]."), "{format:?}: {out}");

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use egui_kittest::Harness;
 use feuillet_gui::app::App;
+use feuillet_gui::editor::HtmlClipboard;
 use feuillet_interop::Format;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
@@ -143,6 +144,58 @@ fn a_web_page_imports_as_a_new_markdown_file() -> Res {
     assert!(
         text.contains("# Bilan") && text.contains("Un *mot*."),
         "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_import_puts_the_pictures_in_the_attachments_of_the_new_document() -> Res {
+    let lib = tempfile::tempdir()?;
+    fs::create_dir_all(lib.path().join("attachments"))?;
+    fs::write(lib.path().join("attachments/fig.png"), PNG)?;
+    let note = "![Figure](attachments/fig.png)\n\nFin.\n";
+    fs::write(lib.path().join("article.md"), note)?;
+    let out = tempfile::tempdir()?;
+    let docx = out.path().join("reçu.docx");
+    let mut h = open(lib.path(), Some("article.md"));
+    h.state_mut().export_to(&docx, Format::Docx);
+
+    let other = tempfile::tempdir()?;
+    let mut h = open(other.path(), None);
+    let new = h.state_mut().import_from(&docx).ok_or("import failed")?;
+    h.run();
+    assert_eq!(fs::read(other.path().join("attachments/reçu.png"))?, PNG);
+    let text = fs::read_to_string(&new)?;
+    assert!(text.contains("](attachments/reçu.png)"), "{text}");
+    let notice = h.state().notice().unwrap_or_default();
+    assert!(!notice.contains("Not imported"), "{notice}");
+    assert_eq!(fs::read_dir(out.path())?.count(), 1, "the source is alone");
+    Ok(())
+}
+
+#[test]
+fn pasted_pictures_are_copied_next_to_the_document() -> Res {
+    let lib = tempfile::tempdir()?;
+    fs::write(lib.path().join("note.md"), "")?;
+    let mut h = open(lib.path(), Some("note.md"));
+    let data: String = PNG.iter().map(|b| format!("%{b:02X}")).collect();
+    let secret = lib.path().join("autre.png");
+    fs::write(&secret, PNG)?;
+    h.state_mut().html_clipboard = HtmlClipboard::Fixed(format!(
+        "<p>Un <b>mot</b></p><p><img src=\"data:image/png,{data}\" alt=\"Vue\"></p>\
+         <p><img src=\"file://{}\"></p>",
+        secret.display()
+    ));
+    h.state_mut().view.focus();
+    h.run();
+    h.event(egui::Event::Paste("Un mot".to_owned()));
+    h.run();
+    let text = feuillet_md::write(h.state().view.editor.doc());
+    assert!(text.contains("![Vue](attachments/image.png)"), "{text}");
+    assert_eq!(fs::read(lib.path().join("attachments/image.png"))?, PNG);
+    assert!(
+        !text.contains("autre"),
+        "files a page names aren't read: {text}"
     );
     Ok(())
 }

@@ -81,7 +81,7 @@ proptest! {
         };
         for format in [Format::Docx, Format::Odt] {
             let bytes = export(&doc, format, &no_images).map(|e| e.bytes).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
-            let back = import(&bytes, format).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
+            let back = import(&bytes, format, &mut feuillet_interop::NoPictures).map_err(|e| TestCaseError::fail(format!("{format:?}: {e}")))?;
             prop_assert_eq!(summary(&back.doc), summary(&expected(&doc)), "{:?}", format);
         }
     }

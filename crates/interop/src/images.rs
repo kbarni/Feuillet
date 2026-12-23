@@ -121,6 +121,21 @@ fn length(v: &str) -> Option<f32> {
     (pt.is_finite() && pt > 0.0).then_some(pt)
 }
 
+/// The width attribute of a picture shown `w` points wide in a file, when that isn't about the size it
+/// would have without one.
+pub fn width_of(data: &[u8], w: f32) -> Option<String> {
+    let (px, _) = craft_flow::image_px(data)?;
+    let own = (px as f32 * 0.75).clamp(1.0, TEXT_WIDTH);
+    let shown = w.min(TEXT_WIDTH);
+    if !shown.is_finite() || shown <= 0.0 || (shown / own - 1.0).abs() < 0.1 {
+        return None;
+    }
+    Some(format!(
+        "{}%",
+        (shown / TEXT_WIDTH * 100.0).round().max(1.0)
+    ))
+}
+
 /// Whether `dest` names a resource on the network (or anywhere but a local file).
 pub fn is_remote(dest: &str) -> bool {
     // A scheme: letters, then `:`, but not a Windows drive letter.

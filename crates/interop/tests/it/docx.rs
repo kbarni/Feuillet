@@ -80,7 +80,7 @@ fn a_document_round_trips_through_docx_and_odt() -> Result<(), Box<dyn std::erro
     for format in [Format::Docx, Format::Odt] {
         let bytes = export(&doc, format, &no_images)?.bytes;
         assert!(bytes.starts_with(b"PK"), "a zip package");
-        let back = import(&bytes, format)?;
+        let back = import(&bytes, format, &mut feuillet_interop::NoPictures)?;
         assert!(back.losses.is_empty(), "{format:?}: {:?}", back.losses);
         assert_eq!(summary(&back.doc), summary(&doc), "{format:?}");
         assert_eq!(back.doc.front_matter, doc.front_matter, "{format:?}");
@@ -99,7 +99,11 @@ fn raw_tables_and_code_become_real_tables_and_code() -> Result<(), Box<dyn std::
     let read = feuillet_md::read(&format!("{table}\n\n{code}\n"));
     let (table_kind, code_kind) = (&read.blocks()[0].kind, &read.blocks()[1].kind);
     for format in [Format::Docx, Format::Odt] {
-        let back = import(&export(&doc, format, &no_images)?.bytes, format)?;
+        let back = import(
+            &export(&doc, format, &no_images)?.bytes,
+            format,
+            &mut feuillet_interop::NoPictures,
+        )?;
         // As the file reads once written: a table and a code block.
         let back = feuillet_md::read(&feuillet_md::write(&back.doc));
         let texts: Vec<(BlockKind, String)> = back
@@ -125,8 +129,15 @@ fn raw_tables_and_code_become_real_tables_and_code() -> Result<(), Box<dyn std::
 #[test]
 fn a_damaged_file_is_an_error_not_a_crash() {
     for format in [Format::Docx, Format::Odt] {
-        assert!(import(b"PK\x03\x04 not really a zip", format).is_err());
-        assert!(import(b"", format).is_err());
+        assert!(
+            import(
+                b"PK\x03\x04 not really a zip",
+                format,
+                &mut feuillet_interop::NoPictures
+            )
+            .is_err()
+        );
+        assert!(import(b"", format, &mut feuillet_interop::NoPictures).is_err());
     }
 }
 
@@ -146,7 +157,7 @@ fn a_title_paragraph_repeating_the_file_title_is_not_imported_twice()
         p.push_text(text, &craft_flow::Fmt::default());
         flow.blocks.push(craft_flow::FBlock::Para(p));
     }
-    let (doc, _) = feuillet_interop::from_flow(&flow);
+    let (doc, _) = feuillet_interop::from_flow(&flow, &mut feuillet_interop::NoPictures);
     let texts: Vec<&str> = doc.blocks().iter().map(|b| b.text.as_str()).collect();
     assert_eq!(texts, ["Texte"]);
     assert_eq!(
@@ -195,7 +206,7 @@ fn footnotes_come_in_as_markdown_footnotes() -> Result<(), Box<dyn std::error::E
         blocks: vec![FBlock::Para(p)],
         ..Default::default()
     };
-    let (doc, losses) = feuillet_interop::from_flow(&flow);
+    let (doc, losses) = feuillet_interop::from_flow(&flow, &mut feuillet_interop::NoPictures);
     assert!(losses.is_empty(), "{losses:?}");
     let md = feuillet_md::write(&doc);
     assert_eq!(

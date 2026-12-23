@@ -1,7 +1,22 @@
 //! Converts between Markdown and DOCX as Feuillet's export and import do:
 //! `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or `.pdf`, `.odt`, `.html`, `.tex`, `.epub`) writes the file;
 //! `cargo run -p feuillet-interop --example convert -- IN.docx` prints the Markdown it imports as, and
-//! what it couldn't bring over.
+//! what it couldn't bring over; pictures are only named, not written.
+
+/// Gives pictures the names they could have, without writing them.
+struct Named(usize, std::path::PathBuf);
+
+impl feuillet_interop::Pictures for Named {
+    fn load(&self, path: &str) -> Option<Vec<u8>> {
+        feuillet_interop::load_from(self.1.parent()?)(path)
+    }
+
+    fn save(&mut self, extension: &str, bytes: &[u8]) -> Option<String> {
+        self.0 += 1;
+        eprintln!("picture {}: {} bytes", self.0, bytes.len());
+        Some(format!("attachments/picture {}.{extension}", self.0))
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -13,7 +28,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|e| feuillet_interop::Format::from_extension(&e.to_string_lossy()))
         .filter(|f| f.imports());
     if let Some(format) = in_format {
-        let imported = feuillet_interop::import(&std::fs::read(&input)?, format)?;
+        let imported = feuillet_interop::import(
+            &std::fs::read(&input)?,
+            format,
+            &mut Named(0, std::path::PathBuf::from(&input)),
+        )?;
         print!("{}", feuillet_md::write(&imported.doc));
         if !imported.losses.is_empty() {
             eprintln!("not imported: {:?}", imported.losses);

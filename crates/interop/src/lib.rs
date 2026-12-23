@@ -8,6 +8,7 @@
 mod brand;
 mod cite;
 mod epub;
+mod equations;
 mod flow;
 mod images;
 mod latex;
@@ -15,6 +16,7 @@ mod math;
 mod pdf;
 mod refs;
 mod tex;
+mod webpage;
 
 use feuillet_core::Document;
 
@@ -95,10 +97,33 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Where an import finds and keeps pictures.
+pub trait Pictures {
+    /// The bytes of a file a web page refers to, by its path from the page.
+    fn load(&self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Keeps a picture of the file with the document. Gives the path to write in the document, or `None`
+    /// when it can't be kept.
+    fn save(&mut self, extension: &str, bytes: &[u8]) -> Option<String>;
+}
+
+/// Keeps no picture: each one is a loss.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoPictures;
+
+impl Pictures for NoPictures {
+    fn save(&mut self, _: &str, _: &[u8]) -> Option<String> {
+        None
+    }
+}
+
 /// What an import couldn't bring over, by kind, with how many of each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     pub images: usize,
+    /// Those that have no LaTeX form Feuillet can show, kept as text.
     pub equations: usize,
     /// Fields, comments, text boxes and other objects with no place in a Markdown document.
     pub objects: usize,
@@ -218,12 +243,18 @@ fn lang(doc: &Document) -> Option<String> {
     }
 }
 
-/// Reads a file in `format` into a new document.
-pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
+/// Reads a file in `format` into a new document, its pictures kept by `pictures`.
+pub fn import(
+    bytes: &[u8],
+    format: Format,
+    pictures: &mut dyn Pictures,
+) -> Result<Imported, Error> {
+    let mut found = webpage::Found::default();
     let flow = match format {
         Format::Docx => {
             craft_flow::begin_import();
-            let word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
+            let mut word = craft_docx::read(bytes).map_err(|e| Error::Read(e.to_string()))?;
+            found.equations = equations::Equations::of_word(&mut word);
             // With its footnotes and endnotes, which craft leaves out unless asked.
             let opts = craft_flow::FlowOpts {
                 notes: true,
@@ -231,10 +262,17 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             };
             craft_flow::from_doc_with(&word, opts)
         }
-        Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes))),
+        Format::Html => return Ok(import_html(&String::from_utf8_lossy(bytes), pictures)),
         Format::Odt => {
             craft_flow::begin_import();
-            craft_odf::text::parse(bytes).map_err(Error::Read)?
+            let marked = equations::Equations::of_odt(bytes);
+            let bytes = match &marked {
+                Some((bytes, _)) => bytes,
+                None => bytes,
+            };
+            let flow = craft_odf::text::parse(bytes).map_err(Error::Read)?;
+            found.equations = marked.map(|(_, e)| e).unwrap_or_default();
+            flow
         }
         Format::Pdf | Format::Latex | Format::Epub => {
             return Err(Error::Read(format!(
@@ -243,18 +281,16 @@ pub fn import(bytes: &[u8], format: Format) -> Result<Imported, Error> {
             )));
         }
     };
-    let (doc, losses) = from_flow(&flow);
+    let (doc, losses) = flow::read(&flow, &found, pictures);
     Ok(Imported { doc, losses })
 }
 
 /// Reads HTML (a web page, or what a browser or a word processor puts on the clipboard) into a new
-/// document. Pictures aren't brought over yet: each `<img>` counts as a lost image.
-pub fn import_html(html: &str) -> Imported {
-    let html = fragment(html);
-    let flow = craft_html::doc::parse(html);
-    let (doc, mut losses) = from_flow(&flow);
-    let lower = html.to_ascii_lowercase();
-    losses.images = losses.images.max(lower.matches("<img").count());
+/// document. Pictures on the web stay there: the document gives their address.
+pub fn import_html(html: &str, pictures: &mut dyn Pictures) -> Imported {
+    let (flow, found, lost) = webpage::read(fragment(html), pictures);
+    let (doc, mut losses) = flow::read(&flow, &found, pictures);
+    losses.images += lost;
     Imported { doc, losses }
 }
 

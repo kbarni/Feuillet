@@ -115,7 +115,12 @@ fn footnotes_are_real_notes_with_their_whole_text() -> Res {
         assert_eq!(xml.matches(mark).count(), 3, "{format:?}");
     }
     let back = feuillet_md::write(
-        &import(&export(&doc, Format::Docx, &no_images)?.bytes, Format::Docx)?.doc,
+        &import(
+            &export(&doc, Format::Docx, &no_images)?.bytes,
+            Format::Docx,
+            &mut feuillet_interop::NoPictures,
+        )?
+        .doc,
     );
     assert!(back.contains("[^1]: La note, voir"), "{back}");
     assert!(back.contains("    Son second paragraphe."), "{back}");

@@ -319,6 +319,7 @@ impl EditorView {
                         }
                     }
                     let mut exact = bar.opts.exact;
+                    crate::theme::outline_choices(ui);
                     ui.checkbox(&mut exact, tr("Match case and accents"));
                     let mut word = bar.opts.whole_word;
                     ui.checkbox(&mut word, tr("Whole words"));

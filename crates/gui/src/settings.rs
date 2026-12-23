@@ -3,7 +3,9 @@
 //!
 //! To add a section: a [`Section`], its name, and what it shows in [`Settings::show`].
 
-use egui::{Align2, Context, Id, Role, Ui, Vec2, WidgetInfo};
+use egui::{
+    Align2, Context, CornerRadius, Id, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+};
 use feuillet_core::typography::Options;
 use feuillet_store::{Prefs, Theme};
 
@@ -11,6 +13,7 @@ use crate::app::App;
 use crate::commands::Command;
 use crate::i18n::tr;
 use crate::spelling::{HELP, Spelling};
+use crate::theme::{self, Colours};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Section {
@@ -99,6 +102,7 @@ impl Settings {
                     ui.separator();
                     ui.vertical(|ui| {
                         ui.set_min_size(Vec2::new(340.0, 260.0));
+                        theme::outline_choices(ui);
                         let focus = std::mem::take(&mut self.focus_pending);
                         match self.section {
                             Section::Interface => interface(ui, values, focus),
@@ -116,16 +120,60 @@ impl Settings {
 /// How the app looks.
 fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
     ui.strong(tr("Theme"));
-    for (theme, name) in [
-        (Theme::System, tr("Same as the system")),
-        (Theme::Light, tr("Light")),
-        (Theme::Dark, tr("Dark")),
-    ] {
-        let r = ui.radio_value(&mut values.theme, theme, name);
-        if focus && values.theme == theme {
-            r.request_focus();
-        }
+    ui.add_space(4.0);
+    for theme in Theme::ALL {
+        let name = match theme {
+            Theme::System => tr("Same as the system"),
+            Theme::Light => tr("Light"),
+            Theme::Dark => tr("Dark"),
+            Theme::Sepia => tr("Sepia"),
+            Theme::Mist => tr("Mist"),
+            Theme::Midnight => tr("Midnight"),
+            Theme::Cocoa => tr("Cocoa"),
+        };
+        ui.horizontal(|ui| {
+            sample(
+                ui,
+                &Colours::of(theme, ui.ctx().system_theme().unwrap_or(ui.ctx().theme())),
+            );
+            let r = ui.radio_value(&mut values.theme, theme, name);
+            if focus && values.theme == theme {
+                r.request_focus();
+            }
+        });
     }
+}
+
+/// A small page in a theme's colours, with a heading, a link and lines of text.
+fn sample(ui: &mut Ui, p: &Colours) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(46.0, 30.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        4.0,
+        p.page,
+        Stroke::new(1.0, ui.visuals().weak_text_color()),
+        StrokeKind::Inside,
+    );
+    let side = rect.shrink(1.0).with_max_x(rect.left() + 12.0);
+    painter.rect_filled(
+        side,
+        CornerRadius {
+            nw: 3,
+            sw: 3,
+            ne: 0,
+            se: 0,
+        },
+        p.panel,
+    );
+    let line = |y: f32, width: f32, thick: f32, color| {
+        let x = rect.left() + 17.0;
+        painter.hline(x..=x + width, rect.top() + y, Stroke::new(thick, color));
+    };
+    line(8.0, 14.0, 3.0, p.text);
+    line(15.0, 23.0, 1.5, p.muted);
+    line(20.0, 10.0, 1.5, p.accent);
+    line(25.0, 19.0, 1.5, p.muted);
 }
 
 /// What typing French changes.
@@ -233,14 +281,14 @@ impl App {
         }
     }
 
+    /// Chooses a theme until the settings change it, without keeping it.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.values.theme = theme;
+    }
+
     /// Makes the window use the chosen theme.
     pub fn apply_theme(&self, ctx: &Context) {
-        ctx.set_theme(match self.values.theme {
-            Theme::System => egui::ThemePreference::System,
-            Theme::Light => egui::ThemePreference::Light,
-            Theme::Dark => egui::ThemePreference::Dark,
-        });
-        ctx.request_repaint();
+        theme::apply(ctx, self.values.theme);
     }
 
     /// The button that opens the settings, at the right of the status bar.

@@ -197,6 +197,7 @@ impl Search {
             field.request_focus();
         }
         ui.horizontal_wrapped(|ui| {
+            crate::theme::outline_choices(ui);
             ui.checkbox(&mut self.opts.exact, tr("Match case and accents"));
             ui.checkbox(&mut self.opts.whole_word, tr("Whole words"));
         });

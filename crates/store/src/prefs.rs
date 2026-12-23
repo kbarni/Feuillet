@@ -18,17 +18,37 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    /// Warm, like old paper.
+    Sepia,
+    /// Light, in cool greys.
+    Mist,
+    /// Dark, in blues.
+    Midnight,
+    /// Dark, in browns.
+    Cocoa,
 }
 
 impl Theme {
-    const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+    pub const ALL: [Theme; 7] = [
+        Theme::System,
+        Theme::Light,
+        Theme::Dark,
+        Theme::Sepia,
+        Theme::Mist,
+        Theme::Midnight,
+        Theme::Cocoa,
+    ];
 
     /// Its name in the file.
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Theme::System => "system",
             Theme::Light => "light",
             Theme::Dark => "dark",
+            Theme::Sepia => "sepia",
+            Theme::Mist => "mist",
+            Theme::Midnight => "midnight",
+            Theme::Cocoa => "cocoa",
         }
     }
 }

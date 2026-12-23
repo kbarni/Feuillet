@@ -1,18 +1,41 @@
 //! Theme tokens: every colour, size and font the editor draws with comes from here (CLAUDE.md, rule 14).
 
+use egui::style::TextCursorStyle;
 use egui::text::TextFormat;
-use egui::{Color32, FontFamily, FontId, Stroke, Visuals};
+use egui::{Color32, FontFamily, FontId, Stroke};
 use feuillet_core::inline::Token;
 use feuillet_core::{BlockKind, Family, Mark};
 
 use crate::editor::highlight::Class;
 use crate::fonts::{self, Faces};
 
+mod colours;
+pub use colours::{Colours, apply, outline_choices, side_panel};
+
+/// What is wrong: 4.5:1 on every background of the light, or dark, themes.
+fn error(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(0xff, 0x9a, 0x90)
+    } else {
+        Color32::from_rgb(0xa8, 0x23, 0x1c)
+    }
+}
+
+fn warning(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(0xe9, 0xb4, 0x5c)
+    } else {
+        Color32::from_rgb(0x82, 0x49, 0x00)
+    }
+}
+
 /// Size of captions and notes relative to the text.
 const NOTE_SCALE: f32 = 0.9;
 
 #[derive(Clone, Debug)]
 pub struct Tokens {
+    /// The theme these come from: text laid out in another one is laid out again.
+    pub colours: Colours,
     pub page_bg: Color32,
     pub text: Color32,
     pub muted: Color32,
@@ -50,7 +73,10 @@ pub struct Tokens {
     pub page_width: f32,
     pub page_margin: f32,
     pub block_gap: f32,
-    pub heading_gap: f32,
+    /// Room before a heading: of a chapter or section (levels 1 and 2), and of the others.
+    pub heading_gaps: [f32; 2],
+    /// The lines of a table.
+    pub table_line: Color32,
     /// Indent per list nesting level, and room for the bullet.
     pub list_indent: f32,
     pub quote_indent: f32,
@@ -90,14 +116,14 @@ pub struct Tokens {
 }
 
 impl Tokens {
-    pub fn new(v: &Visuals, faces: Option<Faces>) -> Self {
+    pub fn new(p: &Colours, cursor: &TextCursorStyle, faces: Option<Faces>) -> Self {
         let rgb = Color32::from_rgb;
-        let (find_match, find_current) = if v.dark_mode {
-            (rgb(0x5a, 0x40, 0x18), rgb(0x9a, 0x5a, 0x10))
+        let (find_match, find_current) = if p.dark {
+            (rgb(0x5a, 0x40, 0x18), rgb(0x88, 0x4c, 0x0a))
         } else {
             (rgb(0xff, 0xdc, 0xa8), rgb(0xff, 0xae, 0x52))
         };
-        let (diff_added, diff_added_bg, diff_removed, diff_removed_bg) = if v.dark_mode {
+        let (diff_added, diff_added_bg, diff_removed, diff_removed_bg) = if p.dark {
             (
                 rgb(0x9a, 0xd8, 0xa6),
                 rgb(0x1f, 0x3a, 0x27),
@@ -112,60 +138,38 @@ impl Tokens {
                 rgb(0xfb, 0xe3, 0xe0),
             )
         };
-        let error = if v.dark_mode {
-            rgb(0xff, 0x9a, 0x90)
-        } else {
-            rgb(0xb3, 0x26, 0x1e)
-        };
-        let (page_bg, text, muted, link, code_bg, highlight_bg, raw_bg) = if v.dark_mode {
-            (
-                rgb(0x1d, 0x1e, 0x20),
-                rgb(0xe8, 0xe6, 0xe3),
-                rgb(0x9a, 0x98, 0x94),
-                rgb(0x8a, 0xb4, 0xf8),
-                rgb(0x2c, 0x2e, 0x32),
-                rgb(0x5c, 0x4d, 0x12),
-                rgb(0x25, 0x27, 0x2a),
-            )
-        } else {
-            (
-                rgb(0xfd, 0xfc, 0xfa),
-                rgb(0x1f, 0x1f, 0x1f),
-                rgb(0x6b, 0x69, 0x66),
-                rgb(0x1a, 0x5f, 0xb4),
-                rgb(0xef, 0xed, 0xea),
-                rgb(0xfb, 0xe8, 0x8c),
-                rgb(0xf4, 0xf2, 0xee),
-            )
-        };
+        let error = error(p.dark);
+        let (page_bg, text, muted, link) = (p.page, p.text, p.muted, p.accent);
+        let (code_bg, highlight_bg, raw_bg) = (p.code, p.highlight, p.raw);
         let hex = |c: u32| {
             let [_, r, g, b] = c.to_be_bytes();
             rgb(r, g, b)
         };
-        let (callouts, syntax) = if v.dark_mode {
+        let (callouts, syntax) = if p.dark {
             (
                 [
                     0x8ab4f8, 0x6cc7e0, 0x5fcfb0, 0xe9b45c, 0xf5918a, 0x86cf83, 0xe3c05a, 0xb3b0ab,
                     0xc3a6f2, 0x74c5d6,
                 ],
-                [0x9a9894, 0xc9a5f7, 0x9bcf86, 0xecb27a, 0x74cfd8, 0x8fb8f6],
+                [0xa39f97, 0xc9a5f7, 0x9bcf86, 0xecb27a, 0x74cfd8, 0x8fb8f6],
             )
         } else {
             (
                 [
-                    0x1a5fb4, 0x08677f, 0x0b6e55, 0x8f5000, 0xb3261e, 0x2b6e2a, 0x7a5a00, 0x5f5d5a,
-                    0x6b3fb0, 0x186a7a,
+                    0x1a5aa8, 0x075f75, 0x0a644d, 0x824900, 0xa8231c, 0x276527, 0x6e5100, 0x595754,
+                    0x643aa6, 0x166170,
                 ],
-                [0x6b6966, 0x7b3fb5, 0x2f6b1f, 0x94480a, 0x0a6670, 0x1a5fb4],
+                [0x655f56, 0x733aaa, 0x2b631c, 0x874209, 0x095c65, 0x1a5aa8],
             )
         };
         Self {
+            colours: *p,
             callouts: callouts.map(hex),
             syntax: syntax.map(hex),
             page_bg,
             text,
             muted,
-            selection: v.selection.bg_fill.gamma_multiply(0.6),
+            selection: p.selection,
             caret: text,
             preedit_underline: text,
             quote_bar: muted,
@@ -175,7 +179,7 @@ impl Tokens {
             highlight_bg,
             raw_text: muted,
             raw_bg,
-            divider: muted.gamma_multiply(0.6),
+            divider: muted.gamma_multiply(0.45),
             find_match,
             find_current,
             error,
@@ -186,10 +190,11 @@ impl Tokens {
             diff_removed_bg,
             picture_tint: Color32::WHITE,
             picture_ring: link,
-            page_width: 720.0,
-            page_margin: 32.0,
-            block_gap: 6.0,
-            heading_gap: 14.0,
+            page_width: 700.0,
+            page_margin: 40.0,
+            block_gap: 9.0,
+            heading_gaps: [26.0, 18.0],
+            table_line: muted.gamma_multiply(0.4),
             list_indent: 26.0,
             quote_indent: 18.0,
             container_indent: 18.0,
@@ -200,16 +205,16 @@ impl Tokens {
             callout_icon_room: 24.0,
             code_header: 20.0,
             notes_gap: 28.0,
-            cell_pad: 6.0,
+            cell_pad: 8.0,
             table_head: code_bg,
             table_min_col: 64.0,
             caret_width: 2.0,
-            caret_blink: v.text_cursor.blink,
-            caret_on: v.text_cursor.on_duration,
-            caret_off: v.text_cursor.off_duration,
-            line_height: 1.45,
+            caret_blink: cursor.blink,
+            caret_on: cursor.on_duration,
+            caret_off: cursor.off_duration,
+            line_height: 1.55,
             body_size: 16.0,
-            heading_sizes: [28.0, 22.0, 18.0, 16.0, 15.0, 14.0],
+            heading_sizes: [30.0, 23.0, 19.0, 16.5, 16.0, 16.0],
             mono_scale: 0.9,
             faces,
         }
@@ -253,6 +258,11 @@ impl Tokens {
             0.0
         };
         own + f32::from(depth) * self.container_right
+    }
+
+    /// Room before a heading of this level.
+    pub fn heading_gap(&self, level: u8) -> f32 {
+        self.heading_gaps[usize::from(level > 2)]
     }
 
     /// These tokens with smaller text, for what is in a footnote.
@@ -393,6 +403,7 @@ impl Tokens {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use feuillet_store::Theme;
 
     fn luminance(c: Color32) -> f32 {
         let [r, g, b, _] = egui::Rgba::from(c).to_array();
@@ -405,20 +416,42 @@ mod tests {
     }
 
     #[test]
-    fn code_and_callout_colours_are_readable_in_both_themes() {
-        for v in [Visuals::light(), Visuals::dark()] {
-            let t = Tokens::new(&v, None);
+    fn everything_is_readable_in_every_theme() {
+        for theme in Theme::ALL {
+            let p = Colours::of(theme, egui::Theme::Dark);
+            let t = Tokens::new(&p, &TextCursorStyle::default(), None);
+            let check = |what: &str, c: Color32, bg: Color32, least: f32| {
+                let r = contrast(c, bg);
+                assert!(r >= least, "{theme:?}, {what}: {r} for {c:?} on {bg:?}");
+            };
             for c in t.syntax {
-                let r = contrast(c, t.raw_bg);
-                assert!(r >= 4.5, "{c:?} on code: {r} (dark: {})", v.dark_mode);
+                check("code", c, t.raw_bg, 4.5);
             }
             for f in Family::ALL {
                 let tinted = t.page_bg.blend(t.tint(f));
                 for c in [t.accent(f), t.text, t.link, t.muted] {
-                    let r = contrast(c, tinted);
-                    assert!(r >= 4.5, "{c:?} on {f:?}: {r} (dark: {})", v.dark_mode);
+                    check("callout", c, tinted, 4.5);
                 }
             }
+            let around = [p.page, p.panel, p.popup, p.hover];
+            for bg in around.into_iter().chain([p.code, p.raw]) {
+                check("text", p.text, bg, 7.0);
+                check("muted text", p.muted, bg, 4.5);
+            }
+            for bg in around.into_iter().chain([p.selected]) {
+                check("accent", p.accent, bg, 4.5);
+            }
+            for bg in [p.page, p.panel, p.popup] {
+                check("error", error(p.dark), bg, 4.5);
+                check("warning", warning(p.dark), bg, 4.5);
+            }
+            for bg in [p.selection, p.highlight, t.find_match, t.find_current] {
+                check("marked text", p.text, bg, 4.5);
+            }
+            check("added text", t.diff_added, t.diff_added_bg, 4.5);
+            check("removed text", t.diff_removed, t.diff_removed_bg, 4.5);
+            // Selected text differs from the page without counting on its colour.
+            check("selection", p.selection, p.page, 1.2);
         }
     }
 }

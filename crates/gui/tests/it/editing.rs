@@ -2,6 +2,7 @@ use egui::{Event, ImeEvent, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::Harness;
 use feuillet_core::{BlockKind, Document, Pos};
 use feuillet_gui::app::App;
+use feuillet_store::Theme;
 
 fn harness(lines: &[&str]) -> Harness<'static, App> {
     let doc = Document::from_blocks(
@@ -113,7 +114,9 @@ fn undo_after_typing_restores_the_text() {
 }
 
 /// Writes a screenshot of the sample document to `$FEUILLET_SHOT` (a PNG path), for looking at the
-/// rendering, or of the Markdown file `$FEUILLET_SHOT_MD`. Does nothing without the variable.
+/// rendering, or of the Markdown file `$FEUILLET_SHOT_MD`, with its folder as the library, in the theme
+/// `$FEUILLET_SHOT_THEME` (its name in the preferences) and with the settings open if
+/// `$FEUILLET_SHOT_SETTINGS` is set. Does nothing without the first variable.
 #[test]
 fn screenshot_of_the_sample() {
     let Ok(path) = std::env::var("FEUILLET_SHOT") else {
@@ -127,12 +130,21 @@ fn screenshot_of_the_sample() {
             |ui, app: &mut App| app.ui(ui),
             match std::env::var("FEUILLET_SHOT_MD") {
                 // Opened as a file, so its pictures are found.
-                Ok(md) => App::with_library(None, Some(md.into()), None),
+                Ok(md) => {
+                    let md = std::path::PathBuf::from(md);
+                    App::with_library(md.parent().map(Into::into), Some(md), None)
+                }
                 Err(_) => App::new(feuillet_gui::sample::document(1000)),
             },
         );
     let faces = feuillet_gui::fonts::install(&h.ctx);
     h.state_mut().set_faces(faces);
+    let wanted = std::env::var("FEUILLET_SHOT_THEME").unwrap_or_default();
+    if let Some(theme) = Theme::ALL.into_iter().find(|t| t.key() == wanted) {
+        h.state_mut().set_theme(theme);
+    }
+    let ctx = h.ctx.clone();
+    h.state().apply_theme(&ctx);
     h.run();
     // Pictures are read in the background.
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -146,6 +158,10 @@ fn screenshot_of_the_sample() {
     h.run();
     press(&h, to, false);
     h.run();
+    if std::env::var("FEUILLET_SHOT_SETTINGS").is_ok() {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+        h.run();
+    }
     match h.render() {
         Ok(img) => img
             .save(&path)

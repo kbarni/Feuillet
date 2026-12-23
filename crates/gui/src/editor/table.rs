@@ -404,7 +404,7 @@ pub fn paint_back(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &T
 
 /// Paints the grid lines and the caption.
 pub fn paint_front(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &Tokens) {
-    let stroke = Stroke::new(1.0, tokens.divider);
+    let stroke = Stroke::new(1.0, tokens.table_line);
     let grid = t.grid().translate(at.to_vec2());
     for x in &t.xs {
         painter.vline(at.x + x, grid.y_range(), stroke);

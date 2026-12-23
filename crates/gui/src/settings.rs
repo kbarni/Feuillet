@@ -3,28 +3,34 @@
 //!
 //! To add a section: a [`Section`], its name, and what it shows in [`Settings::show`].
 
-use egui::{Align2, Context, Id, Role, Ui, Vec2, WidgetInfo};
+use egui::{
+    Align2, Context, CornerRadius, Id, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+};
+use feuillet_core::typography::Options;
 use feuillet_store::{Prefs, Theme};
 
 use crate::app::App;
 use crate::commands::Command;
 use crate::i18n::tr;
 use crate::spelling::{HELP, Spelling};
+use crate::theme::{self, Colours};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Section {
     #[default]
     Interface,
     Spelling,
+    Typography,
 }
 
 impl Section {
-    const ALL: [Section; 2] = [Section::Interface, Section::Spelling];
+    const ALL: [Section; 3] = [Section::Interface, Section::Spelling, Section::Typography];
 
     fn name(self) -> &'static str {
         match self {
             Section::Interface => tr("Interface"),
             Section::Spelling => tr("Spelling"),
+            Section::Typography => tr("Typography"),
         }
     }
 }
@@ -36,6 +42,7 @@ pub struct Values {
     pub spelling_off: bool,
     /// The language of documents that don't say theirs; `None` is the system's.
     pub language: Option<String>,
+    pub typography: Options,
 }
 
 impl From<&Prefs> for Values {
@@ -44,6 +51,7 @@ impl From<&Prefs> for Values {
             theme: p.theme,
             spelling_off: p.spelling_off,
             language: p.language.clone(),
+            typography: p.typography,
         }
     }
 }
@@ -94,10 +102,12 @@ impl Settings {
                     ui.separator();
                     ui.vertical(|ui| {
                         ui.set_min_size(Vec2::new(340.0, 260.0));
+                        theme::outline_choices(ui);
                         let focus = std::mem::take(&mut self.focus_pending);
                         match self.section {
                             Section::Interface => interface(ui, values, focus),
                             Section::Spelling => removed = spelling_section(ui, values, spelling),
+                            Section::Typography => typography(ui, &mut values.typography),
                         }
                     });
                 });
@@ -110,17 +120,87 @@ impl Settings {
 /// How the app looks.
 fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
     ui.strong(tr("Theme"));
-    for (theme, name) in [
-        (Theme::System, tr("Same as the system")),
-        (Theme::Light, tr("Light")),
-        (Theme::Dark, tr("Dark")),
-    ] {
-        let r = ui.radio_value(&mut values.theme, theme, name);
-        if focus && values.theme == theme {
-            r.request_focus();
-        }
+    ui.add_space(4.0);
+    for theme in Theme::ALL {
+        let name = match theme {
+            Theme::System => tr("Same as the system"),
+            Theme::Light => tr("Light"),
+            Theme::Dark => tr("Dark"),
+            Theme::Sepia => tr("Sepia"),
+            Theme::Mist => tr("Mist"),
+            Theme::Midnight => tr("Midnight"),
+            Theme::Cocoa => tr("Cocoa"),
+        };
+        ui.horizontal(|ui| {
+            sample(
+                ui,
+                &Colours::of(theme, ui.ctx().system_theme().unwrap_or(ui.ctx().theme())),
+            );
+            let r = ui.radio_value(&mut values.theme, theme, name);
+            if focus && values.theme == theme {
+                r.request_focus();
+            }
+        });
     }
 }
+
+/// A small page in a theme's colours, with a heading, a link and lines of text.
+fn sample(ui: &mut Ui, p: &Colours) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(46.0, 30.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        4.0,
+        p.page,
+        Stroke::new(1.0, ui.visuals().weak_text_color()),
+        StrokeKind::Inside,
+    );
+    let side = rect.shrink(1.0).with_max_x(rect.left() + 12.0);
+    painter.rect_filled(
+        side,
+        CornerRadius {
+            nw: 3,
+            sw: 3,
+            ne: 0,
+            se: 0,
+        },
+        p.panel,
+    );
+    let line = |y: f32, width: f32, thick: f32, color| {
+        let x = rect.left() + 17.0;
+        painter.hline(x..=x + width, rect.top() + y, Stroke::new(thick, color));
+    };
+    line(8.0, 14.0, 3.0, p.text);
+    line(15.0, 23.0, 1.5, p.muted);
+    line(20.0, 10.0, 1.5, p.accent);
+    line(25.0, 19.0, 1.5, p.muted);
+}
+
+/// What typing French changes.
+fn typography(ui: &mut Ui, o: &mut Options) {
+    ui.strong(tr("While typing in French"));
+    for (on, name) in [
+        (&mut o.quotes, tr("Quotes: \"mot\" becomes « mot »")),
+        (
+            &mut o.spaces,
+            tr("No-break spaces before : ; ! ? and inside « »"),
+        ),
+        (
+            &mut o.apostrophes,
+            tr("Apostrophes: l'arbre becomes l’arbre"),
+        ),
+        (&mut o.ellipsis, tr("Three dots become …")),
+        (&mut o.dashes, tr("Dashes: -- becomes –, --- becomes —")),
+    ] {
+        ui.checkbox(on, name);
+    }
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new(tr(TYPOGRAPHY_HELP)).small());
+}
+
+const TYPOGRAPHY_HELP: &str = "This applies to documents in French: those with the property lang: fr, and \
+those without a language when the one chosen under Spelling is French. Undo right after a change gives back \
+what you typed. Code, formulas and links are left alone.";
 
 /// Whether spelling is checked, in which language, and the user's own words. Returns the word to take out.
 fn spelling_section(ui: &mut Ui, values: &mut Values, spelling: &Spelling) -> Option<String> {
@@ -190,6 +270,7 @@ impl App {
                 p.theme = values.theme;
                 p.spelling_off = values.spelling_off;
                 p.language = values.language;
+                p.typography = values.typography;
             });
             self.apply_theme(ui.ctx());
         }
@@ -200,14 +281,14 @@ impl App {
         }
     }
 
+    /// Chooses a theme until the settings change it, without keeping it.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.values.theme = theme;
+    }
+
     /// Makes the window use the chosen theme.
     pub fn apply_theme(&self, ctx: &Context) {
-        ctx.set_theme(match self.values.theme {
-            Theme::System => egui::ThemePreference::System,
-            Theme::Light => egui::ThemePreference::Light,
-            Theme::Dark => egui::ThemePreference::Dark,
-        });
-        ctx.request_repaint();
+        theme::apply(ctx, self.values.theme);
     }
 
     /// The button that opens the settings, at the right of the status bar.

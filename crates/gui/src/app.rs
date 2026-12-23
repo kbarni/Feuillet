@@ -21,7 +21,7 @@ use crate::session::{Session, Status};
 use crate::settings::{Settings, Values};
 use crate::sidebar::{Action, Library, Shelf};
 use crate::spelling::Spelling;
-use crate::theme::Tokens;
+use crate::theme::{self, Colours, Tokens};
 use crate::web::Web;
 
 #[derive(Debug)]
@@ -314,7 +314,8 @@ impl App {
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
-        let tokens = Tokens::new(ui.visuals(), self.faces);
+        let colours = Colours::of(self.values.theme, ui.ctx().theme());
+        let tokens = Tokens::new(&colours, &ui.visuals().text_cursor, self.faces);
         let now = Self::now(ui);
         let dt = ui.input(|i| i.unstable_dt) * 1000.0;
         self.frame_ms = self.frame_ms * 0.9 + dt * 0.1;
@@ -365,6 +366,7 @@ impl App {
             };
             let mut action = None;
             Panel::left("library")
+                .frame(theme::side_panel(ui))
                 .resizable(true)
                 .default_size(220.0)
                 .show(ui, |ui| action = lib.show(ui, current.as_deref(), &shelf));
@@ -391,6 +393,7 @@ impl App {
             let mut chosen = None;
             let mut change = None;
             Panel::right("outline")
+                .frame(theme::side_panel(ui))
                 .resizable(true)
                 .default_size(240.0)
                 .show(ui, |ui| {
@@ -472,6 +475,7 @@ impl App {
         let keys = !self.palette.is_open();
         let mut action = None;
         Panel::right("history")
+            .frame(theme::side_panel(ui))
             .resizable(true)
             .default_size(270.0)
             .show(ui, |ui| {
@@ -673,53 +677,55 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
-        Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let state = match &self.session {
-                    Some(s) => match s.status(&self.view) {
-                        Status::Saved => tr("Saved").to_owned(),
-                        Status::Pending => tr("Editing…").to_owned(),
-                        Status::Conflict => tr("Not saved: changed on disk").to_owned(),
-                        Status::Missing => tr("Not saved: file moved or deleted").to_owned(),
-                        Status::Failed(e) => format!("{}: {e}", tr("Not saved")),
-                    },
-                    None if self.has_doc => tr("Sample document, not saved").to_owned(),
-                    None => String::new(),
-                };
-                if !state.is_empty() {
-                    ui.label(state);
-                    ui.separator();
-                }
-                if self.has_doc {
-                    let (all, selected) = self.counts;
-                    let text = |n: usize, part: Option<usize>, what: &str| match part {
-                        Some(p) => format!("{p} {} {n} {what}", tr("of")),
-                        None => format!("{n} {what}"),
+        Panel::bottom("status")
+            .frame(theme::side_panel(ui).inner_margin(egui::Margin::symmetric(12, 4)))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let state = match &self.session {
+                        Some(s) => match s.status(&self.view) {
+                            Status::Saved => tr("Saved").to_owned(),
+                            Status::Pending => tr("Editing…").to_owned(),
+                            Status::Conflict => tr("Not saved: changed on disk").to_owned(),
+                            Status::Missing => tr("Not saved: file moved or deleted").to_owned(),
+                            Status::Failed(e) => format!("{}: {e}", tr("Not saved")),
+                        },
+                        None if self.has_doc => tr("Sample document, not saved").to_owned(),
+                        None => String::new(),
                     };
-                    ui.label(text(all.words, selected.map(|c| c.words), tr("words")));
-                    ui.separator();
-                    ui.label(text(all.chars, selected.map(|c| c.chars), tr("characters")))
-                        .on_hover_text(tr("Spaces included"));
-                    self.spelling_status(ui);
-                }
-                // For working on Feuillet itself.
-                if self.has_doc && cfg!(debug_assertions) {
-                    let s = self.view.stats;
-                    ui.separator();
-                    ui.label(format!(
-                        "{}: {} · {}: {}",
-                        tr("painted"),
-                        s.painted,
-                        tr("laid out"),
-                        s.laid_out
-                    ));
-                    ui.separator();
-                    ui.label(format!("{}: {:.1} ms", tr("frame"), self.frame_ms));
-                }
-                let right = egui::Layout::right_to_left(egui::Align::Center);
-                ui.with_layout(right, |ui| self.settings_button(ui));
+                    if !state.is_empty() {
+                        ui.label(state);
+                        ui.separator();
+                    }
+                    if self.has_doc {
+                        let (all, selected) = self.counts;
+                        let text = |n: usize, part: Option<usize>, what: &str| match part {
+                            Some(p) => format!("{p} {} {n} {what}", tr("of")),
+                            None => format!("{n} {what}"),
+                        };
+                        ui.label(text(all.words, selected.map(|c| c.words), tr("words")));
+                        ui.separator();
+                        ui.label(text(all.chars, selected.map(|c| c.chars), tr("characters")))
+                            .on_hover_text(tr("Spaces included"));
+                        self.spelling_status(ui);
+                    }
+                    // For working on Feuillet itself.
+                    if self.has_doc && cfg!(debug_assertions) {
+                        let s = self.view.stats;
+                        ui.separator();
+                        ui.label(format!(
+                            "{}: {} · {}: {}",
+                            tr("painted"),
+                            s.painted,
+                            tr("laid out"),
+                            s.laid_out
+                        ));
+                        ui.separator();
+                        ui.label(format!("{}: {:.1} ms", tr("frame"), self.frame_ms));
+                    }
+                    let right = egui::Layout::right_to_left(egui::Align::Center);
+                    ui.with_layout(right, |ui| self.settings_button(ui));
+                });
             });
-        });
     }
 
     /// A calm message above the page: a change on disk that conflicts with local edits, a missing file,

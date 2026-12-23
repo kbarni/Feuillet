@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use egui::{Context, Ui};
-use feuillet_core::props;
+use feuillet_core::{Typography, props};
 use feuillet_proof::{Checker, Status, installed, system_language};
 use feuillet_store::words;
 
@@ -67,36 +67,45 @@ impl App {
 
     /// Keeps the checker on the document's language, and takes in what it found.
     pub(crate) fn update_spelling(&mut self, ctx: &Context) {
+        let tag = self.document_language();
         if self.values.spelling_off {
             self.spelling.checker = None;
             return;
-        }
-        let fm = &self.view.editor.doc().front_matter;
-        if self.spelling.document.0 != *fm {
-            self.spelling.document = (fm.clone(), props::language(fm.as_deref()));
         }
         let has_doc = self.has_doc();
         let s = &mut self.spelling;
         let Some(places) = &s.places else {
             return;
         };
-        let tag = [&s.document.1, &self.values.language, &s.system]
-            .into_iter()
-            .find_map(|l| l.as_deref())
-            .unwrap_or("en");
         let checker = s.checker.get_or_insert_with(|| {
             let ctx = ctx.clone();
             let mut c = Checker::new(places.dictionaries.clone(), move || ctx.request_repaint());
             c.set_own_words(&s.words);
             c
         });
-        checker.set_language(has_doc.then_some(tag));
+        checker.set_language(has_doc.then_some(tag.as_str()));
         checker.poll();
+    }
+
+    /// The open document's language: its own, else the one in the settings, else the system's.
+    pub(crate) fn document_language(&mut self) -> String {
+        let fm = &self.view.editor.doc().front_matter;
+        if self.spelling.document.0 != *fm {
+            self.spelling.document = (fm.clone(), props::language(fm.as_deref()));
+        }
+        let s = &self.spelling;
+        [&s.document.1, &self.values.language, &s.system]
+            .into_iter()
+            .find_map(|l| l.as_deref())
+            .unwrap_or("en")
+            .to_owned()
     }
 
     /// Shows the page, with the checker lent to it.
     pub(crate) fn show_page(&mut self, ui: &mut Ui, tokens: &crate::theme::Tokens) {
         self.view.swap_checker(&mut self.spelling.checker);
+        let typography = Typography::new(&self.document_language(), self.values.typography);
+        self.view.editor.set_typography(typography);
         self.view.show(ui, tokens);
         self.view.swap_checker(&mut self.spelling.checker);
         if let Some(word) = self.view.spelling.added.take() {

@@ -5,6 +5,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use feuillet_core::typography::Options;
+
 const RECENT_MAX: usize = 20;
 const LIBRARIES_MAX: usize = 10;
 
@@ -16,19 +18,50 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    /// Warm, like old paper.
+    Sepia,
+    /// Light, in cool greys.
+    Mist,
+    /// Dark, in blues.
+    Midnight,
+    /// Dark, in browns.
+    Cocoa,
 }
 
 impl Theme {
-    const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+    pub const ALL: [Theme; 7] = [
+        Theme::System,
+        Theme::Light,
+        Theme::Dark,
+        Theme::Sepia,
+        Theme::Mist,
+        Theme::Midnight,
+        Theme::Cocoa,
+    ];
 
     /// Its name in the file.
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Theme::System => "system",
             Theme::Light => "light",
             Theme::Dark => "dark",
+            Theme::Sepia => "sepia",
+            Theme::Mist => "mist",
+            Theme::Midnight => "midnight",
+            Theme::Cocoa => "cocoa",
         }
     }
+}
+
+/// The typography rules, by their names in the file, where those turned off are listed.
+fn typography_rules(o: &mut Options) -> [(&'static str, &mut bool); 5] {
+    [
+        ("quotes", &mut o.quotes),
+        ("spaces", &mut o.spaces),
+        ("apostrophes", &mut o.apostrophes),
+        ("ellipsis", &mut o.ellipsis),
+        ("dashes", &mut o.dashes),
+    ]
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,6 +71,8 @@ pub struct Prefs {
     pub spelling_off: bool,
     /// The language of documents that don't say theirs (`fr`, `en_US`); `None` is the system's.
     pub language: Option<String>,
+    /// What typing French changes.
+    pub typography: Options,
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
@@ -66,6 +101,11 @@ impl Prefs {
                     p.theme = named.unwrap_or_default();
                 }
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
+                Some(("typography-off", v)) => {
+                    for (name, on) in typography_rules(&mut p.typography) {
+                        *on = !v.split(',').any(|w| w.trim() == name);
+                    }
+                }
                 Some(("language", v)) if !v.trim().is_empty() => {
                     p.language = Some(v.trim().to_owned());
                 }
@@ -96,6 +136,15 @@ impl Prefs {
         }
         if let Some(l) = self.language.as_ref().filter(|l| !l.contains(['\n', '\r'])) {
             text.push_str(&format!("language={l}\n"));
+        }
+        let mut typography = self.typography;
+        let off: Vec<&str> = typography_rules(&mut typography)
+            .into_iter()
+            .filter(|(_, on)| !**on)
+            .map(|(name, _)| name)
+            .collect();
+        if !off.is_empty() {
+            text.push_str(&format!("typography-off={}\n", off.join(",")));
         }
         let mut line = |key: &str, p: &Path| {
             let v = p.to_string_lossy();

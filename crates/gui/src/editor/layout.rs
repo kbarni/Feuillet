@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use egui::text::LayoutJob;
-use egui::{Color32, Context, Stroke, Vec2};
+use egui::{Context, Stroke, Vec2};
 use feuillet_core::inline::{self, Token};
 use feuillet_core::numbering::{Numbers, label_of};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, containers, spans, table};
@@ -21,7 +21,7 @@ use super::parts::{Atom, Map, Part};
 use super::pictures::Pictures;
 use super::table::{TableLayout, table_parts};
 use crate::fonts::Faces;
-use crate::theme::Tokens;
+use crate::theme::{Colours, Tokens};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Marker {
@@ -199,9 +199,9 @@ type Inputs = (
     (u64, bool),
 );
 
-/// What every galley depends on: text colour, font faces and pixels per point. Galleys refer to fonts by
+/// What every galley depends on: the theme's colours, font faces and pixels per point. Galleys refer to fonts by
 /// index, so a galley laid out before the fonts changed draws the wrong glyphs: any change lays out all.
-type Style = (Color32, Option<Faces>, u32);
+type Style = (Colours, Option<Faces>, u32);
 
 /// Block layout. Galleys are kept per block and reused while the block's revision and width are unchanged.
 /// When no block was inserted or removed, the pass updates entries in place; otherwise it rebuilds the
@@ -261,7 +261,11 @@ impl Layout {
             doc.revision(),
             width.to_bits(),
             preedit.map(|(p, s)| (p, s.to_owned())),
-            (tokens.text, tokens.faces, ctx.pixels_per_point().to_bits()),
+            (
+                tokens.colours,
+                tokens.faces,
+                ctx.pixels_per_point().to_bits(),
+            ),
             env.active,
             (env.folds.rev, env.pictures.rev()),
             env.links.rev(),
@@ -462,7 +466,7 @@ impl Layout {
             };
             let gap = match (prev_kind, &b.kind) {
                 (None, _) => 0.0,
-                (Some(_), BlockKind::Heading(_)) => tokens.heading_gap,
+                (Some(_), BlockKind::Heading(level)) => tokens.heading_gap(*level),
                 (Some(BlockKind::ListItem { .. }), BlockKind::ListItem { .. }) => {
                     tokens.block_gap * 0.5
                 }

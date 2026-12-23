@@ -48,6 +48,25 @@ pub fn snap_grapheme(s: &str, off: usize) -> usize {
         .map_or(0, |(gb, _)| char_of(s, gb))
 }
 
+/// The narrow no-break space, which Unicode counts as part of the word before it; to a reader (and before
+/// `;`, `!` and `?` in French) it is a space.
+const NARROW: char = '\u{202f}';
+
+/// The words of `s` and what is between them, with their byte offsets.
+fn segments(s: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    for (at, seg) in s.split_word_bound_indices() {
+        let word = seg.trim_end_matches(NARROW);
+        if !word.is_empty() {
+            out.push((at, word));
+        }
+        if word.len() < seg.len() {
+            out.push((at + word.len(), &seg[word.len()..]));
+        }
+    }
+    out
+}
+
 fn is_word(seg: &str) -> bool {
     seg.chars().any(char::is_alphanumeric)
 }
@@ -55,7 +74,7 @@ fn is_word(seg: &str) -> bool {
 /// The end of the next word after `off` (skipping spaces and punctuation first), or the end of `s`.
 pub fn next_word(s: &str, off: usize) -> usize {
     let b = byte_of(s, off);
-    for (sb, seg) in s[b..].split_word_bound_indices() {
+    for (sb, seg) in segments(&s[b..]) {
         if is_word(seg) {
             return char_of(s, b + sb + seg.len());
         }
@@ -66,7 +85,7 @@ pub fn next_word(s: &str, off: usize) -> usize {
 /// The start of the word before `off` (skipping spaces and punctuation first), or 0.
 pub fn prev_word(s: &str, off: usize) -> usize {
     let b = byte_of(s, off);
-    for (sb, seg) in s[..b].split_word_bound_indices().rev() {
+    for (sb, seg) in segments(&s[..b]).into_iter().rev() {
         if is_word(seg) {
             return char_of(s, sb);
         }
@@ -78,7 +97,7 @@ pub fn prev_word(s: &str, off: usize) -> usize {
 pub fn word_at(s: &str, off: usize) -> (usize, usize) {
     let b = byte_of(s, off);
     let mut found = None;
-    for (sb, seg) in s.split_word_bound_indices() {
+    for (sb, seg) in segments(s) {
         let end = sb + seg.len();
         if b < end || (b == end && end == s.len()) {
             // Prefer the word on the left when the caret sits just after it and before a space.
@@ -116,6 +135,14 @@ mod tests {
         assert_eq!(next_word(s, 3), 9);
         assert_eq!(prev_word(s, 9), 5);
         assert_eq!(prev_word(s, char_len(s)), 10);
+    }
+
+    #[test]
+    fn a_narrow_space_before_a_sign_is_not_part_of_the_word() {
+        let s = "Un mot\u{202f}? Oui";
+        assert_eq!(word_at(s, 4), (3, 6));
+        assert_eq!(next_word(s, 3), 6);
+        assert_eq!(prev_word(s, 8), 3);
     }
 
     #[test]

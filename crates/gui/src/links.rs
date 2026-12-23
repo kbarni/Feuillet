@@ -319,6 +319,7 @@ impl App {
         let mut action = None;
         let (links, view) = (&mut self.links, &self.view);
         Panel::right("links")
+            .frame(crate::theme::side_panel(ui))
             .resizable(true)
             .default_size(300.0)
             .show(ui, |ui| {

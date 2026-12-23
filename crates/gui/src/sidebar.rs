@@ -272,7 +272,7 @@ impl Library {
                                         (name, RichText::new(name))
                                     }
                                 };
-                                let r = ui.selectable_label(false, text);
+                                let r = whole_row(ui, false, text);
                                 r.widget_info(|| {
                                     egui::WidgetInfo::labeled(egui::Role::TreeItem, true, name)
                                 });
@@ -299,7 +299,7 @@ impl Library {
                                     egui::Sense::hover(),
                                 );
                                 let open = row == Row::Tree(i) && is_open(i);
-                                let r = ui.selectable_label(open, &e.name);
+                                let r = whole_row(ui, open, RichText::new(&e.name));
                                 if r.clicked() {
                                     action = Some(Action::Open(e.path.clone()));
                                 }
@@ -355,6 +355,15 @@ impl Library {
         }
         action
     }
+}
+
+/// A row's name, over the rest of the row's width; a long one is cut.
+fn whole_row(ui: &mut Ui, on: bool, text: RichText) -> egui::Response {
+    let layout = egui::Layout::top_down_justified(egui::Align::LEFT);
+    ui.with_layout(layout, |ui| {
+        ui.add(egui::Button::selectable(on, text).truncate())
+    })
+    .inner
 }
 
 /// What can be done with a document, on its row's menu (right click).

@@ -4,6 +4,7 @@ use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use feuillet_gui::app::App;
+use feuillet_gui::theme::Colours;
 use feuillet_store::{Prefs, Theme};
 
 type Res = Result<(), Box<dyn std::error::Error>>;
@@ -77,5 +78,58 @@ fn the_button_in_the_status_bar_opens_the_settings() -> Res {
     h.get_by_label("Settings…").click();
     h.run_steps(3);
     assert!(h.query_by_label("Dark").is_some());
+    Ok(())
+}
+
+#[test]
+fn french_typography_follows_the_documents_language_and_its_setting() -> Res {
+    let dir = tempfile::tempdir()?;
+    let prefs = dir.path().join("prefs.txt");
+    std::fs::write(dir.path().join("a.md"), "---\nlang: fr\n---\n\nun\n")?;
+    let type_quote = |h: &mut Harness<'_, App>| {
+        h.event(Event::Text("\"".to_owned()));
+        h.run_steps(3);
+        h.state().view.editor.doc().first().text.clone()
+    };
+    let mut h = open(dir.path());
+    assert_eq!(type_quote(&mut h), "«\u{a0}un");
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
+    h.get_by_label("Typography").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Quotes:").click();
+    h.run_steps(3);
+    assert!(!Prefs::load(&prefs).typography.quotes);
+    assert!(Prefs::load(&prefs).typography.spaces);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(type_quote(&mut h), "\"un");
+    Ok(())
+}
+
+/// The colour the text `what` is painted in.
+fn painted(h: &Harness<'_, App>, what: &str) -> Option<egui::Color32> {
+    h.output().shapes.iter().find_map(|s| match &s.shape {
+        egui::Shape::Text(t) if t.galley.text() == what => {
+            t.galley.job.sections.first().map(|s| s.format.color)
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn going_from_one_dark_theme_to_another_changes_the_text_already_laid_out() -> Res {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.md"), "un\n\ndeux\n")?;
+    let mut h = open(dir.path());
+    let ctx = h.ctx.clone();
+    for theme in [Theme::Dark, Theme::Midnight, Theme::Cocoa] {
+        h.state_mut().set_theme(theme);
+        h.state().apply_theme(&ctx);
+        h.run_steps(3);
+        let expected = Colours::of(theme, egui::Theme::Dark).text;
+        assert_eq!(painted(&h, "deux"), Some(expected), "{theme:?}");
+    }
     Ok(())
 }

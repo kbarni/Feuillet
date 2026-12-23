@@ -273,3 +273,75 @@ fn every_size_of_window_can_be_drawn_with_everything_open() -> Res {
     }
     Ok(())
 }
+
+#[test]
+fn commands_are_suggested_in_formulas_only() -> Res {
+    let mut b = Bench::new(&[("a.md", "")])?;
+    // The closing dollar is still to come.
+    b.type_text("été $\\alp");
+    assert!(b.shows("\\alpha"), "{}", b.screen());
+    b.key(KeyCode::Tab);
+    b.type_text(" + \\fra");
+    b.key(KeyCode::Enter);
+    // The caret is in the first pair of braces.
+    b.type_text("1");
+    b.key(KeyCode::Right);
+    b.key(KeyCode::Right);
+    b.type_text("2");
+    b.key(KeyCode::Right);
+    b.type_text("$ et \\alp");
+    assert!(!b.shows("\\alpha  "), "{}", b.screen());
+    assert!(
+        b.text().starts_with("été $\\alpha + \\frac{1}{2}$ et"),
+        "{}",
+        b.text()
+    );
+    Ok(())
+}
+
+#[test]
+fn enter_after_a_whole_command_goes_to_the_next_line_of_a_formula() -> Res {
+    let mut b = Bench::new(&[("a.md", "$$\nx\n$$\n")])?;
+    b.key(KeyCode::End);
+    b.type_text(" = \\beta\ny \\bet");
+    b.key(KeyCode::Down);
+    b.key(KeyCode::Up);
+    b.key(KeyCode::Enter);
+    assert_eq!(b.text(), "$$\nx = \\beta\ny \\beta\n$$\n");
+    // Escape leaves what was typed.
+    b.type_text(" \\gam");
+    b.key(KeyCode::Esc);
+    b.key(KeyCode::Enter);
+    assert!(b.text().contains("\\gam\n"), "{}", b.text());
+    Ok(())
+}
+
+#[test]
+fn a_picture_is_aligned_from_its_properties() -> Res {
+    let before = "![Vue](v.png){width=50%}\n";
+    let mut b = Bench::new(&[("a.md", before)])?;
+    b.command("Image properties");
+    b.key(KeyCode::End);
+    b.key(KeyCode::Enter);
+    assert!(b.shows("Right"), "{}", b.screen());
+    assert!(b.text().contains("align=right"), "{}", b.text());
+    b.key(KeyCode::Enter);
+    assert!(b.text().contains("align=left"), "{}", b.text());
+    // Centred is how a picture is: nothing in the file says it.
+    b.key(KeyCode::Enter);
+    assert_eq!(b.text(), before);
+    Ok(())
+}
+
+#[test]
+fn characters_are_counted_where_there_is_room() -> Res {
+    let files = [("a.md", "été là\n")];
+    let mut b = Bench::sized(&files, 100, 24)?;
+    assert!(b.shows("2 words · 6 characters"), "{}", b.screen());
+    b.press(KeyCode::Right, SHIFT);
+    assert!(b.shows("1/6 characters"), "{}", b.screen());
+    let narrow = Bench::sized(&files, 40, 24)?;
+    assert!(narrow.shows("2 words"), "{}", narrow.screen());
+    assert!(!narrow.shows("characters"));
+    Ok(())
+}

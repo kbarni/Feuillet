@@ -2309,6 +2309,7 @@ dependencies = [
  "crossterm",
  "feuillet-core",
  "feuillet-interop",
+ "feuillet-math",
  "feuillet-md",
  "feuillet-proof",
  "feuillet-store",

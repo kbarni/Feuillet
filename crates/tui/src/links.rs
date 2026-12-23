@@ -66,6 +66,7 @@ pub struct Links {
     job: Option<Job>,
     /// The sub-folder searched; `None` for the whole library.
     pub within: Option<PathBuf>,
+    pub opts: FindOptions,
 }
 
 impl Links {
@@ -258,7 +259,7 @@ impl App {
     /// Searches the library in the background; [`App::take_hits`] has the results.
     pub(crate) fn search_library(&mut self, query: &str) {
         self.links.job = None;
-        let query = Query::new(query, FindOptions::default());
+        let query = Query::new(query, self.links.opts);
         let Some(index) = self.links.index.clone().filter(|_| !query.is_empty()) else {
             return;
         };

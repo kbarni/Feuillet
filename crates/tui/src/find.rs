@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use feuillet_core::Pos;
 use feuillet_core::find::{FindOptions, find_all};
+use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
 
 use crate::app::App;
@@ -20,6 +21,16 @@ pub struct FindBar {
     pub focused: bool,
     /// What the matches were looked for with.
     key: Option<(u64, String, FindOptions)>,
+}
+
+/// The options of a search, as said beside it. `Alt+C` and `Alt+W` change them.
+pub fn options_text(o: FindOptions) -> String {
+    let flag = |on: bool, name: &str| format!("[{}] {name}", if on { 'x' } else { ' ' });
+    format!(
+        "Alt+C {}  Alt+W {}",
+        flag(o.exact, tr("exact")),
+        flag(o.whole_word, tr("whole word"))
+    )
 }
 
 impl App {
@@ -126,7 +137,7 @@ impl App {
         self.page.editor.replace(&self.page.matches, &with, now);
         self.page.after_edit();
         self.update_matches();
-        self.say(format!("{} {n}", feuillet_core::i18n::tr("Replaced:")));
+        self.say(format!("{} {n}", tr("Replaced:")));
     }
 
     /// Keys while the bar has the keyboard. Returns whether the key was used.

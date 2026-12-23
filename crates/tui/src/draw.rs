@@ -17,6 +17,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Widget, Wrap};
 
 use crate::app::App;
 use crate::field::Field;
+use crate::find::options_text;
 use crate::keys::Act;
 use crate::layout::{Sym, width};
 use crate::lists::{Chooser, List, Overlay, Pick, Prompt, Question};
@@ -183,6 +184,8 @@ impl App {
         let help = format!("{} {} ", palette.unwrap_or_default(), tr("commands"));
         let mut left = String::from(" ");
         let mut right = help;
+        // The words, and what follows them where there is room.
+        let mut counted = None;
         if self.has_doc() {
             let name = self.session.as_ref().map_or_else(String::new, |s| s.name());
             let state = match self.status() {
@@ -209,6 +212,11 @@ impl App {
                 (None, None) => format!("{} {}", all.words, tr("words")),
             };
             right = format!("{words} · {right}");
+            let chars = match selected {
+                Some(s) => format!("{}/{} {}", s.chars, all.chars, tr("characters")),
+                None => format!("{} {}", all.chars, tr("characters")),
+            };
+            counted = Some((words, chars));
         }
         let w = usize::from(area.width);
         if self.has_side() && !self.shows_side(f.area().width >= WIDE) {
@@ -217,6 +225,12 @@ impl App {
             let hint = format!("{} {} · {right}", key.unwrap_or_default(), tr("sidebar"));
             if width(&left) + width(&hint) < w {
                 right = hint;
+            }
+        }
+        if let Some((words, chars)) = counted {
+            let more = right.replacen(&words, &format!("{words} · {chars}"), 1);
+            if width(&left) + width(&more) < w {
+                right = more;
             }
         }
         let room = w.saturating_sub(width(&right) + 1);
@@ -239,12 +253,7 @@ impl App {
             Some(i) => format!("{}/{n}", i + 1),
             None => format!("{n} {}", tr("found")),
         };
-        let flag = |on: bool, name: &str| format!("[{}] {name}", if on { 'x' } else { ' ' });
-        let options = format!(
-            "{found}  Alt+C {}  Alt+W {}",
-            flag(bar.opts.exact, tr("exact")),
-            flag(bar.opts.whole_word, tr("whole word"))
-        );
+        let options = format!("{found}  {}", options_text(bar.opts));
         let labels = [tr("Find:"), tr("Replace:")].map(|l| format!(" {l} "));
         let start = labels.iter().map(|l| width(l)).max().unwrap_or(0);
         let rows = [

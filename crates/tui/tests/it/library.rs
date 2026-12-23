@@ -218,3 +218,22 @@ fn an_export_takes_no_picture_from_outside_the_library() -> Res {
     assert!(!b.file("a.html").contains("U0VDUkVU"));
     Ok(())
 }
+
+#[test]
+fn the_library_search_can_be_exact_and_for_whole_words() -> Res {
+    let mut b = Bench::new(&[("a.md", ""), ("b.md", "Forêts\n"), ("c.md", "une forêt\n")])?;
+    b.until(|b| b.app.is_indexed());
+    b.alt('f');
+    b.type_text("foret");
+    b.until(|b| b.shows("Forêts") && b.shows("une forêt"));
+    b.alt('w');
+    b.until(|b| !b.shows("Forêts"));
+    assert!(b.shows("une forêt"), "{}", b.screen());
+    b.alt('c');
+    b.until(|b| !b.shows("une forêt"));
+    // The options changed the search, not the text looked for.
+    assert!(b.shows("> foret"), "{}", b.screen());
+    b.alt('c');
+    b.until(|b| b.shows("une forêt"));
+    Ok(())
+}

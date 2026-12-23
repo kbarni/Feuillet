@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use feuillet_core::diff::{self, Hunk, Tag};
 use feuillet_core::find::Match;
 use feuillet_core::i18n::tr;
@@ -26,6 +26,7 @@ use crate::app::App;
 use crate::complete::ranked;
 use crate::field::Field;
 use crate::files::stem;
+use crate::find::options_text;
 use crate::keys::{self, Act};
 use crate::layout::kind_name;
 use crate::links::Target;
@@ -206,6 +207,8 @@ pub enum Pick {
     IgnoreWord(String),
     RemoveWord(String),
     Setting(Setting),
+    /// The next alignment for a picture.
+    Align(BlockId),
     /// Asks for a text.
     Ask(Box<(Ask, String)>),
 }
@@ -755,6 +758,7 @@ impl App {
                 hits.len()
             )
         };
+        let note = format!("{}  {note}", options_text(self.links.opts));
         (items, note)
     }
 
@@ -957,11 +961,25 @@ impl App {
         items
     }
 
+    /// A picture's alignment; anything else than left and right is shown centred.
+    fn alignment(&self, id: BlockId) -> Option<&str> {
+        match self.page.editor.doc().get(id).map(|b| &b.kind) {
+            Some(BlockKind::Image { attrs, .. }) => attrs.get("align"),
+            _ => None,
+        }
+    }
+
     fn image_items(&self, id: BlockId) -> Vec<Item> {
         let Some(BlockKind::Image { url, attrs }) = self.page.editor.doc().get(id).map(|b| &b.kind)
         else {
             return Vec::new();
         };
+        let align = match self.alignment(id) {
+            Some("left") => tr("Left"),
+            Some("right") => tr("Right"),
+            _ => tr("Centre"),
+        };
+        let align = item(tr("Alignment"), align, Pick::Align(id));
         let width = |a: &Attrs| a.get("width").unwrap_or_default().to_owned();
         [
             (tr("File or address"), url.clone(), Ask::ImageUrl(id)),
@@ -977,6 +995,7 @@ impl App {
             let pick = Pick::Ask(Box::new((ask, value.clone())));
             item(name, value, pick)
         })
+        .chain([align])
         .collect()
     }
 
@@ -1119,6 +1138,17 @@ impl App {
             KeyCode::End if c.query.is_none() => self.move_in_list(isize::MAX),
             KeyCode::Enter => self.take_item(now),
             KeyCode::Char(' ') if matches!(c.list, List::Settings) => self.take_item(now),
+            KeyCode::Char(o @ ('c' | 'w'))
+                if k.modifiers == KeyModifiers::ALT && matches!(c.list, List::Search(_)) =>
+            {
+                let opts = &mut self.links.opts;
+                let on = match o {
+                    'c' => &mut opts.exact,
+                    _ => &mut opts.whole_word,
+                };
+                *on = !*on;
+                self.overlay_changed();
+            }
             _ => {
                 if c.query.as_mut().is_some_and(|q| q.key(k)) {
                     self.overlay_changed();
@@ -1135,8 +1165,10 @@ impl App {
         let Some(pick) = c.items.get(c.selected).map(|i| i.pick.clone()) else {
             return;
         };
-        let stays = matches!(pick, Pick::Nothing | Pick::RemoveWord(_) | Pick::Restore(_))
-            || matches!(&pick, Pick::Setting(s) if *s != Setting::Language);
+        let stays = matches!(
+            pick,
+            Pick::Nothing | Pick::RemoveWord(_) | Pick::Restore(_) | Pick::Align(_)
+        ) || matches!(&pick, Pick::Setting(s) if *s != Setting::Language);
         if !stays {
             self.overlay = None;
         }
@@ -1199,6 +1231,15 @@ impl App {
                 self.fill_list();
             }
             Pick::Setting(s) => self.change_setting(s),
+            Pick::Align(b) => {
+                let next = match self.alignment(b) {
+                    Some("left") => None,
+                    Some("right") => Some("left"),
+                    _ => Some("right"),
+                };
+                self.page.editor.set_image_attr(b, "align", next, now);
+                self.fill_list();
+            }
             Pick::Ask(what) => {
                 let (ask, text) = *what;
                 let title = match ask {

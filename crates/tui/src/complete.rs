@@ -1,6 +1,6 @@
 //! The lists that open under the caret while typing: the `/` menu, the library's documents and headings
-//! after `[[`, and what this document can refer to after `@`. Arrows choose, Enter or Tab takes, Escape
-//! closes.
+//! after `[[`, what this document can refer to after `@`, and the commands after `\` in a formula. Arrows
+//! choose, Enter or Tab takes, Escape closes.
 
 use std::sync::Arc;
 
@@ -8,8 +8,10 @@ use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_core::anchors::{self, anchors};
 use feuillet_core::i18n::tr;
 use feuillet_core::inline::{self, Token};
+use feuillet_core::math::formula_at;
 use feuillet_core::numbering::label_of;
 use feuillet_core::{BlockAction, BlockKind, NewBlock, Pos, slash};
+use feuillet_math::complete::{suggest, typed as typed_command};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
@@ -27,6 +29,8 @@ enum Kind {
     Link,
     /// After `@`.
     Reference,
+    /// After `\` in a formula.
+    Command,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +40,8 @@ enum Choice {
     Source(String),
     /// The same, and the document of this name is created.
     Create(String),
+    /// A command of a formula, and where in it the caret goes.
+    Command(String, usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +155,16 @@ impl Page {
         (!in_word && free(at)).then_some((Kind::Reference, Pos::new(b.id, at)))
     }
 
+    /// The `\command` right before the caret, in a formula: where it is, and its letters so far.
+    fn typing_command(&self) -> Option<(Pos, String)> {
+        let sel = self.editor.selection();
+        let b = self.editor.doc().get(sel.head.block)?;
+        let formula = formula_at(b, sel.head.offset).filter(|_| sel.is_caret())?;
+        let chars: Vec<char> = b.text.chars().collect();
+        let (at, letters) = typed_command(&chars, formula.range.start, sel.head.offset)?;
+        Some((Pos::new(b.id, at), letters))
+    }
+
     /// After `typed` was typed: opens the list it calls for.
     pub(crate) fn open_popup(&mut self, typed: &str) {
         if typed == "/"
@@ -172,7 +188,8 @@ impl Page {
         let slash = self.popup.as_ref().is_some_and(|p| p.kind == Kind::Slash);
         if !slash {
             let open = self.popup.as_ref().map(|p| (p.kind, p.at));
-            match self.typing_link() {
+            let command = self.typing_command().map(|(at, _)| (Kind::Command, at));
+            match command.or_else(|| self.typing_link()) {
                 None => self.popup = None,
                 Some(place) if open == Some(place) => {}
                 Some((kind, at)) => {
@@ -192,6 +209,10 @@ impl Page {
     /// What was typed after the opener; `None` when the caret has left it.
     fn popup_query(&self) -> Option<String> {
         let p = self.popup.as_ref()?;
+        if p.kind == Kind::Command {
+            let (at, letters) = self.typing_command()?;
+            return (at == p.at).then_some(letters);
+        }
         let head = self.editor.selection().head;
         let before = self.before_caret()?;
         let from = p.at.offset + if p.kind == Kind::Link { 2 } else { 1 };
@@ -224,6 +245,14 @@ impl Page {
                 })
                 .collect(),
             Some(Kind::Reference) => self.references(&query),
+            Some(Kind::Command) => suggest(&query, MAX_ENTRIES)
+                .into_iter()
+                .map(|s| Entry {
+                    label: format!("\\{}", s.name),
+                    detail: s.shows,
+                    choice: Choice::Command(s.insert, s.caret),
+                })
+                .collect(),
             Some(Kind::Link) => match query.split_once('#') {
                 Some((target, anchor)) => self.places_in(target, anchor),
                 None => self.documents(&query),
@@ -354,6 +383,11 @@ impl Page {
 
     /// Keys for the open list. Returns whether the key was used.
     pub fn popup_key(&mut self, k: &KeyEvent, now: f64) -> bool {
+        // Enter after a command typed in full is only Enter: there is nothing to complete.
+        if k.code == KeyCode::Enter && self.is_command_complete() {
+            self.popup = None;
+            return false;
+        }
         let Some(p) = self.popup.as_mut().filter(|p| p.is_shown()) else {
             return false;
         };
@@ -370,6 +404,18 @@ impl Page {
             _ => return false,
         }
         true
+    }
+
+    fn is_command_complete(&self) -> bool {
+        let Some(p) = self.popup.as_ref().filter(|p| p.is_shown()) else {
+            return false;
+        };
+        match p.entries.get(p.selected).map(|e| (&e.label, &e.choice)) {
+            Some((label, Choice::Command(insert, _))) => {
+                insert == label && self.popup_query().is_some_and(|q| label[1..] == q)
+            }
+            _ => false,
+        }
     }
 
     /// Typing `#` after part of a name takes the document highlighted, and goes on to its headings.
@@ -400,6 +446,12 @@ impl Page {
         let mut source = match entry.choice {
             Choice::Block(action) => {
                 self.take_block(from, to, action, now);
+                return;
+            }
+            Choice::Command(insert, caret) => {
+                let (from, to) = (from.offset, to.offset);
+                self.editor.complete_command(from, to, &insert, caret, now);
+                self.after_edit();
                 return;
             }
             Choice::Source(s) => s,

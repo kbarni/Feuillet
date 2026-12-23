@@ -1,0 +1,82 @@
+# Feuillet
+
+A quiet word processor for your computer. You write in blocks, as in an online document editor, and every document
+is a plain Markdown file in a folder of yours. No account, no server, no telemetry.
+
+![Feuillet with a document that has a callout, a checklist, a formula, a table and a figure](docs/screenshot.png)
+
+The document above is in [docs/sample](docs/sample): open that folder in Feuillet to try things out.
+
+## What it does
+
+**Writing**
+- Headings, lists, checklists, quotes, callouts and toggles, from the `/` menu, the toolbar on selected text, or
+  Markdown shortcuts such as `# ` and `- `.
+- Every command is in the palette (`Ctrl+P`) with its shortcut; everything works from the keyboard.
+- Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals, six themes.
+- Spelling with your system's Hunspell dictionaries, and French typography while you type.
+
+**Science**
+- Formulas in LaTeX, tables, pictures with captions, code with syntax colours, footnotes.
+- Numbered figures, tables and equations, with references that follow them (`@fig:growth` shows as “Fig. 1”).
+- Citations from a BibTeX file, set in a CSL style when you export.
+
+**Your files**
+- One folder is your library, with links between documents (`[[Field notes]]`), backlinks, and search everywhere.
+- Saved as you type, never leaving half a file. Earlier versions are kept, and can be compared and restored.
+- When another program changes the open document, its changes are merged with yours. If you both changed the same
+  paragraph, Feuillet shows the differences and asks.
+- Import from Word, ODT and HTML; export to Word, PDF, ODT, HTML, EPUB and LaTeX.
+
+**A writing assistant, if you want one.** It is off until you set up a server with an OpenAI-compatible API, on your
+computer or elsewhere. It corrects, reformulates, develops an idea or comments on the document, and changes nothing
+before you accept.
+
+## Install
+
+Packages for Linux (Debian/Ubuntu, AppImage, Flatpak), Windows and macOS are on the
+[releases page](https://github.com/kbarni/Feuillet/releases). They aren't signed, so Windows and macOS warn at the
+first start: [what to do](packaging/README.md#not-signed-yet). A release can be behind what this page describes.
+
+To build it yourself, with Rust 1.99 or later:
+
+```sh
+git clone https://github.com/kbarni/Feuillet.git
+cd Feuillet
+cargo run --release -p feuillet-gui -- docs/sample
+```
+
+## Three programs
+
+| Program | What it is |
+|---|---|
+| `feuillet` | The desktop app |
+| `feuillet-tui` | The same editor in a terminal, also over SSH |
+| `feuillet-cli` | Reads, edits and exports documents from scripts, and serves a library to AI agents over MCP; read-only for them unless you start it with `--allow-write` |
+
+```sh
+feuillet ~/Notes
+feuillet-tui ~/Notes
+feuillet-cli --library ~/Notes list
+```
+
+## Your privacy
+
+Feuillet uses the network only to show pictures that a document takes from the web, for links you follow, and for the
+writing assistant once you have set it up. [PRIVACY.md](PRIVACY.md) says what is stored, where, and how to delete it.
+
+## Working on Feuillet
+
+The code is a Cargo workspace: the document model in `crates/core`, Markdown in `crates/md`, files in `crates/store`,
+and the three programs in `crates/gui`, `crates/tui` and `crates/cli`. [CLAUDE.md](CLAUDE.md) has the rules every change
+follows, for people and AI agents alike, and [packaging/README.md](packaging/README.md) explains how releases are made.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE). Fonts, icons and adapted code are listed in [ATTRIBUTION.md](ATTRIBUTION.md).

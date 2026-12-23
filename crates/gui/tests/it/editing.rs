@@ -117,14 +117,17 @@ fn undo_after_typing_restores_the_text() {
 /// rendering, or of the Markdown file `$FEUILLET_SHOT_MD`, with its folder as the library, in the theme
 /// `$FEUILLET_SHOT_THEME` (its name in the preferences) and with the settings open if
 /// `$FEUILLET_SHOT_SETTINGS` is set. `$FEUILLET_SHOT_KEYS` are letters pressed with Ctrl+Shift, to open a tab of
-/// the sidebar (`O` for the outline). Does nothing without the first variable.
+/// the sidebar (`O` for the outline). `$FEUILLET_SHOT_HEIGHT` is the window's height, and with
+/// `$FEUILLET_SHOT_PLAIN` nothing is selected. Does nothing without the first variable.
 #[test]
 fn screenshot_of_the_sample() {
     let Ok(path) = std::env::var("FEUILLET_SHOT") else {
         return;
     };
+    let height = std::env::var("FEUILLET_SHOT_HEIGHT").ok();
+    let height = height.and_then(|h| h.parse().ok()).unwrap_or(760.0);
     let mut h = Harness::builder()
-        .with_size([1000.0, 760.0])
+        .with_size([1000.0, height])
         .with_theme(egui::Theme::Light)
         .wgpu()
         .build_ui_state(
@@ -150,14 +153,16 @@ fn screenshot_of_the_sample() {
     std::thread::sleep(std::time::Duration::from_millis(500));
     h.run();
     h.run();
-    // Select from inside the formatted paragraph into the next block, to show a cross-block selection.
-    let (from, to) = (screen(&h, 1, 20), screen(&h, 2, 10));
-    press(&h, from, true);
-    h.run();
-    h.event(Event::PointerMoved(to));
-    h.run();
-    press(&h, to, false);
-    h.run();
+    if std::env::var("FEUILLET_SHOT_PLAIN").is_err() {
+        // Select from inside the formatted paragraph into the next block, to show a cross-block selection.
+        let (from, to) = (screen(&h, 1, 20), screen(&h, 2, 10));
+        press(&h, from, true);
+        h.run();
+        h.event(Event::PointerMoved(to));
+        h.run();
+        press(&h, to, false);
+        h.run();
+    }
     if std::env::var("FEUILLET_SHOT_SETTINGS").is_ok() {
         h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
         h.run();

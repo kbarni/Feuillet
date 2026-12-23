@@ -231,7 +231,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU
-  adapter; `FEUILLET_SHOT_THEME=midnight` chooses the theme, `FEUILLET_SHOT_MD` the document). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
+  adapter; `FEUILLET_SHOT_THEME=midnight` chooses the theme, `FEUILLET_SHOT_MD` the document; `docs/screenshot.png` is
+  `docs/sample` in the light theme). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
   typing, Enter and scrolling.
 - **Docs to keep current:** `notes/rust-block-editor-idea.md` (design), `PRIVACY.md` (what the app stores and sends;
   checked for 1.0.0), `ATTRIBUTION.md` (with the first adapted code or asset).

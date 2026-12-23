@@ -15,6 +15,10 @@ for name in feuillet feuillet-tui feuillet-cli; do
   lipo -create -output "$app/MacOS/$name" \
     target/{aarch64,x86_64}-apple-darwin/release/$name
 done
+# The build files are large, and a CI runner's disk is small: only the binaries above are still needed.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  rm -rf target/{aarch64,x86_64}-apple-darwin
+fi
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 cp LICENSE "$app/Resources/"
@@ -33,5 +37,10 @@ codesign --force --sign - "$app/MacOS/feuillet-tui" "$app/MacOS/feuillet-cli"
 codesign --force --sign - "$work/dmg/Feuillet.app"
 
 ln -s /Applications "$work/dmg/Applications"
-hdiutil create -volname Feuillet -srcfolder "$work/dmg" -format UDZO -ov \
+# hdiutil's own estimate of the size can be too small ("No space left on device"). The spare room is compressed away.
+content=$(du -sm "$work/dmg" | cut -f1)
+size=$((content + content / 4 + 50))
+echo "Content: $content MB, image before compression: $size MB. Free disk space:"
+df -h "$work" dist
+hdiutil create -volname Feuillet -srcfolder "$work/dmg" -size "${size}m" -format UDZO -ov \
   "dist/Feuillet-$version-universal.dmg"

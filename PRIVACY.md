@@ -1,6 +1,6 @@
 # Feuillet privacy policy
 
-> This policy describes version 1.0.1. Each change to what the app stores or sends updates this file in the same
+> This policy describes version 1.1.0. Each change to what the app stores or sends updates this file in the same
 > change (rules 21–26 in `CLAUDE.md`).
 
 Feuillet is a desktop text editor that works on Markdown files in folders you choose. It runs entirely on

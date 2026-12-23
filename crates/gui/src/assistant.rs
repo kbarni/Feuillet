@@ -10,7 +10,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use egui::{Align2, Button, Context, Id, Key as KeyName, Modifiers, RichText, Role, TextEdit, Ui};
 use egui::{EventFilter, Label, Panel, Vec2, WidgetInfo, text::LayoutJob};
 use feuillet_ai::{
-    Address, BadAddress, Cancel, Error, Key, KeyStore, Passage, Rewrite, Server, Task, VARIABLE,
+    Address, Cancel, Job, Key, KeyStore, Passage, Rewrite, Server, Task, Trouble, VARIABLE,
+    keyring_trouble,
 };
 use feuillet_core::{BlockKind, Mark, NewBlock, text::byte_of};
 use feuillet_store::prefs;
@@ -129,15 +130,6 @@ struct Answer {
     lines: Vec<Line>,
 }
 
-#[derive(Debug)]
-enum Trouble {
-    Server(Error),
-    /// The answer doesn't fit the text.
-    Unusable,
-    Keyring(String),
-    NoThread(String),
-}
-
 /// What the user chose in the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
@@ -185,18 +177,6 @@ enum KeyState {
 }
 
 impl Assistant {
-    /// The key for a server. Can wait for the user to unlock the keyring.
-    fn key(
-        environment: Option<Key>,
-        keys: &KeyStore,
-        server: &Address,
-    ) -> Result<Option<Key>, String> {
-        match environment {
-            Some(k) => Ok(Some(k)),
-            None => keys.get(server),
-        }
-    }
-
     /// The settings of the server. Nothing is sent from here.
     pub(crate) fn settings(&mut self, ui: &mut Ui, values: &mut prefs::Assistant, focus: bool) {
         ui.label(tr(
@@ -235,7 +215,7 @@ works on is sent to this server, and nothing else of your documents: not their n
         let address = Address::parse(&draft.address);
         match &address {
             Err(e) if !draft.address.trim().is_empty() => {
-                ui.colored_label(ui.visuals().error_fg_color, bad_address(*e));
+                ui.colored_label(ui.visuals().error_fg_color, e.message());
             }
             _ => {
                 let help =
@@ -408,32 +388,27 @@ fn spawn<T: Send + 'static>(
 impl Run {
     /// Sends the passage.
     fn start(&mut self, ctx: &Context, assistant: &Assistant, language: String) {
-        let (keys, environment) = (assistant.keys.clone(), assistant.environment.clone());
-        let (server, passage) = (self.server.clone(), self.passage.clone());
-        let (task, cancel) = (self.task, self.cancel.clone());
+        let job = Job {
+            task: self.task,
+            passage: self.passage.clone(),
+            language,
+            server: self.server.clone(),
+            keys: assistant.keys.clone(),
+            environment: assistant.environment.clone(),
+            cancel: self.cancel.clone(),
+        };
+        let before = self.passage.before();
         let work = move || {
-            let key = Assistant::key(environment, &keys, &server.address);
-            let key = match key {
-                Ok(k) => k,
-                // A server on this computer rarely needs one.
-                Err(_) if server.address.is_local() => None,
-                Err(e) => return Err(Trouble::Keyring(e)),
-            };
-            let text = passage.text();
-            let answer = feuillet_ai::ask(&server, key.as_ref(), task, text, &language, &cancel)
-                .map_err(Trouble::Server)?;
-            if !task.rewrites() {
-                let blocks = passage.comments(&answer);
-                let text = feuillet_md::write_blocks(None, &blocks);
-                return Ok(Outcome::Comments(Comments { blocks, text }));
-            }
-            let rewrite = passage.read(task, &answer).map_err(|_| Trouble::Unusable)?;
-            let text = passage.after(&rewrite);
-            Ok(Outcome::Rewrite(Answer {
-                lines: changed_lines(&passage.before(), &text),
-                rewrite,
-                text,
-            }))
+            Ok(match job.run()? {
+                feuillet_ai::Outcome::Comments(blocks, text) => {
+                    Outcome::Comments(Comments { blocks, text })
+                }
+                feuillet_ai::Outcome::Rewrite(rewrite, text) => Outcome::Rewrite(Answer {
+                    lines: changed_lines(&before, &text),
+                    rewrite,
+                    text,
+                }),
+            })
         };
         self.state = match spawn(ctx, work) {
             Ok(rx) => State::Waiting(rx),
@@ -487,15 +462,9 @@ again for this server.",
             }
             State::Comments(_) => {}
             State::Failed(t) => {
-                ui.label(trouble(t, &host));
+                ui.label(t.message(&host));
                 buttons.push((tr("Close"), Choice::Close));
-                if matches!(
-                    t,
-                    Trouble::Keyring(_)
-                        | Trouble::Server(
-                            Error::Key | Error::NotFound(_) | Error::Moved | Error::NoAnswer
-                        )
-                ) {
+                if t.is_about_settings() {
                     buttons.push((tr("Settings"), Choice::Settings));
                 }
             }
@@ -764,12 +733,7 @@ impl App {
             ctx.request_repaint();
             return;
         }
-        let title = match run.task {
-            Task::Correct => tr("Correct grammar and spelling"),
-            Task::Reformulate => tr("Reformulate"),
-            Task::Develop => tr("Develop this idea"),
-            Task::Feedback => tr("Give feedback on the document"),
-        };
+        let title = run.task.name();
         let shown = egui::Window::new(title)
             .id(Id::unique("feuillet-assistant"))
             .collapsible(false)
@@ -857,64 +821,5 @@ impl App {
             run.start(ctx, &self.assistant, language);
         }
         self.view.assistant.run = Some(run);
-    }
-}
-
-fn bad_address(e: BadAddress) -> &'static str {
-    match e {
-        BadAddress::Unreadable => tr("A server's address starts with https://."),
-        BadAddress::NotEncrypted => {
-            tr("Only a server on this computer can use http://. Any other needs https://.")
-        }
-        BadAddress::Credentials => tr("Leave the user name and password out of the address."),
-        BadAddress::Query => tr("Leave out what follows ? or # in the address."),
-    }
-}
-
-fn keyring_trouble(e: &str) -> String {
-    format!(
-        "{} ({e}). {} {VARIABLE}.",
-        tr("The system's keyring can't be used"),
-        tr("The key can also be given in the environment variable"),
-    )
-}
-
-fn trouble(t: &Trouble, host: &str) -> String {
-    let with = |text: &str, detail: &str| {
-        if detail.is_empty() {
-            format!("{host}: {text}.")
-        } else {
-            format!("{host}: {text} ({detail}).")
-        }
-    };
-    match t {
-        Trouble::Unusable => with(
-            tr(
-                "the answer doesn't fit this text, so it can't be used; try again, or with less text",
-            ),
-            "",
-        ),
-        Trouble::Keyring(e) => keyring_trouble(e),
-        Trouble::NoThread(e) => format!("{}: {e}", tr("Nothing was sent")),
-        Trouble::Server(e) => match e {
-            Error::Cancelled => tr("Cancelled.").to_owned(),
-            Error::Unreachable(e) => with(tr("the server can't be reached"), e),
-            Error::TimedOut => with(tr("the server didn't answer in time"), ""),
-            Error::Key => with(tr("the server refuses the key, or needs one"), ""),
-            Error::NotFound(e) => with(tr("no such model, or not the address of an API"), e),
-            Error::Busy(e) => with(tr("too many requests, or no credit left"), e),
-            Error::Moved => with(
-                tr("the server sends to another address, which Feuillet doesn't follow"),
-                "",
-            ),
-            Error::Refused(status, e) => {
-                with(&format!("{} {status}", tr("the server reports error")), e)
-            }
-            Error::Cut => with(
-                tr("the answer stops before its end, so it can't be used; try with less text"),
-                "",
-            ),
-            Error::NoAnswer => with(tr("this isn't an answer Feuillet can read"), ""),
-        },
     }
 }

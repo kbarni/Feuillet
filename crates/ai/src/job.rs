@@ -1,0 +1,160 @@
+//! One command of the assistant, from the key to the answer read: what the front ends run on a thread, and
+//! how they say what went wrong.
+
+use feuillet_core::NewBlock;
+use feuillet_core::i18n::tr;
+
+use crate::client::{Cancel, Error, ask};
+use crate::key::{Key, KeyStore, VARIABLE};
+use crate::passage::{Passage, Rewrite};
+use crate::server::{BadAddress, Server};
+use crate::task::Task;
+
+/// A request ready to be sent.
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub task: Task,
+    pub passage: Passage,
+    pub language: String,
+    pub server: Server,
+    pub keys: KeyStore,
+    /// The key of the environment variable, used instead of the keyring's.
+    pub environment: Option<Key>,
+    pub cancel: Cancel,
+}
+
+/// What a request gives.
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    /// For the passage, once accepted; and the passage with it, in Markdown.
+    Rewrite(Rewrite, String),
+    /// About the document; and the same in Markdown.
+    Comments(Vec<NewBlock>, String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    Server(Error),
+    /// The answer doesn't fit the text.
+    Unusable,
+    Keyring(String),
+    NoThread(String),
+}
+
+impl Job {
+    /// Sends the passage, once, and reads the answer. Waits for the server, and for the user to unlock the
+    /// keyring: run it on a thread of its own.
+    pub fn run(self) -> Result<Outcome, Trouble> {
+        let key = match self.environment {
+            Some(k) => Some(k),
+            None => match self.keys.get(&self.server.address) {
+                Ok(k) => k,
+                // A server on this computer rarely needs one.
+                Err(_) if self.server.address.is_local() => None,
+                Err(e) => return Err(Trouble::Keyring(e)),
+            },
+        };
+        let (task, passage) = (self.task, self.passage);
+        let answer = ask(
+            &self.server,
+            key.as_ref(),
+            task,
+            passage.text(),
+            &self.language,
+            &self.cancel,
+        )
+        .map_err(Trouble::Server)?;
+        if !task.rewrites() {
+            let blocks = passage.comments(&answer);
+            let text = feuillet_md::write_blocks(None, &blocks);
+            return Ok(Outcome::Comments(blocks, text));
+        }
+        let rewrite = passage.read(task, &answer).map_err(|_| Trouble::Unusable)?;
+        let text = passage.after(&rewrite);
+        Ok(Outcome::Rewrite(rewrite, text))
+    }
+}
+
+impl Task {
+    pub fn name(self) -> &'static str {
+        match self {
+            Task::Correct => tr("Correct grammar and spelling"),
+            Task::Reformulate => tr("Reformulate"),
+            Task::Develop => tr("Develop this idea"),
+            Task::Feedback => tr("Give feedback on the document"),
+        }
+    }
+}
+
+impl BadAddress {
+    pub fn message(self) -> &'static str {
+        match self {
+            BadAddress::Unreadable => tr("A server's address starts with https://."),
+            BadAddress::NotEncrypted => {
+                tr("Only a server on this computer can use http://. Any other needs https://.")
+            }
+            BadAddress::Credentials => tr("Leave the user name and password out of the address."),
+            BadAddress::Query => tr("Leave out what follows ? or # in the address."),
+        }
+    }
+}
+
+/// What to say when the keyring gives the error `e`.
+pub fn keyring_trouble(e: &str) -> String {
+    format!(
+        "{} ({e}). {} {VARIABLE}.",
+        tr("The system's keyring can't be used"),
+        tr("The key can also be given in the environment variable"),
+    )
+}
+
+impl Trouble {
+    /// Whether the settings are where to do something about it.
+    pub fn is_about_settings(&self) -> bool {
+        matches!(
+            self,
+            Trouble::Keyring(_)
+                | Trouble::Server(Error::Key | Error::NotFound(_) | Error::Moved | Error::NoAnswer)
+        )
+    }
+
+    pub fn message(&self, host: &str) -> String {
+        let with = |text: &str, detail: &str| {
+            if detail.is_empty() {
+                format!("{host}: {text}.")
+            } else {
+                format!("{host}: {text} ({detail}).")
+            }
+        };
+        match self {
+            Trouble::Unusable => with(
+                tr(
+                    "the answer doesn't fit this text, so it can't be used; try again, or with less text",
+                ),
+                "",
+            ),
+            Trouble::Keyring(e) => keyring_trouble(e),
+            Trouble::NoThread(e) => format!("{}: {e}", tr("Nothing was sent")),
+            Trouble::Server(e) => match e {
+                Error::Cancelled => tr("Cancelled.").to_owned(),
+                Error::Unreachable(e) => with(tr("the server can't be reached"), e),
+                Error::TimedOut => with(tr("the server didn't answer in time"), ""),
+                Error::Key => with(tr("the server refuses the key, or needs one"), ""),
+                Error::NotFound(e) => with(tr("no such model, or not the address of an API"), e),
+                Error::Busy(e) => with(tr("too many requests, or no credit left"), e),
+                Error::Moved => with(
+                    tr("the server sends to another address, which Feuillet doesn't follow"),
+                    "",
+                ),
+                Error::Refused(status, e) => {
+                    with(&format!("{} {status}", tr("the server reports error")), e)
+                }
+                Error::Cut => with(
+                    tr("the answer stops before its end, so it can't be used; try with less text"),
+                    "",
+                ),
+                Error::NoAnswer => with(tr("this isn't an answer Feuillet can read"), ""),
+            },
+        }
+    }
+}

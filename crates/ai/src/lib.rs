@@ -4,12 +4,14 @@
 //! nothing is logged.
 
 mod client;
+mod job;
 mod key;
 mod passage;
 mod server;
 mod task;
 
 pub use client::{Cancel, Error, ask};
+pub use job::{Job, Outcome, Trouble, keyring_trouble};
 pub use key::{Key, KeyStore, VARIABLE};
 pub use passage::{Passage, Rewrite, Unusable};
 pub use server::{Address, BadAddress, Server};

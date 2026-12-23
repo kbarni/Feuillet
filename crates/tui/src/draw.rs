@@ -19,7 +19,7 @@ use crate::app::App;
 use crate::field::Field;
 use crate::find::options_text;
 use crate::keys::Act;
-use crate::layout::{Sym, width};
+use crate::layout::{Glyph, Sym, width};
 use crate::lists::{Chooser, List, Overlay, Pick, Prompt, Question};
 use crate::page::{Page, Row};
 use crate::panel::tab_columns;
@@ -132,7 +132,11 @@ impl App {
         let shown = self.shows_side(self.areas.wide);
         self.areas.page = area;
         if area.width >= 10 && area.height > 0 {
-            self.draw_page(f, area);
+            if self.source.is_some() {
+                self.draw_source(f, area);
+            } else {
+                self.draw_page(f, area);
+            }
         }
         // In a margin, whether it is the sidebar's or the page's.
         self.areas.handle = Rect::default();
@@ -199,7 +203,9 @@ impl App {
                 Some(Status::Failed(e)) => format!("{}: {e}", tr("NOT SAVED")),
             };
             left = format!(" {name} · {state}");
-            if let Some(why) = self.spelling_trouble() {
+            if self.source.is_some() {
+                left = format!("{left} · {}", tr("Markdown source, Esc: back to the page"));
+            } else if let Some(why) = self.spelling_trouble() {
                 left = format!("{left} · {why}");
             }
             let (all, selected) = self.counts();
@@ -450,17 +456,10 @@ impl App {
             }
             return;
         }
-        let margin = if area.width > 40 { 2 } else { 1 };
-        let room = usize::from(area.width - 2 * margin);
         let height = usize::from(area.height);
-        self.page.lay_out((room, height));
+        self.page.typewriter = self.settings.typewriter;
+        let text = lay_out(&mut self.page, area);
         self.check_shown(height);
-        let w = column(self.page.width());
-        let text = Rect {
-            x: area.x + margin + (area.width - 2 * margin).saturating_sub(w) / 2,
-            width: w,
-            ..area
-        };
         self.areas.text = text;
         let doc = self.page.editor.doc();
         let notes = containers::notes_start(doc);
@@ -471,21 +470,63 @@ impl App {
         let page_focused = self.overlay.is_none()
             && !self.side.focused
             && !self.find.as_ref().is_some_and(|b| b.focused);
-        if page_focused && let Some((x, y)) = self.page.on_screen(self.page.editor.selection().head)
-        {
-            let x = text.x + column(x).min(w.saturating_sub(1));
-            f.set_cursor_position((x, text.y + column(y)));
-        }
         if page_focused {
+            put_cursor(f, text, &self.page);
             draw_popup(f, area, text, &self.page);
         }
     }
 
+    /// The Markdown of the file, its syntax dimmed.
+    fn draw_source(&mut self, f: &mut Frame<'_>, area: Rect) {
+        self.update_source();
+        let focused = self.overlay.is_none() && !self.side.focused;
+        let Some(s) = &mut self.source else { return };
+        let text = lay_out(&mut s.page, area);
+        self.areas.text = text;
+        let ed = &s.page.editor;
+        let selected = ed.selection().range_in_block(ed.doc(), 0);
+        let rows = s.page.rows().iter().skip(s.page.scroll);
+        for (y, line) in rows.take(usize::from(area.height)).enumerate() {
+            let Some(line) = line.line() else { continue };
+            let buf = f.buffer_mut();
+            for d in &line.deco {
+                put(buf, text, d.x, y, &d.text, d.look.style());
+            }
+            for seg in &line.segs {
+                let mut x = seg.x;
+                for g in &seg.glyphs {
+                    let mut style = match s.is_syntax(g.start) {
+                        true => theme::weak(),
+                        false => Style::new(),
+                    };
+                    if selected.is_some_and(|(a, z, _)| a <= g.start && g.start < z) {
+                        style = style.patch(theme::selected());
+                    }
+                    put_glyph(buf, text, x, y, g, style);
+                    x += usize::from(g.width);
+                }
+            }
+        }
+        if focused {
+            put_cursor(f, text, &s.page);
+        }
+    }
+
     fn draw_row(&self, buf: &mut Buffer, area: Rect, y: usize, row: &Row, notes: usize) {
+        let ed = &self.page.editor;
+        let (doc, sel) = (ed.doc(), ed.selection());
+        let selected = sel.range_in_block(doc, row.block);
+        let block = doc.blocks().get(row.block);
+        // In focus mode, only what is being written stands out.
+        let written = selected.is_some() || block.is_some_and(|b| b.id == sel.head.block);
+        let toned = |style: Style| match self.settings.focus_mode && !written {
+            true => style.patch(theme::aside()),
+            false => style,
+        };
         for (i, bar) in row.bars.iter().enumerate() {
             if let Some(family) = bar {
                 let _: &Family = family;
-                put(buf, area, 2 * i, y, "▌", theme::callout(*family));
+                put(buf, area, 2 * i, y, "▌", toned(theme::callout(*family)));
             }
         }
         let Some(line) = row.line() else {
@@ -495,16 +536,11 @@ impl App {
             }
             return;
         };
-        let ed = &self.page.editor;
-        let (doc, sel) = (ed.doc(), ed.selection());
-        let Some(b) = doc.blocks().get(row.block) else {
-            return;
-        };
-        let selected = sel.range_in_block(doc, row.block);
+        let Some(b) = block else { return };
         let whole =
             selected.is_some_and(|(a, z, on)| a == 0 && z == b.char_len() && (on || z == 0));
         for d in &line.deco {
-            let mut style = d.look.style();
+            let mut style = toned(d.look.style());
             if whole {
                 style = style.patch(theme::selected());
             }
@@ -517,7 +553,7 @@ impl App {
             let mut x = row.indent() + seg.x;
             for g in &seg.glyphs {
                 let inside = |a: usize, z: usize| a <= g.start && g.start < z;
-                let mut style = g.look.style();
+                let mut style = toned(g.look.style());
                 if mistakes.iter().any(|(a, z)| inside(*a, *z)) {
                     style = style.patch(theme::misspelled());
                 }
@@ -527,14 +563,7 @@ impl App {
                 if selected.is_some_and(|(a, z, _)| inside(a, z)) {
                     style = style.patch(theme::selected());
                 }
-                let mut one = [0; 4];
-                let text = match &g.sym {
-                    Sym::Char(c) => &*c.encode_utf8(&mut one),
-                    Sym::Cluster(s) => s,
-                };
-                if g.width > 0 {
-                    put(buf, area, x, y, text, style);
-                }
+                put_glyph(buf, area, x, y, g, style);
                 x += usize::from(g.width);
             }
             // The end of a line that is selected with what follows it.
@@ -689,6 +718,38 @@ impl App {
         }
         let row = column(q.selected).min(list_h.saturating_sub(1));
         f.set_cursor_position((list.x, list.y + row));
+    }
+}
+
+/// Lays a page out for this part of the window. Returns where its text is: in the middle.
+fn lay_out(page: &mut Page, area: Rect) -> Rect {
+    let margin = if area.width > 40 { 2 } else { 1 };
+    let room = area.width - 2 * margin;
+    page.lay_out((usize::from(room), usize::from(area.height)));
+    let w = column(page.width());
+    Rect {
+        x: area.x + margin + room.saturating_sub(w) / 2,
+        width: w,
+        ..area
+    }
+}
+
+/// The terminal's cursor goes to the caret, if it is on screen.
+fn put_cursor(f: &mut Frame<'_>, text: Rect, page: &Page) {
+    if let Some((x, y)) = page.on_screen(page.editor.selection().head) {
+        let x = text.x + column(x).min(text.width.saturating_sub(1));
+        f.set_cursor_position((x, text.y + column(y)));
+    }
+}
+
+fn put_glyph(buf: &mut Buffer, area: Rect, x: usize, y: usize, g: &Glyph, style: Style) {
+    let mut one = [0; 4];
+    let text = match &g.sym {
+        Sym::Char(c) => &*c.encode_utf8(&mut one),
+        Sym::Cluster(s) => s,
+    };
+    if g.width > 0 {
+        put(buf, area, x, y, text, style);
     }
 }
 

@@ -89,6 +89,12 @@ pub struct Page {
     pub scroll: usize,
     /// The caret must be on screen.
     pub follow_caret: bool,
+    /// The caret's line goes to the middle when it is followed.
+    pub typewriter: bool,
+    /// The same, once.
+    centre: bool,
+    /// No key may change the document (the Markdown source).
+    pub read_only: bool,
     /// The column up and down go back to.
     goal: Option<usize>,
     cache: HashMap<BlockId, (LayoutKey, Rc<Vec<Line>>)>,
@@ -142,6 +148,9 @@ impl Page {
             size: (80, 24),
             scroll: 0,
             follow_caret: true,
+            typewriter: false,
+            centre: false,
+            read_only: false,
             goal: None,
             cache: HashMap::new(),
             rows: Vec::new(),
@@ -222,7 +231,9 @@ impl Page {
             && let Some((row, _)) = self.caret_row()
         {
             let height = self.size.1;
-            let margin = 2.min(height.saturating_sub(1) / 2);
+            let most = height.saturating_sub(1) / 2;
+            let centre = self.typewriter || std::mem::take(&mut self.centre);
+            let margin = if centre { most } else { 2.min(most) };
             let lowest = row.saturating_sub(margin);
             let highest = (row + margin + 1).saturating_sub(height);
             self.scroll = self.scroll.min(lowest).max(highest);
@@ -485,7 +496,7 @@ impl Page {
         let word = ctrl || k.modifiers.contains(KeyModifiers::ALT);
         let page = self.size.1.saturating_sub(2).max(1);
         let sel = self.editor.selection();
-        let leaves = !shift && self.leaves_source();
+        let leaves = !shift && !self.read_only && self.leaves_source();
         let ed = &mut self.editor;
         let mut goal = None;
         let to = match k.code {
@@ -687,6 +698,19 @@ impl Page {
     }
 
     // ---- going places ---------------------------------------------------------------------------------
+
+    /// Shows the caret in the middle of the window, or as near as the start of the document lets it.
+    pub fn centre_caret(&mut self) {
+        self.follow_caret = true;
+        self.centre = true;
+    }
+
+    /// Shows the page from this line, or from where the caret is on screen if `follow`.
+    pub fn stay_at(&mut self, scroll: usize, follow: bool) {
+        self.scroll = scroll;
+        self.follow_caret = follow;
+        self.centre = false;
+    }
 
     pub fn go_to(&mut self, pos: Pos) {
         self.editor.set_selection(Selection::caret(pos));

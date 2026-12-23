@@ -4,6 +4,7 @@ mod library;
 mod page;
 mod panel;
 mod spelling;
+mod writing;
 
 use std::error::Error;
 use std::path::{Path, PathBuf};

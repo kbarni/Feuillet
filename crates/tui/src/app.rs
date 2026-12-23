@@ -27,6 +27,7 @@ use crate::links::Links;
 use crate::lists::{Answer, Overlay, Question};
 use crate::page::{Page, Request};
 use crate::panel::Panel;
+use crate::source::Source;
 use crate::spelling::Spelling;
 
 /// Seconds between two clicks of a double click.
@@ -53,6 +54,10 @@ pub struct Settings {
     pub spelling_off: bool,
     pub language: Option<String>,
     pub typography: Options,
+    /// The blocks not being written are dimmed.
+    pub focus_mode: bool,
+    /// The line being written stays in the middle.
+    pub typewriter: bool,
 }
 
 /// Where things were drawn, for the mouse.
@@ -82,6 +87,8 @@ struct Mouse {
 #[derive(Debug)]
 pub struct App {
     pub page: Page,
+    /// The Markdown source, while it is shown in place of the page.
+    pub(crate) source: Option<Source>,
     pub(crate) session: Option<Session>,
     has_doc: bool,
     pub(crate) library: Option<PathBuf>,
@@ -131,9 +138,12 @@ impl App {
                 spelling_off: p.spelling_off,
                 language: p.language.clone(),
                 typography: p.typography,
+                focus_mode: p.focus_mode,
+                typewriter: p.typewriter,
             });
         let mut app = Self {
             page: Page::new(Editor::new(Document::new())),
+            source: None,
             session: None,
             has_doc: false,
             library: None,
@@ -255,6 +265,7 @@ impl App {
         );
         self.close_find();
         self.page = Page::new(editor);
+        self.source = None;
         self.session = session;
         self.has_doc = shown;
         self.asked = None;
@@ -363,7 +374,7 @@ impl App {
         let page = self.overlay.is_none()
             && !self.side.focused
             && !self.find.as_ref().is_some_and(|f| f.focused);
-        let act = Act::for_key(k, page && self.page.in_table());
+        let act = Act::for_key(k, page && self.source.is_none() && self.page.in_table());
         if act == Some(Act::Quit) {
             self.run(Act::Quit, now);
         } else if self.overlay.is_some() {
@@ -371,6 +382,8 @@ impl App {
         } else if self.find_key(k, now) {
         } else if self.side.focused {
             self.tab_key(k, act, now);
+        } else if self.source.is_some() {
+            self.source_key(k, act, now);
         } else if self.has_doc && self.page.popup_key(k, now) {
         } else if let Some(act) = act {
             self.run(act, now);
@@ -401,13 +414,19 @@ impl App {
                 f.insert(s);
                 self.overlay_changed();
             }
-        } else if !self.find_paste(s) && self.has_doc && !self.side.focused {
+        } else if self.find_paste(s) || !self.has_doc || self.side.focused {
+        } else if self.source.is_some() {
+            self.say_read_only();
+        } else {
             self.page.paste(s, plain, now);
         }
     }
 
     /// Runs a command, from its key or the palette.
     pub fn run(&mut self, act: Act, now: f64) {
+        if self.run_on_source(act) {
+            return;
+        }
         match act {
             Act::Quit => self.ask_to_quit(now),
             Act::Save => {
@@ -516,7 +535,7 @@ impl App {
                     self.panel.move_by(wheel);
                 }
             } else {
-                self.page.scroll_by(wheel);
+                self.shown_page().scroll_by(wheel);
             }
             return;
         }
@@ -551,12 +570,13 @@ impl App {
                         f.focused = false;
                     }
                     let shift = m.modifiers.contains(KeyModifiers::SHIFT);
-                    if m.modifiers.contains(KeyModifiers::CONTROL) {
+                    if m.modifiers.contains(KeyModifiers::CONTROL) && self.source.is_none() {
                         if let Some(at) = self.page.hit(x, y) {
                             self.page.follow_link(at);
                         }
                     } else {
-                        self.page.press(x, y, self.mouse.clicks, shift, now);
+                        let clicks = self.mouse.clicks;
+                        self.shown_page().press(x, y, clicks, shift, now);
                     }
                 }
             }
@@ -564,13 +584,13 @@ impl App {
                 // At the edge, the page scrolls under the mouse.
                 let text = self.areas.text;
                 if m.row <= text.y {
-                    self.page.scroll_by(-1);
+                    self.shown_page().scroll_by(-1);
                 } else if m.row + 1 >= text.bottom() {
-                    self.page.scroll_by(1);
+                    self.shown_page().scroll_by(1);
                 }
-                self.page.drag_to(x, y);
+                self.shown_page().drag_to(x, y);
             }
-            MouseEventKind::Up(_) => self.page.release(),
+            MouseEventKind::Up(_) => self.shown_page().release(),
             _ => {}
         }
     }

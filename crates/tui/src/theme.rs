@@ -80,6 +80,12 @@ pub fn weak() -> Style {
     Look::WEAK.style()
 }
 
+/// What isn't being written, in focus mode. Bold would undo the dimming in many terminals.
+pub fn aside() -> Style {
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    dim.remove_modifier(Modifier::BOLD)
+}
+
 pub fn strong() -> Style {
     Style::new().bold()
 }

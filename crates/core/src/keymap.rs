@@ -558,14 +558,6 @@ impl Command {
         )
     }
 
-    /// Whether this changes how the page is shown, which only the desktop app has.
-    pub fn is_page_view(self) -> bool {
-        matches!(
-            self,
-            Command::FocusMode | Command::TypewriterMode | Command::SourceView
-        )
-    }
-
     /// Whether the app runs this command, rather than the editor.
     pub fn is_app(self) -> bool {
         matches!(

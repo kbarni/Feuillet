@@ -22,9 +22,9 @@ pub enum Act {
 
 const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
-/// Whether the command is built here: the writing assistant and the page's other views are not.
+/// Whether the command is built here: the writing assistant is not.
 fn is_built(c: Command) -> bool {
-    !c.is_assistant() && !c.is_page_view()
+    !c.is_assistant()
 }
 
 /// Every command, in the palette's order.
@@ -60,7 +60,8 @@ const ALTERNATES: [(Command, char); 24] = [
     (Command::ToggleOutline, 'O'),
     (Command::ToggleProperties, 'P'),
 ];
-const MORE_ALTERNATES: [(Command, char); 4] = [
+const MORE_ALTERNATES: [(Command, char); 5] = [
+    (Command::SourceView, 'S'),
     (Command::History, 'Y'),
     (Command::Settings, ','),
     (Command::Corrections, ';'),

@@ -260,7 +260,7 @@ fn every_size_of_window_can_be_drawn_with_everything_open() -> Res {
             b.key(KeyCode::Down);
             b.key(KeyCode::Esc);
         }
-        for c in ['o', 'p', 'y', 'l', 'f', 'r', 'e', ','] {
+        for c in ['o', 'p', 'y', 'l', 'f', 'r', 'e', ',', 's'] {
             b.alt(c);
             b.key(KeyCode::Down);
             b.key(KeyCode::Esc);

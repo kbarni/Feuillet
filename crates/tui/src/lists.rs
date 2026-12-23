@@ -184,6 +184,8 @@ pub enum Setting {
     Apostrophes,
     Ellipsis,
     Dashes,
+    FocusMode,
+    Typewriter,
 }
 
 /// What choosing a row does.
@@ -413,6 +415,7 @@ impl App {
                 | Command::ExportEpub
                 | Command::ExportHtml
                 | Command::ExportLatex
+                | Command::SourceView
         );
         if on_document && !self.has_doc() {
             self.say(tr("Open a document first."));
@@ -424,7 +427,22 @@ impl App {
             self.go_to_panel(place);
             return;
         }
+        if matches!(
+            cmd,
+            Command::GoBack | Command::GoForward | Command::FocusMode | Command::TypewriterMode
+        ) {
+            // They are about the page.
+            self.source = None;
+        }
         match cmd {
+            Command::SourceView => self.toggle_source(),
+            Command::FocusMode | Command::TypewriterMode => {
+                self.side.focused &= !self.has_doc();
+                self.change_setting(match cmd {
+                    Command::FocusMode => Setting::FocusMode,
+                    _ => Setting::Typewriter,
+                });
+            }
             Command::Palette => self.open_list(tr("Commands and documents"), true, List::Palette),
             Command::SearchLibrary if self.links.index.is_none() => {
                 self.say(tr("Choose a library folder first."));
@@ -925,6 +943,16 @@ impl App {
                 on_off(t.dashes).to_owned(),
                 Setting::Dashes,
             ),
+            (
+                Command::FocusMode.name(),
+                on_off(s.focus_mode).to_owned(),
+                Setting::FocusMode,
+            ),
+            (
+                Command::TypewriterMode.name(),
+                on_off(s.typewriter).to_owned(),
+                Setting::Typewriter,
+            ),
         ];
         let mut items: Vec<Item> = rows
             .into_iter()
@@ -1179,6 +1207,7 @@ impl App {
     pub(crate) fn take(&mut self, pick: Pick, now: f64) {
         if matches!(pick, Pick::Heading(_) | Pick::Target(_)) {
             // It leads to a place in the text.
+            self.source = None;
             self.side.focused = false;
         }
         match pick {
@@ -1274,6 +1303,8 @@ impl App {
             Setting::Apostrophes => &mut t.apostrophes,
             Setting::Ellipsis => &mut t.ellipsis,
             Setting::Dashes => &mut t.dashes,
+            Setting::FocusMode => &mut self.settings.focus_mode,
+            Setting::Typewriter => &mut self.settings.typewriter,
             Setting::Language => {
                 let now = self.settings.language.clone().unwrap_or_default();
                 let hint = tr("fr, en_US… Empty: the system's");
@@ -1282,6 +1313,7 @@ impl App {
             }
         };
         *rule = !*rule;
+        self.page.follow_caret = true;
         self.keep_settings();
         self.fill_list();
     }
@@ -1292,6 +1324,8 @@ impl App {
             p.spelling_off = s.spelling_off;
             p.language = s.language;
             p.typography = s.typography;
+            p.focus_mode = s.focus_mode;
+            p.typewriter = s.typewriter;
         });
     }
 

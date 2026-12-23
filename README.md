@@ -60,6 +60,9 @@ feuillet-tui ~/Notes
 feuillet-cli --library ~/Notes list
 ```
 
+Every package has all three. The AppImage starts the desktop app; add `--tui` or `--cli` as its first option for the
+others. [How to start them on each system](packaging/README.md#packages-and-releases).
+
 ## Your privacy
 
 Feuillet uses the network only to show pictures that a document takes from the web, for links you follow, and for the

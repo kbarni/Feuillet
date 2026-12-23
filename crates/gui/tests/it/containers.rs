@@ -6,6 +6,7 @@ use egui_kittest::kittest::Queryable as _;
 use feuillet_core::{Block, BlockKind, Pos, Selection, footnotes};
 use feuillet_gui::app::App;
 use feuillet_gui::commands::Command;
+use feuillet_store::session::Page as _;
 
 fn harness(md: &str) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size([800.0, 600.0]).build_ui_state(

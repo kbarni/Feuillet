@@ -10,7 +10,7 @@ use feuillet_core::typography::Options;
 use feuillet_store::{Prefs, Theme};
 
 use crate::app::App;
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::spelling::{HELP, Spelling};
 use crate::theme::{self, Colours};

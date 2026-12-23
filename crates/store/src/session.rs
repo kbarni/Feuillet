@@ -7,9 +7,27 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use feuillet_core::{Document, Editor, NewBlock};
-use feuillet_store::{DiskState, History, OpenFile, ReadError, Saved};
 
-use crate::editor::EditorView;
+use crate::{DiskState, History, OpenFile, ReadError, Saved};
+
+/// What shows the open document: an [`Editor`], or a view around one that has to know when the whole
+/// document is replaced.
+pub trait Page {
+    fn editor(&self) -> &Editor;
+
+    /// Shows another version of the document as one undo step.
+    fn replace_document(&mut self, blocks: Vec<NewBlock>, front_matter: Option<String>, now: f64);
+}
+
+impl Page for Editor {
+    fn editor(&self) -> &Editor {
+        self
+    }
+
+    fn replace_document(&mut self, blocks: Vec<NewBlock>, front_matter: Option<String>, now: f64) {
+        Editor::replace_document(self, blocks, front_matter, now);
+    }
+}
 
 /// Seconds after the last edit before saving.
 pub const AUTOSAVE_DELAY: f64 = 0.5;
@@ -58,8 +76,8 @@ pub struct Session {
 }
 
 impl Session {
-    fn new(file: OpenFile, view: &EditorView) -> Self {
-        let rev = view.editor.doc().revision();
+    fn new(file: OpenFile, view: &impl Page) -> Self {
+        let rev = view.editor().doc().revision();
         Self {
             file,
             saved_rev: rev,
@@ -78,19 +96,16 @@ impl Session {
     }
 
     /// Opens a document: the session and the editor for it. Opening never writes the file.
-    pub fn open(path: &Path) -> Result<(Self, EditorView), ReadError> {
+    pub fn open(path: &Path) -> Result<(Self, Editor), ReadError> {
         let (file, text) = OpenFile::open(path)?;
-        let view = EditorView::new(Editor::new(feuillet_md::read(&text)));
+        let view = Editor::new(feuillet_md::read(&text));
         Ok((Self::new(file, &view), view))
     }
 
     /// Creates a new, empty document.
-    pub fn create(path: &Path) -> std::io::Result<(Self, EditorView)> {
+    pub fn create(path: &Path) -> std::io::Result<(Self, Editor)> {
         let file = OpenFile::create(path)?;
-        let view = EditorView::new(Editor::new(Document::from_blocks([(
-            feuillet_core::BlockKind::Paragraph,
-            String::new(),
-        )])));
+        let view = Editor::new(Document::new());
         Ok((Self::new(file, &view), view))
     }
 
@@ -105,15 +120,15 @@ impl Session {
 
     /// Keeps the document's history from now on, starting with its present text if the last version is
     /// different.
-    pub fn set_history(&mut self, history: History, view: &EditorView) {
+    pub fn set_history(&mut self, history: History, view: &impl Page) {
         self.history = Some(history);
         let text = match self.file.known_text() {
             // As the file has it, before Feuillet puts it in its own form.
-            Some(t) if view.editor.doc().revision() == self.saved_rev => t.to_owned(),
-            _ => feuillet_md::write(view.editor.doc()),
+            Some(t) if view.editor().doc().revision() == self.saved_rev => t.to_owned(),
+            _ => feuillet_md::write(view.editor().doc()),
         };
         self.keep_text(&text);
-        self.kept_rev = view.editor.doc().revision();
+        self.kept_rev = view.editor().doc().revision();
     }
 
     pub fn history(&self) -> Option<&History> {
@@ -137,13 +152,13 @@ impl Session {
 
     /// Puts the document in its history if it changed since the last version. False when it couldn't be
     /// written.
-    pub fn keep_version(&mut self, view: &EditorView) -> bool {
-        let rev = view.editor.doc().revision();
+    pub fn keep_version(&mut self, view: &impl Page) -> bool {
+        let rev = view.editor().doc().revision();
         if self.history.is_none() || rev == self.kept_rev {
             return true;
         }
         self.edited_for = 0.0;
-        let kept = self.keep_text(&feuillet_md::write(view.editor.doc()));
+        let kept = self.keep_text(&feuillet_md::write(view.editor().doc()));
         if kept {
             self.kept_rev = rev;
         }
@@ -152,7 +167,7 @@ impl Session {
 
     /// Goes back to `text`, an earlier version, as one undo step. The present state is put in the history
     /// first; if that fails, nothing changes and the result is false.
-    pub fn restore(&mut self, view: &mut EditorView, text: &str, now: f64) -> bool {
+    pub fn restore(&mut self, view: &mut impl Page, text: &str, now: f64) -> bool {
         if !self.keep_version(view) {
             return false;
         }
@@ -172,14 +187,14 @@ impl Session {
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
     }
 
-    pub fn status(&self, view: &EditorView) -> Status {
+    pub fn status(&self, view: &impl Page) -> Status {
         if self.conflict.is_some() {
             Status::Conflict
         } else if self.missing {
             Status::Missing
         } else if let Some(e) = &self.error {
             Status::Failed(e.clone())
-        } else if view.editor.doc().revision() != self.saved_rev {
+        } else if view.editor().doc().revision() != self.saved_rev {
             Status::Pending
         } else {
             Status::Saved
@@ -188,8 +203,8 @@ impl Session {
 
     /// Runs once a frame: saves after the autosave delay and checks the file. Returns how many seconds
     /// until it needs to run again.
-    pub fn tick(&mut self, view: &mut EditorView, now: f64) -> f64 {
-        let rev = view.editor.doc().revision();
+    pub fn tick(&mut self, view: &mut impl Page, now: f64) -> f64 {
+        let rev = view.editor().doc().revision();
         if rev != self.seen_rev {
             self.seen_rev = rev;
             self.edited_for += (now - self.last_edit).clamp(0.0, EDITING_PAUSE);
@@ -215,27 +230,27 @@ impl Session {
     }
 
     /// Leaves the document (closing the window, opening another one): saves it and keeps this version.
-    pub fn close(&mut self, view: &mut EditorView, now: f64) {
+    pub fn close(&mut self, view: &mut impl Page, now: f64) {
         self.flush(view, now);
         self.keep_version(view);
     }
 
-    fn wants_save(&self, view: &EditorView) -> bool {
-        view.editor.doc().revision() != self.saved_rev && self.conflict.is_none() && !self.missing
+    fn wants_save(&self, view: &impl Page) -> bool {
+        view.editor().doc().revision() != self.saved_rev && self.conflict.is_none() && !self.missing
     }
 
     /// Saves now if there are unsaved edits (before closing the window or opening another document).
-    pub fn flush(&mut self, view: &mut EditorView, now: f64) {
+    pub fn flush(&mut self, view: &mut impl Page, now: f64) {
         if self.wants_save(view) {
             self.save(view, now);
         }
     }
 
-    fn save(&mut self, view: &EditorView, now: f64) {
-        let text = feuillet_md::write(view.editor.doc());
+    fn save(&mut self, view: &impl Page, now: f64) {
+        let text = feuillet_md::write(view.editor().doc());
         match self.file.save(&text) {
             Ok(Saved::Written | Saved::Unchanged) => {
-                self.saved_rev = view.editor.doc().revision();
+                self.saved_rev = view.editor().doc().revision();
                 self.error = None;
             }
             Ok(Saved::Conflict) => {
@@ -252,14 +267,14 @@ impl Session {
         }
     }
 
-    fn check(&mut self, view: &mut EditorView, now: f64) {
+    fn check(&mut self, view: &mut impl Page, now: f64) {
         if self.missing && self.path().exists() {
             self.missing = false;
         }
         match self.file.check() {
             None => {}
             Some(DiskState::Changed(text)) => {
-                if view.editor.doc().revision() == self.saved_rev {
+                if view.editor().doc().revision() == self.saved_rev {
                     self.reload(view, &text, now);
                 } else {
                     self.conflict = Some(text);
@@ -272,26 +287,26 @@ impl Session {
 
     /// Replaces the document with `text` from disk, as one undo step. The file holds this version, so
     /// nothing is saved until the next edit (which can be undoing the reload).
-    fn reload(&mut self, view: &mut EditorView, text: &str, now: f64) {
+    fn reload(&mut self, view: &mut impl Page, text: &str, now: f64) {
         self.keep_version(view);
         replace_document(view, text, now);
         self.file.accept(text);
-        self.saved_rev = view.editor.doc().revision();
+        self.saved_rev = view.editor().doc().revision();
         self.seen_rev = self.saved_rev;
         self.conflict = None;
         self.error = None;
     }
 
     /// Resolves a conflict by writing the local version over the file.
-    pub fn keep_mine(&mut self, view: &EditorView) {
+    pub fn keep_mine(&mut self, view: &impl Page) {
         // The other program's version is about to be gone from the disk.
         if let Some(theirs) = self.conflict.clone() {
             self.keep_text(&theirs);
         }
-        let text = feuillet_md::write(view.editor.doc());
+        let text = feuillet_md::write(view.editor().doc());
         match self.file.overwrite(&text) {
             Ok(()) => {
-                self.saved_rev = view.editor.doc().revision();
+                self.saved_rev = view.editor().doc().revision();
                 self.conflict = None;
                 self.missing = false;
                 self.error = None;
@@ -301,14 +316,14 @@ impl Session {
     }
 
     /// Resolves a conflict by loading the version on disk; undo and the history still have the local edits.
-    pub fn use_disk(&mut self, view: &mut EditorView, now: f64) {
+    pub fn use_disk(&mut self, view: &mut impl Page, now: f64) {
         if let Some(text) = self.conflict.take() {
             self.reload(view, &text, now);
         }
     }
 }
 
-fn replace_document(view: &mut EditorView, text: &str, now: f64) {
+fn replace_document(view: &mut impl Page, text: &str, now: f64) {
     let doc = feuillet_md::read(text);
     let blocks = doc.blocks().iter().map(NewBlock::from).collect();
     view.replace_document(blocks, doc.front_matter, now);

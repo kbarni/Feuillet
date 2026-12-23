@@ -17,7 +17,7 @@ use feuillet_store::Index;
 use feuillet_store::index::{Doc, is_attachment};
 
 use super::{EditorView, parts};
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 
 /// What the editor asks the app to do about links.

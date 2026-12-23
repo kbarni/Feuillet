@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use egui::{Id, Key, Modifiers, RichText, Ui};
 use feuillet_store::Entry;
 
+use crate::commands::EguiCommand as _;
 use crate::i18n::tr;
 use crate::palette::folder_name;
 

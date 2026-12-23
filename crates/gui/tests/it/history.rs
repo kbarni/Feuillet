@@ -9,8 +9,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use feuillet_core::{BlockId, Pos, Selection};
 use feuillet_gui::app::App;
-use feuillet_gui::session::{Session, VERSION_INTERVAL};
 use feuillet_store::History;
+use feuillet_store::session::{Session, VERSION_INTERVAL};
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 
@@ -175,19 +175,19 @@ fn versions_are_kept_on_opening_and_on_leaving_after_edits() -> Res {
 #[test]
 fn a_version_is_kept_after_some_minutes_of_editing_not_of_reading() -> Res {
     let f = Folder::new("un\n")?;
-    let (mut s, mut view) = Session::open(&f.doc)?;
-    s.set_history(f.history.clone(), &view);
+    let (mut s, mut editor) = Session::open(&f.doc)?;
+    s.set_history(f.history.clone(), &editor);
     let mut now = 1000.0;
     while now < 1000.0 + 3.0 * VERSION_INTERVAL {
         now += 10.0;
-        s.tick(&mut view, now);
+        s.tick(&mut editor, now);
     }
     assert_eq!(f.versions()?.len(), 1, "no edit, no version");
     let start = now;
     while f.versions()?.len() == 1 && now < start + 10.0 * VERSION_INTERVAL {
-        view.editor.type_text("a", now);
-        s.tick(&mut view, now);
-        s.tick(&mut view, now + 1.0);
+        editor.type_text("a", now);
+        s.tick(&mut editor, now);
+        s.tick(&mut editor, now + 1.0);
         now += 10.0;
     }
     let edited = now - start;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/proof", "crates/cli", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/proof", "crates/cli", "crates/gui", "crates/tui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -87,6 +87,12 @@ eframe = { version = "0.38.1", default-features = false, features = [
 egui = "0.38.1"
 egui_kittest = "0.38.1"
 fontique = "0.13"
+# The terminal front end. OSC 52 puts copied text on the clipboard of the terminal, over SSH too.
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29", "underline-color"] }
+crossterm = { version = "0.29", features = ["osc52"] }
+# A closed terminal window ends the process: the document is saved first.
+signal-hook = { version = "0.3", default-features = false }
+unicode-width = "0.2"
 proptest = "1.12"
 unicode-segmentation = "1.14"
 

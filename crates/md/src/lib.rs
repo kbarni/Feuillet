@@ -9,7 +9,7 @@ mod tables;
 mod write;
 
 use comrak::Options;
-use feuillet_core::{Document, Span, spans};
+use feuillet_core::{BlockKind, Document, NewBlock, Span, spans};
 
 pub use parse::{Parsed, parse};
 pub use write::{collapse_breaks, write, write_blocks};
@@ -71,4 +71,18 @@ pub fn canonical_spans(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
     }
     spans::normalize(&mut spans);
     spans
+}
+
+/// What goes on the clipboard for copied blocks: plain text for part of one unformatted paragraph,
+/// Markdown otherwise.
+pub fn clipboard_text(blocks: &[NewBlock]) -> String {
+    match blocks {
+        [b] if b.spans.is_empty() && matches!(b.kind, BlockKind::Paragraph | BlockKind::Raw) => {
+            b.text.clone()
+        }
+        _ => {
+            let md = write_blocks(None, blocks);
+            md.strip_suffix('\n').map(str::to_owned).unwrap_or(md)
+        }
+    }
 }

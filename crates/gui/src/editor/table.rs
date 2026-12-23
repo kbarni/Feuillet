@@ -20,7 +20,7 @@ use feuillet_core::{
 use super::EditorView;
 use super::layout::{BlockText, Placed, shown};
 use super::parts::{self, Part};
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::theme::Tokens;
 

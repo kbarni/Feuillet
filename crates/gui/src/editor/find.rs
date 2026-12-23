@@ -10,7 +10,7 @@ use feuillet_core::find::{FindOptions, Match, find_all};
 use feuillet_core::{BlockId, Pos, Selection};
 
 use super::EditorView;
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 
 #[derive(Debug, Default)]
@@ -183,7 +183,7 @@ impl EditorView {
     /// sees the keys.
     pub(super) fn find_shortcuts(&mut self, ui: &Ui) {
         for cmd in crate::commands::ALL.into_iter().filter(|c| c.is_find()) {
-            if let Some(sc) = cmd.shortcut()
+            if let Some(sc) = cmd.keys()
                 && ui.input_mut(|i| i.consume_shortcut(&sc))
             {
                 self.run_find_command(cmd);

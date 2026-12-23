@@ -33,7 +33,7 @@ use feuillet_core::inline;
 use feuillet_core::slash::{self, SlashEntry};
 use feuillet_core::{BlockId, BlockKind, Editor, Mark, Motion, NewBlock, Pos, Selection, text};
 
-use crate::commands::Command;
+use crate::commands::{self, Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::interop::{Attached, losses_text};
 use crate::theme::Tokens;
@@ -181,6 +181,31 @@ pub struct EditorView {
     pub stats: Stats,
     /// What was selected when it was last counted.
     selected: Option<((u64, Selection), Count)>,
+}
+
+impl feuillet_store::session::Page for EditorView {
+    fn editor(&self) -> &Editor {
+        &self.editor
+    }
+
+    /// Shows another version of the document (a reload, a version from the history) as one undo step.
+    /// Menus and popovers that point into the old text close; folds stay.
+    fn replace_document(&mut self, blocks: Vec<NewBlock>, front_matter: Option<String>, now: f64) {
+        self.editor.replace_document(blocks, front_matter, now);
+        // The link popover has the keyboard focus while it is open.
+        self.refocus |=
+            self.link.take().is_some() | self.labelling.take().is_some() | self.widgets.close();
+        self.suggesting = None;
+        self.preview_closed = None;
+        self.formulas.forget_last();
+        self.slash = None;
+        self.complete = None;
+        self.block_menu = None;
+        self.handle_drag = None;
+        self.drag = None;
+        self.h_pos = None;
+        self.end_of_row = None;
+    }
 }
 
 impl EditorView {
@@ -483,30 +508,6 @@ impl EditorView {
             self.scroll_to_top = true;
             self.refocus = true;
         }
-    }
-
-    /// Shows another version of the document (a reload, a version from the history) as one undo step.
-    /// Menus and popovers that point into the old text close; folds stay.
-    pub fn replace_document(
-        &mut self,
-        blocks: Vec<NewBlock>,
-        front_matter: Option<String>,
-        now: f64,
-    ) {
-        self.editor.replace_document(blocks, front_matter, now);
-        // The link popover has the keyboard focus while it is open.
-        self.refocus |=
-            self.link.take().is_some() | self.labelling.take().is_some() | self.widgets.close();
-        self.suggesting = None;
-        self.preview_closed = None;
-        self.formulas.forget_last();
-        self.slash = None;
-        self.complete = None;
-        self.block_menu = None;
-        self.handle_drag = None;
-        self.drag = None;
-        self.h_pos = None;
-        self.end_of_row = None;
     }
 
     /// Gives the editor keyboard focus on the next frame.
@@ -901,7 +902,7 @@ impl EditorView {
             return;
         }
         let blocks = self.editor.selected_fragment();
-        let text = clipboard_text(&blocks);
+        let text = feuillet_md::clipboard_text(&blocks);
         ui.ctx().copy_text(text.clone());
         self.last_copy = Some((text, blocks));
     }
@@ -1026,7 +1027,7 @@ impl EditorView {
     fn key(&mut self, ui: &Ui, key: Key, m: Modifiers, now: f64) {
         // A table's shortcuts keep their usual meaning elsewhere.
         let applies = |c: &Command| !matches!(c, Command::Table(_)) || self.in_table();
-        if let Some(cmd) = Command::for_key(key, m).filter(applies) {
+        if let Some(cmd) = commands::for_key(key, m).filter(applies) {
             self.run_command(ui.ctx(), cmd, now);
             return;
         }
@@ -1761,20 +1762,6 @@ fn tool_button(ui: &mut Ui, cmd: Command, label: RichText, on: bool) -> egui::Re
     let r = ui.selectable_label(on, label).on_hover_text(&tip);
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, cmd.name()));
     r
-}
-
-/// What goes on the clipboard for copied blocks: plain text for part of one unformatted paragraph,
-/// Markdown otherwise.
-fn clipboard_text(blocks: &[NewBlock]) -> String {
-    match blocks {
-        [b] if b.spans.is_empty() && matches!(b.kind, BlockKind::Paragraph | BlockKind::Raw) => {
-            b.text.clone()
-        }
-        _ => {
-            let md = feuillet_md::write_blocks(None, blocks);
-            md.strip_suffix('\n').map(str::to_owned).unwrap_or(md)
-        }
-    }
 }
 
 /// The accessibility node id of a part of block `b`, whose node is `block`: the block's own for its first

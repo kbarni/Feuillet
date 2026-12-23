@@ -6,7 +6,7 @@ use egui::{Area, CursorIcon, Frame, Id, Order, Pos2, Rect, Sense, Stroke, Ui, Ve
 use feuillet_core::{BlockId, Pos, Selection};
 
 use super::EditorView;
-use crate::commands::Command;
+use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::tr;
 use crate::theme::Tokens;
 

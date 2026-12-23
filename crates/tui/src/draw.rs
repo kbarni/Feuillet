@@ -1,0 +1,755 @@
+//! Draws the app in a frame: the library at the left, the page in the middle, the search bar and the
+//! status line under it, and what is open over them. The terminal's cursor is always where the keyboard
+//! acts, so screen readers and input methods follow it.
+
+use feuillet_core::diff::Tag;
+use feuillet_core::i18n::tr;
+use feuillet_core::keymap::Command;
+use feuillet_core::{Family, containers};
+use feuillet_store::session::Status;
+use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Clear, Paragraph, Widget, Wrap};
+
+use crate::app::App;
+use crate::field::Field;
+use crate::keys::Act;
+use crate::layout::{Sym, width};
+use crate::lists::{Chooser, List, Overlay, Prompt, Question};
+use crate::page::{Page, Row};
+use crate::theme;
+
+/// The library is beside the page when there are this many columns.
+const WIDE: u16 = 96;
+const SIDE_WIDTH: u16 = 28;
+
+/// Writes on one line of `area`, cut at its edge.
+fn put(buf: &mut Buffer, area: Rect, x: usize, y: usize, text: &str, style: Style) {
+    let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
+        return;
+    };
+    if x < area.width && y < area.height {
+        let left = usize::from(area.width - x);
+        buf.set_stringn(area.x + x, area.y + y, clean(text), left, style);
+    }
+}
+
+/// Control characters (in a file's name, in raw text) never reach the terminal.
+fn clean(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// `text` cut to `max` columns, with an ellipsis when something is missing.
+fn cut(text: &str, max: usize) -> String {
+    if width(text) <= max {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        if width(&out) + width(c.encode_utf8(&mut [0; 4])) + 1 > max {
+            break;
+        }
+        out.push(c);
+    }
+    out + "…"
+}
+
+/// A message cut into lines of `max` columns, between words where it can.
+fn wrapped(text: &str, max: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in clean(text).split_whitespace() {
+        let mut word = word.to_owned();
+        while let Some(line) = lines.last_mut() {
+            let gap = usize::from(!line.is_empty());
+            if width(line) + gap + width(&word) <= max {
+                line.push_str(&" ".repeat(gap));
+                line.push_str(&word);
+                break;
+            }
+            if line.is_empty() {
+                // Longer than a line (a path): cut where the line ends.
+                let fits = word.char_indices().map(|(i, c)| i + c.len_utf8());
+                let at = fits.take_while(|&i| width(&word[..i]) <= max).last();
+                let rest = word.split_off(at.unwrap_or(word.len()));
+                *line = std::mem::replace(&mut word, rest);
+                if word.is_empty() {
+                    break;
+                }
+            }
+            lines.push(String::new());
+        }
+    }
+    lines
+}
+
+fn put_lines(buf: &mut Buffer, area: Rect, lines: &[String], style: Style) {
+    for (y, line) in lines.iter().enumerate() {
+        put(buf, area, 0, y, line, style);
+    }
+}
+
+fn column(n: usize) -> u16 {
+    u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+/// The first row shown so that `selected` is visible in `height` rows.
+fn top_for(selected: usize, top: usize, height: usize) -> usize {
+    top.min(selected).max((selected + 1).saturating_sub(height))
+}
+
+impl App {
+    pub fn draw(&mut self, f: &mut Frame<'_>) {
+        let mut area = f.area();
+        if area.width < 4 || area.height < 2 {
+            return;
+        }
+        let rows = self.status_height(area);
+        let status = take_bottom(&mut area, rows);
+        self.draw_status(f, status);
+        if self.find.is_some() {
+            let rows = 1 + u16::from(self.find.as_ref().is_some_and(|b| b.show_replace));
+            let bar = take_bottom(&mut area, rows);
+            self.draw_find(f, bar);
+        }
+        let has_side = self.library.is_some();
+        self.areas.side = Rect::default();
+        if has_side && (area.width >= WIDE || self.side.focused) {
+            let w = SIDE_WIDTH.min(area.width);
+            let side = Rect { width: w, ..area };
+            self.draw_side(f, side);
+            area.x += w;
+            area.width -= w;
+        }
+        self.areas.page = area;
+        if area.width >= 10 && area.height > 0 {
+            self.draw_page(f, area);
+        }
+        self.areas.list = Rect::default();
+        match self.overlay.take() {
+            Some(Overlay::List(c)) => {
+                self.draw_list(f, &c);
+                self.overlay = Some(Overlay::List(c));
+            }
+            Some(Overlay::Prompt(p)) => {
+                draw_prompt(f, &p);
+                self.overlay = Some(Overlay::Prompt(p));
+            }
+            Some(Overlay::Question(q)) => {
+                self.draw_question(f, &q);
+                self.overlay = Some(Overlay::Question(q));
+            }
+            None => {}
+        }
+    }
+
+    // ---- the status line ------------------------------------------------------------------------------
+
+    /// A long message takes more lines.
+    fn status_height(&self, area: Rect) -> u16 {
+        let Some(n) = self.notice() else { return 1 };
+        column(wrapped(n, usize::from(area.width)).len()).clamp(1, 5)
+    }
+
+    fn draw_status(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let style = theme::status();
+        f.buffer_mut().set_style(area, style);
+        if let Some(n) = self.notice() {
+            let lines = wrapped(n, usize::from(area.width));
+            put_lines(f.buffer_mut(), area, &lines, style.patch(theme::strong()));
+            return;
+        }
+        let palette = Act::Core(Command::Palette).shown(self.enhanced);
+        let help = format!("{} {} ", palette.unwrap_or_default(), tr("commands"));
+        let mut left = String::from(" ");
+        let mut right = help;
+        if self.has_doc() {
+            let name = self.session.as_ref().map_or_else(String::new, |s| s.name());
+            let state = match self.status() {
+                None => tr("no file: not saved").to_owned(),
+                Some(Status::Saved) => tr("saved").to_owned(),
+                Some(Status::Pending) => tr("editing…").to_owned(),
+                Some(Status::Conflict) => {
+                    tr("NOT SAVED: changed by another program (Ctrl+S)").to_owned()
+                }
+                Some(Status::Missing) => tr("NOT SAVED: the file is gone (Ctrl+S)").to_owned(),
+                Some(Status::Failed(e)) => format!("{}: {e}", tr("NOT SAVED")),
+            };
+            left = format!(" {name} · {state}");
+            if let Some(why) = self.spelling_trouble() {
+                left = format!("{left} · {why}");
+            }
+            let (all, selected) = self.counts();
+            let words = match selected {
+                Some(s) => format!("{}/{} {}", s.words, all.words, tr("words")),
+                None => format!("{} {}", all.words, tr("words")),
+            };
+            right = format!("{words} · {right}");
+        }
+        let w = usize::from(area.width);
+        let room = w.saturating_sub(width(&right) + 1);
+        let buf = f.buffer_mut();
+        if room >= width(&left).min(20) {
+            put(buf, area, w.saturating_sub(width(&right)), 0, &right, style);
+            put(buf, area, 0, 0, &cut(&left, room), style);
+        } else {
+            put(buf, area, 0, 0, &cut(&left, w), style);
+        }
+    }
+
+    // ---- the search bar -------------------------------------------------------------------------------
+
+    fn draw_find(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let Some(bar) = &self.find else { return };
+        let n = self.page.matches.len();
+        let found = match self.page.current_match {
+            _ if bar.query.text.is_empty() => String::new(),
+            Some(i) => format!("{}/{n}", i + 1),
+            None => format!("{n} {}", tr("found")),
+        };
+        let flag = |on: bool, name: &str| format!("[{}] {name}", if on { 'x' } else { ' ' });
+        let options = format!(
+            "{found}  Alt+C {}  Alt+W {}",
+            flag(bar.opts.exact, tr("exact")),
+            flag(bar.opts.whole_word, tr("whole word"))
+        );
+        let labels = [tr("Find:"), tr("Replace:")].map(|l| format!(" {l} "));
+        let start = labels.iter().map(|l| width(l)).max().unwrap_or(0);
+        let rows = [
+            (&bar.query, options),
+            (
+                &bar.replacement,
+                tr("Enter replaces, Alt+A replaces all").to_owned(),
+            ),
+        ];
+        let mut cursor = None;
+        for (y, ((field, help), label)) in rows.iter().zip(&labels).enumerate() {
+            if y >= usize::from(area.height) {
+                break;
+            }
+            let total = usize::from(area.width);
+            // On a narrow window the field matters more than the help.
+            let help_w = if total >= start + width(help) + 24 {
+                width(help) + 1
+            } else {
+                0
+            };
+            let room = total.saturating_sub(start + help_w + 1);
+            let buf = f.buffer_mut();
+            put(buf, area, 0, y, label, theme::strong());
+            if help_w > 0 {
+                put(buf, area, total - help_w, y, help, theme::weak());
+            }
+            let x = draw_field(buf, area, start, y, room, field);
+            if bar.focused && bar.in_replacement == (y == 1) {
+                cursor = Some((area.x + column(x), area.y + column(y)));
+            }
+        }
+        if let Some(c) = cursor {
+            f.set_cursor_position(c);
+        }
+    }
+
+    // ---- the library ----------------------------------------------------------------------------------
+
+    fn draw_side(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let inner = Rect {
+            width: area.width.saturating_sub(1),
+            height: area.height.saturating_sub(1),
+            y: area.y + 1,
+            ..area
+        };
+        let buf = f.buffer_mut();
+        let name = self
+            .library
+            .as_deref()
+            .map_or_else(String::new, crate::files::stem);
+        let title = Rect { height: 1, ..area };
+        put(
+            buf,
+            title,
+            1,
+            0,
+            &cut(&name, usize::from(inner.width)),
+            theme::strong(),
+        );
+        for y in 0..usize::from(area.height) {
+            put(buf, area, usize::from(inner.width), y, "│", theme::border());
+        }
+        self.areas.side = inner;
+        let height = usize::from(inner.height);
+        self.side.top = top_for(self.side.selected, self.side.top, height);
+        let open = self.path();
+        let favourites = self.prefs().map_or(&[][..], |p| &p.favourites);
+        let root = self.library.as_deref();
+        let mut empty = true;
+        for (i, e) in self
+            .side
+            .shown()
+            .enumerate()
+            .skip(self.side.top)
+            .take(height)
+        {
+            empty = false;
+            let y = i - self.side.top;
+            let inside = root.and_then(|r| e.path.strip_prefix(r).ok());
+            let depth = inside.map_or(0, |p| p.components().count().saturating_sub(1));
+            let mark = match (e.is_dir, self.side.is_closed(e)) {
+                (true, true) => "▸ ",
+                (true, false) => "▾ ",
+                _ if open == Some(e.path.as_path()) => "• ",
+                _ if favourites.contains(&e.path) => "★ ",
+                _ => "  ",
+            };
+            let text = format!(" {}{mark}{}", "  ".repeat(depth), e.name);
+            let mut style = Style::new();
+            if open == Some(e.path.as_path()) {
+                style = theme::strong();
+            }
+            if self.side.focused && i == self.side.selected {
+                style = style.patch(theme::selected());
+            }
+            let w = usize::from(inner.width);
+            put(buf, inner, 0, y, &format!("{:w$}", cut(&text, w)), style);
+        }
+        if empty {
+            put(buf, inner, 1, 0, tr("No documents yet"), theme::weak());
+        }
+        if self.side.focused {
+            let y = column(self.side.selected.saturating_sub(self.side.top));
+            f.set_cursor_position((inner.x, (inner.y + y).min(area.bottom() - 1)));
+        }
+    }
+
+    // ---- the page -------------------------------------------------------------------------------------
+
+    fn draw_page(&mut self, f: &mut Frame<'_>, area: Rect) {
+        if !self.has_doc() {
+            let key = |c| Act::Core(c).shown(self.enhanced).unwrap_or_default();
+            let help = [
+                (Command::FocusLibrary, tr("go to the library")),
+                (Command::NewDocument, tr("new document")),
+                (Command::ChooseLibrary, tr("choose the library folder")),
+                (Command::Palette, tr("all commands")),
+            ];
+            put(f.buffer_mut(), area, 2, 1, "Feuillet", theme::strong());
+            for (i, (c, what)) in help.into_iter().enumerate() {
+                put(
+                    f.buffer_mut(),
+                    area,
+                    2,
+                    3 + i,
+                    &format!("{:14}{what}", key(c)),
+                    Style::new(),
+                );
+            }
+            return;
+        }
+        let margin = if area.width > 40 { 2 } else { 1 };
+        let room = usize::from(area.width - 2 * margin);
+        let height = usize::from(area.height);
+        self.page.lay_out((room, height));
+        self.check_shown(height);
+        let w = column(self.page.width());
+        let text = Rect {
+            x: area.x + margin + (area.width - 2 * margin).saturating_sub(w) / 2,
+            width: w,
+            ..area
+        };
+        self.areas.text = text;
+        let doc = self.page.editor.doc();
+        let notes = containers::notes_start(doc);
+        let rows = self.page.rows().iter().skip(self.page.scroll).take(height);
+        for (y, row) in rows.enumerate() {
+            self.draw_row(f.buffer_mut(), text, y, row, notes);
+        }
+        let page_focused = self.overlay.is_none()
+            && !self.side.focused
+            && !self.find.as_ref().is_some_and(|b| b.focused);
+        if page_focused && let Some((x, y)) = self.page.on_screen(self.page.editor.selection().head)
+        {
+            let x = text.x + column(x).min(w.saturating_sub(1));
+            f.set_cursor_position((x, text.y + column(y)));
+        }
+        if page_focused {
+            draw_popup(f, area, text, &self.page);
+        }
+    }
+
+    fn draw_row(&self, buf: &mut Buffer, area: Rect, y: usize, row: &Row, notes: usize) {
+        for (i, bar) in row.bars.iter().enumerate() {
+            if let Some(family) = bar {
+                let _: &Family = family;
+                put(buf, area, 2 * i, y, "▌", theme::callout(*family));
+            }
+        }
+        let Some(line) = row.line() else {
+            // The notes are under a line of their own.
+            if row.block == notes && row.bars.is_empty() {
+                put(buf, area, 0, y, &"─".repeat(12), theme::weak());
+            }
+            return;
+        };
+        let ed = &self.page.editor;
+        let (doc, sel) = (ed.doc(), ed.selection());
+        let Some(b) = doc.blocks().get(row.block) else {
+            return;
+        };
+        let selected = sel.range_in_block(doc, row.block);
+        let whole =
+            selected.is_some_and(|(a, z, on)| a == 0 && z == b.char_len() && (on || z == 0));
+        for d in &line.deco {
+            let mut style = d.look.style();
+            if whole {
+                style = style.patch(theme::selected());
+            }
+            put(buf, area, row.indent() + d.x, y, &d.text, style);
+        }
+        let mistakes: Vec<(usize, usize)> = self.misspelled(b.id).collect();
+        let matches = self.page.matches.iter().enumerate();
+        let matches: Vec<_> = matches.filter(|(_, m)| m.block == b.id).collect();
+        for seg in &line.segs {
+            let mut x = row.indent() + seg.x;
+            for g in &seg.glyphs {
+                let inside = |a: usize, z: usize| a <= g.start && g.start < z;
+                let mut style = g.look.style();
+                if mistakes.iter().any(|(a, z)| inside(*a, *z)) {
+                    style = style.patch(theme::misspelled());
+                }
+                if let Some((i, _)) = matches.iter().find(|(_, m)| inside(m.start, m.end)) {
+                    style = style.patch(theme::found(self.page.current_match == Some(*i)));
+                }
+                if selected.is_some_and(|(a, z, _)| inside(a, z)) {
+                    style = style.patch(theme::selected());
+                }
+                let mut one = [0; 4];
+                let text = match &g.sym {
+                    Sym::Char(c) => &*c.encode_utf8(&mut one),
+                    Sym::Cluster(s) => s,
+                };
+                if g.width > 0 {
+                    put(buf, area, x, y, text, style);
+                }
+                x += usize::from(g.width);
+            }
+            // The end of a line that is selected with what follows it.
+            if selected.is_some_and(|(_, _, on)| on) && row.is_last() && seg.end == b.char_len() {
+                put(buf, area, x, y, " ", theme::selected());
+            }
+        }
+    }
+
+    // ---- over the page --------------------------------------------------------------------------------
+
+    fn draw_list(&mut self, f: &mut Frame<'_>, c: &Chooser) {
+        let all = f.area();
+        let history = match &c.list {
+            List::History { shown, scroll, .. } => Some((shown, *scroll)),
+            _ => None,
+        };
+        let top = u16::from(c.query.is_some());
+        let foot = u16::from(!c.note.is_empty());
+        let rows = column(c.items.len()).max(1);
+        let area = if history.is_some() {
+            centred(all, all.width, all.height)
+        } else {
+            centred(all, 84, rows.saturating_add(2 + top + foot).max(5))
+        };
+        let inner = frame(f, area, &c.title);
+        let mut list = Rect {
+            y: inner.y + top,
+            height: inner.height.saturating_sub(top + foot),
+            ..inner
+        };
+        if let Some((shown, scroll)) = history {
+            // Beside the versions what changed, or under them on a narrow window.
+            let mut diff = list;
+            if list.width >= 60 {
+                list.width = 20;
+                diff.x += 21;
+                diff.width -= 21;
+            } else {
+                list.height = (list.height / 3).max(1);
+                diff.y += list.height + 1;
+                diff.height = diff.height.saturating_sub(list.height + 1);
+            }
+            let lines = shown.as_ref().map_or(&[][..], |(_, l)| l);
+            let lines: Vec<Line<'_>> = lines
+                .iter()
+                .skip(scroll)
+                .take(usize::from(diff.height))
+                .map(|l| {
+                    let spans = l.iter().map(|(tag, text)| match tag {
+                        Tag::Same => Span::styled(clean(text), theme::weak()),
+                        // Never only a colour: removed text is struck out, added text underlined.
+                        Tag::Removed => Span::styled(clean(text), theme::removed().crossed_out()),
+                        Tag::Added => Span::styled(clean(text), theme::added().underlined()),
+                    });
+                    Line::from_iter(spans)
+                })
+                .collect();
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .render(diff, f.buffer_mut());
+        }
+        let height = usize::from(list.height);
+        let first = top_for(c.selected, 0, height);
+        self.areas.list = list;
+        self.areas.list_top = first;
+        let w = usize::from(list.width);
+        for (y, (i, it)) in c
+            .items
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(height)
+            .enumerate()
+        {
+            let style = if i == c.selected {
+                theme::selected()
+            } else {
+                Style::new()
+            };
+            // The label has at least half of the row.
+            let label_w = width(&it.label) + it.indent;
+            let detail = cut(
+                &it.detail,
+                w.saturating_sub(label_w + 2).max(w / 2).saturating_sub(1),
+            );
+            let room = w.saturating_sub(width(&detail) + 1);
+            let label = cut(&format!("{}{}", " ".repeat(it.indent), it.label), room);
+            let buf = f.buffer_mut();
+            put(buf, list, 0, y, &" ".repeat(w), style);
+            put(buf, list, 0, y, &label, style);
+            let weak = style.patch(theme::weak());
+            put(
+                buf,
+                list,
+                w.saturating_sub(width(&detail)),
+                y,
+                &detail,
+                weak,
+            );
+        }
+        if foot > 0 {
+            let y = usize::from(inner.height.saturating_sub(1));
+            let note = cut(&c.note, usize::from(inner.width));
+            put(f.buffer_mut(), inner, 0, y, &note, theme::weak());
+        }
+        let row = column(c.selected.saturating_sub(first)).min(list.height.saturating_sub(1));
+        let mut cursor = (list.x, list.y + row);
+        if let Some(q) = &c.query {
+            let room = usize::from(inner.width).saturating_sub(3);
+            put(f.buffer_mut(), inner, 0, 0, "> ", theme::strong());
+            let x = draw_field(f.buffer_mut(), inner, 2, 0, room, q);
+            cursor = (inner.x + column(x), inner.y);
+        }
+        f.set_cursor_position(cursor);
+    }
+
+    fn draw_question(&mut self, f: &mut Frame<'_>, q: &Question) {
+        let all = f.area();
+        let w = 64.min(all.width);
+        let text = wrapped(&q.text, usize::from(w.saturating_sub(4)));
+        let lines = column(text.len());
+        let n = column(q.buttons.len());
+        let area = centred(all, w, lines + n + 3);
+        let inner = frame(f, area, "Feuillet");
+        // Where there is no room for everything, the answers come first.
+        let list_h = n.min(inner.height);
+        let list = Rect {
+            y: inner.bottom() - list_h,
+            height: list_h,
+            ..inner
+        };
+        let above = Rect {
+            height: inner.height - list_h,
+            ..inner
+        };
+        put_lines(f.buffer_mut(), above, &text, Style::new());
+        self.areas.list = list;
+        self.areas.list_top = 0;
+        for (i, (name, _)) in q.buttons.iter().enumerate() {
+            let on = i == q.selected;
+            let style = if on { theme::selected() } else { Style::new() };
+            let mark = if on { "›" } else { " " };
+            put(
+                f.buffer_mut(),
+                list,
+                0,
+                i,
+                &format!("{mark} {name} "),
+                style,
+            );
+        }
+        let row = column(q.selected).min(list_h.saturating_sub(1));
+        f.set_cursor_position((list.x, list.y + row));
+    }
+}
+
+fn take_bottom(area: &mut Rect, rows: u16) -> Rect {
+    let rows = rows.min(area.height.saturating_sub(1));
+    area.height -= rows;
+    Rect {
+        y: area.bottom(),
+        height: rows,
+        ..*area
+    }
+}
+
+fn centred(all: Rect, w: u16, h: u16) -> Rect {
+    let (w, h) = (w.min(all.width), h.min(all.height));
+    Rect {
+        x: all.x + (all.width - w) / 2,
+        y: all.y + (all.height - h) / 3,
+        width: w,
+        height: h,
+    }
+}
+
+/// An empty box with a title. Returns the room in it.
+fn frame(f: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
+    f.render_widget(Clear, area);
+    let title = cut(&clean(title), usize::from(area.width).saturating_sub(4));
+    let block = Block::bordered()
+        .border_style(theme::border())
+        .title(Span::styled(format!(" {title} "), theme::strong()));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    // A space at each side, when there is room.
+    if inner.width > 20 {
+        return Rect {
+            x: inner.x + 1,
+            width: inner.width - 2,
+            ..inner
+        };
+    }
+    inner
+}
+
+/// A field from column `x`, `room` columns wide, scrolled so that its caret shows. Returns the caret's
+/// column.
+fn draw_field(
+    buf: &mut Buffer,
+    area: Rect,
+    x: usize,
+    y: usize,
+    room: usize,
+    field: &Field,
+) -> usize {
+    let chars: Vec<char> = field.text.chars().collect();
+    let w = |c: &[char]| width(&c.iter().collect::<String>());
+    let caret = field.caret.min(chars.len());
+    let mut from = 0;
+    while from < caret && w(&chars[from..caret]) > room {
+        from += 1;
+    }
+    let text: String = chars[from..].iter().collect();
+    let cell = Rect {
+        width: column(x + room + 1).min(area.width),
+        ..area
+    };
+    put(buf, cell, x, y, &text, Style::new());
+    (x + w(&chars[from..caret])).min(usize::from(area.width).saturating_sub(1))
+}
+
+fn draw_prompt(f: &mut Frame<'_>, p: &Prompt) {
+    let all = f.area();
+    let below = p.error.as_ref().unwrap_or(&p.hint);
+    let style = if p.error.is_some() {
+        theme::error()
+    } else {
+        theme::weak()
+    };
+    let w = 84.min(all.width);
+    let text = wrapped(below, usize::from(w.saturating_sub(4)));
+    let lines = if below.is_empty() {
+        0
+    } else {
+        column(text.len())
+    };
+    let area = centred(all, w, 3 + lines);
+    let inner = frame(f, area, &p.title);
+    let room = usize::from(inner.width).saturating_sub(1);
+    let x = draw_field(f.buffer_mut(), inner, 0, 0, room, &p.field);
+    if inner.height > 1 {
+        let rest = Rect {
+            y: inner.y + 1,
+            height: inner.height - 1,
+            ..inner
+        };
+        put_lines(f.buffer_mut(), rest, &text, style);
+    }
+    f.set_cursor_position((inner.x + column(x), inner.y));
+}
+
+/// The `/` menu or the names after `[[`, under the caret or above it.
+fn draw_popup(f: &mut Frame<'_>, area: Rect, text: Rect, page: &Page) {
+    let Some(p) = page.popup.as_ref().filter(|p| p.is_shown()) else {
+        return;
+    };
+    let Some((x, y)) = page.on_screen(p.at) else {
+        return;
+    };
+    let y = text.y + column(y);
+    let below = area.bottom().saturating_sub(y + 1);
+    let above = y - area.y;
+    let rows = column(p.entries.len()).min(8) + 2;
+    let up = below < rows && above > below;
+    let h = rows.min(if up { above } else { below });
+    if h < 3 {
+        return;
+    }
+    let widest = p
+        .entries
+        .iter()
+        .map(|e| width(&e.label) + width(&e.detail) + 2);
+    let w = column(widest.max().unwrap_or(0) + 2)
+        .clamp(24, 70)
+        .min(area.width);
+    let popup = Rect {
+        x: (text.x + column(x)).min(area.right() - w),
+        y: if up { y - h } else { y + 1 },
+        width: w,
+        height: h,
+    };
+    f.render_widget(Clear, popup);
+    let block = Block::bordered().border_style(theme::border());
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let height = usize::from(inner.height);
+    let first = top_for(p.selected, 0, height);
+    let w = usize::from(inner.width);
+    for (y, (i, e)) in p
+        .entries
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(height)
+        .enumerate()
+    {
+        let style = if i == p.selected {
+            theme::selected()
+        } else {
+            Style::new()
+        };
+        let label = cut(&e.label, w);
+        let detail = cut(&e.detail, w.saturating_sub(width(&label) + 1));
+        let buf = f.buffer_mut();
+        put(buf, inner, 0, y, &" ".repeat(w), style);
+        put(buf, inner, 0, y, &label, style);
+        let weak = style.patch(theme::weak());
+        put(
+            buf,
+            inner,
+            w.saturating_sub(width(&detail)),
+            y,
+            &detail,
+            weak,
+        );
+    }
+}

@@ -22,6 +22,8 @@ use super::pictures::Pictures;
 use super::table::{TableLayout, table_parts};
 use crate::fonts::Faces;
 use crate::theme::{Colours, Tokens};
+pub use feuillet_core::count::{Count, count_in};
+pub use feuillet_core::labels::shown;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Marker {
@@ -111,57 +113,6 @@ pub struct Placed {
     /// What the references in the text were laid out with, to lay them out again when a number changes.
     refs: Vec<(Token, String)>,
     count: Count,
-}
-
-/// Words (separated by white space) and characters (spaces included, line ends not) of a text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Count {
-    pub words: usize,
-    pub chars: usize,
-}
-
-impl Count {
-    fn of(text: &str) -> Self {
-        Self {
-            words: text.split_whitespace().count(),
-            // A table's cells and rows, and the lines of a block, are separated by control characters.
-            chars: text.chars().filter(|c| !c.is_control()).count(),
-        }
-    }
-}
-
-/// The count of chars `from..to` of a block as a reader sees them: a link counts as its text, the marks of
-/// footnotes and the attributes of a block as nothing.
-pub fn count_in(b: &Block, from: usize, to: usize) -> Count {
-    let chars: Vec<char> = b.text.chars().collect();
-    let to = to.min(chars.len());
-    let mut seen = String::new();
-    let mut at = from.min(to);
-    for f in inline::tokens(b) {
-        if f.start < at || f.end > to {
-            continue;
-        }
-        let shown = match &f.token {
-            Token::Wiki(w) if !w.embed => w.shown(),
-            Token::Footnote { .. } | Token::Attrs(_) | Token::BlockId(_) => String::new(),
-            _ => continue,
-        };
-        seen.extend(&chars[at..f.start]);
-        seen.push_str(&shown);
-        at = f.end;
-    }
-    seen.extend(&chars[at..to]);
-    Count::of(&seen)
-}
-
-impl std::ops::Add for Count {
-    type Output = Self;
-    fn add(self, other: Self) -> Self {
-        Self {
-            words: self.words + other.words,
-            chars: self.chars + other.chars,
-        }
-    }
 }
 
 impl Placed {
@@ -673,19 +624,5 @@ fn look(token: &Token, numbers: &Numbers, targets: &Targets<'_>) -> String {
     match token {
         Token::Wiki(w) => targets.missing(w).to_string(),
         _ => shown(token, numbers),
-    }
-}
-
-/// The text an inline element is drawn as.
-pub fn shown(token: &Token, numbers: &Numbers) -> String {
-    match token {
-        Token::Math { tex, .. } => tex.clone(),
-        Token::Footnote { label } => numbers
-            .footnote(label)
-            .map_or_else(|| label.clone(), |n| n.to_string()),
-        Token::Wiki(w) => w.shown(),
-        Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
-        Token::Ref { label } => numbers.shown(label).unwrap_or_else(|| format!("@{label}")),
-        Token::Attrs(_) | Token::BlockId(_) => String::new(),
     }
 }

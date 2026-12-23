@@ -178,6 +178,13 @@ it keeps no record of what was read. **An AI agent you connect may send what it 
 including document names, text and properties. What happens to it there depends on that agent and provider, so
 give it a folder that holds only what you are willing to share with them.
 
+`feuillet-tui` is Feuillet in a terminal. It keeps the same data in the same places as the desktop app, and
+nothing else. It makes no network request: images on the web are neither shown nor fetched, not even for an
+export. Following a web or mail link opens it in your default browser or mail program. Text you copy goes to your desktop's
+clipboard; where there is none (over SSH, for example), it is sent to the terminal, which can put it on the
+clipboard of the computer you are sitting at. The terminal receives everything shown on screen, and the
+document's name as the window title.
+
 If you print to a network printer, send a document by email, or share a log, the recipient or service
 receives what you send. Its handling of that information is separate from Feuillet.
 

@@ -5,7 +5,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Pos, Selection, Span};
 use feuillet_gui::app::App;
-use feuillet_gui::commands::{self, Command};
+use feuillet_gui::commands::{self, Command, EguiCommand as _};
 
 fn harness(blocks: Vec<NewBlock>) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size([800.0, 600.0]).build_ui_state(
@@ -367,7 +367,8 @@ fn no_shortcut_belongs_to_two_commands() {
         if matches!(c, Command::Table(_)) {
             continue;
         }
-        let Some(s) = c.shortcut() else { continue };
+        assert_eq!(c.keys().is_some(), c.shortcut().is_some(), "{c:?}");
+        let Some(s) = c.keys() else { continue };
         let other = seen.iter().find(|(o, _)| *o == s);
         assert!(other.is_none(), "{c:?} and {other:?}");
         seen.push((s, c));

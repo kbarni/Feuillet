@@ -34,7 +34,8 @@ fn serve(delay: Duration) -> std::io::Result<(String, Receiver<(String, String)>
             let mut body = vec![0; len];
             reader.read_exact(&mut body)?;
             let body = String::from_utf8_lossy(&body).into_owned();
-            let mut answer = sent(&body).replace("chta", "chat");
+            let text = sent(&body);
+            let mut answer = free(&body, &text).unwrap_or_else(|| text.replace("chta", "chat"));
             if body.contains("Develop its idea") {
                 answer.push_str("\\n\\nEt plus.");
             }
@@ -51,6 +52,18 @@ data: [DONE]\n\n"
         Ok(())
     });
     Ok((address, rx))
+}
+
+/// The answer to a request in the user's own words: the text as an item of a list, or the question again.
+fn free(body: &str, text: &str) -> Option<String> {
+    if body.contains("Do what the request asks") {
+        let (_, inner) = text.split_once("<text>\\n")?;
+        Some(format!("- {}", inner.split_once("\\n</text>")?.0))
+    } else if body.contains("Answer in the language of the question") {
+        Some(format!("Vu : {}", text.rsplit("\\n").next()?))
+    } else {
+        None
+    }
 }
 
 /// The user's message: the last string of the body. It holds nothing to unescape but \n.
@@ -326,5 +339,67 @@ fn a_long_answer_is_read_to_its_end_in_any_window() -> Res {
         b.key(KeyCode::Esc);
         assert_eq!(b.text(), text);
     }
+    Ok(())
+}
+
+#[test]
+fn a_change_is_asked_in_the_users_words_then_differently() -> Res {
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut b = with_server(&[("a.md", TWO)], &address)?;
+    b.alt('a');
+    assert!(
+        b.shows("What should be changed in this text?"),
+        "{}",
+        b.screen()
+    );
+    b.key(KeyCode::Enter);
+    assert!(seen.recv_timeout(QUIET).is_err(), "nothing typed");
+    b.type_text("Une liste\n");
+    b.until(|b| b.shows("Accept"));
+    let (_, body) = seen.recv_timeout(LIMIT)?;
+    assert!(sent(&body).ends_with("</text>\\n\\nUne liste"), "{body}");
+    assert!(!body.contains("Privé"));
+    b.key(KeyCode::Right);
+    b.key(KeyCode::Enter);
+    b.type_text(" courte\n");
+    b.until(|b| b.shows("Accept"));
+    assert!(sent(&seen.recv_timeout(LIMIT)?.1).ends_with("Une liste courte"));
+    b.key(KeyCode::Enter);
+    assert!(
+        b.text().ends_with("- Le **chta** dort.\n\nSuite.\n"),
+        "{}",
+        b.text()
+    );
+    b.ctrl('z');
+    assert_eq!(b.text(), TWO);
+    Ok(())
+}
+
+#[test]
+fn questions_follow_each_other() -> Res {
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut b = with_server(&[("a.md", TWO)], &address)?;
+    b.command("Ask a question");
+    b.type_text("Qui dort ?\n");
+    // The whole document is only sent once agreed.
+    assert!(b.shows("Send it") && seen.recv_timeout(QUIET).is_err());
+    b.key(KeyCode::Left);
+    b.key(KeyCode::Enter);
+    b.until(|b| b.shows("Vu : Qui dort ?"));
+    seen.recv_timeout(LIMIT)?;
+    assert!(b.shows("Answers of"), "{}", b.screen());
+    b.key(KeyCode::Right);
+    b.key(KeyCode::Right);
+    b.key(KeyCode::Enter);
+    b.type_text("Depuis quand ?\n");
+    b.until(|b| b.shows("Vu : Depuis quand ?"));
+    let (_, body) = seen.recv_timeout(LIMIT)?;
+    assert_eq!(sent(&body), "Depuis quand ?");
+    assert!(
+        body.contains("Qui dort ?") && body.contains("\"assistant\""),
+        "{body}"
+    );
+    b.key(KeyCode::Esc);
+    assert_eq!(b.text(), TWO);
     Ok(())
 }

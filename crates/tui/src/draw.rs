@@ -713,14 +713,18 @@ impl App {
             return;
         };
         let window = Window {
-            title: &format!("{} {}", tr("Feedback of"), feedback.host),
+            title: &feedback.title(),
             note: tr("It is not part of the document, and is kept nowhere."),
             buttons: &feedback_buttons(),
             selected,
         };
         let body = self.draw_window(f, &window, u16::MAX, 94);
         if body.width >= 10 && body.height > 0 {
-            let text = lay_out(&mut feedback.page, body);
+            let mut text = lay_out(&mut feedback.page, body);
+            if let Some(title) = feedback.reveal.take() {
+                feedback.page.go_to_block(title);
+                text = lay_out(&mut feedback.page, body);
+            }
             draw_text(f.buffer_mut(), text, &feedback.page, |g| g.look.style());
         }
         self.assistant.feedback = Some(feedback);

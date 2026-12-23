@@ -29,8 +29,8 @@ The document above is in [docs/sample](docs/sample): open that folder in Feuille
 - Import from Word, ODT and HTML; export to Word, PDF, ODT, HTML, EPUB and LaTeX.
 
 **A writing assistant, if you want one.** It is off until you set up a server with an OpenAI-compatible API, on your
-computer or elsewhere. It corrects, reformulates, develops an idea or comments on the document, and changes nothing
-before you accept.
+computer or elsewhere. It corrects, reformulates, develops an idea, makes the change you describe in your own words, or
+answers questions about the document. It changes nothing before you accept.
 
 ## Install
 

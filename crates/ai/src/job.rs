@@ -4,7 +4,8 @@
 use feuillet_core::NewBlock;
 use feuillet_core::i18n::tr;
 
-use crate::client::{Cancel, Error, ask};
+use crate::client::{Cancel, Error, Message, ask, send};
+use crate::conversation::Exchange;
 use crate::key::{Key, KeyStore, VARIABLE};
 use crate::passage::{Passage, Rewrite};
 use crate::server::{Address, BadAddress, Server};
@@ -15,6 +16,10 @@ use crate::task::Task;
 pub struct Job {
     pub task: Task,
     pub passage: Passage,
+    /// What the user wrote, for the tasks that are free.
+    pub request: String,
+    /// What was said before, for a question.
+    pub earlier: Vec<Exchange>,
     pub language: String,
     pub server: Server,
     pub keys: KeyStore,
@@ -28,7 +33,7 @@ pub struct Job {
 pub enum Outcome {
     /// For the passage, once accepted; and the passage with it, in Markdown.
     Rewrite(Rewrite, String),
-    /// About the document; and the same in Markdown.
+    /// About the document; and the answer as it came, for the questions that follow.
     Comments(Vec<NewBlock>, String),
 }
 
@@ -57,19 +62,29 @@ impl Job {
             },
         };
         let (task, passage) = (self.task, self.passage);
-        let answer = ask(
-            &self.server,
-            key.as_ref(),
-            task,
-            passage.text(),
-            &self.language,
-            &self.cancel,
-        )
+        let (server, key, cancel) = (&self.server, key.as_ref(), &self.cancel);
+        let answer = if task.is_free() {
+            let instructions = task.instructions(&self.language, passage.shapes());
+            let mut said = Vec::new();
+            for e in &self.earlier {
+                said.extend([e.question.clone(), e.answer.clone()]);
+            }
+            said.push(self.request.clone());
+            // The text goes with the first thing asked: questions and answers have to take turns.
+            said[0] = format!("<text>\n{}\n</text>\n\n{}", passage.text(), said[0]);
+            let mut messages = vec![Message::system(&instructions)];
+            messages.extend(said.iter().enumerate().map(|(i, text)| match i % 2 {
+                0 => Message::user(text),
+                _ => Message::assistant(text),
+            }));
+            send(server, key, &messages, cancel)
+        } else {
+            let text = passage.text();
+            ask(server, key, task, text, &self.language, cancel)
+        }
         .map_err(Trouble::Server)?;
         if !task.rewrites() {
-            let blocks = passage.comments(&answer);
-            let text = feuillet_md::write_blocks(None, &blocks);
-            return Ok(Outcome::Comments(blocks, text));
+            return Ok(Outcome::Comments(passage.comments(&answer), answer));
         }
         let rewrite = passage.read(task, &answer).map_err(|_| Trouble::Unusable)?;
         let text = passage.after(&rewrite);
@@ -84,6 +99,8 @@ impl Task {
             Task::Reformulate => tr("Reformulate"),
             Task::Develop => tr("Develop this idea"),
             Task::Feedback => tr("Give feedback on the document"),
+            Task::Change => tr("Ask for a change"),
+            Task::Question => tr("Ask a question"),
         }
     }
 }

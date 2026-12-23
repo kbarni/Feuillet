@@ -80,7 +80,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
     needs the person's approval first.
     - **22a. The writing assistant** (design §2.6) is **off by default** and makes no request until the user has
       set up a server. It then sends a request only when the user runs one of its commands, only to that
-      server, and only the text the command needs and its language: never file names, paths, front matter or
+      server, and only the text the command needs, its language, and what the user asks in their own words (with the
+      questions and answers before it, kept in memory only): never file names, paths, front matter or
       other documents. The UI shows the server's host, and sending a whole document asks once per server.
       HTTP is accepted as well as HTTPS; where it goes to another computer, the UI warns that the text and the key
       travel unencrypted. The API key is optional; it is kept in the system keyring or read from an
@@ -207,9 +208,10 @@ The app is offline and private (design §1.4). These rules keep it that way.
   earlier text in the version history. The writing assistant (`crates/ai`, `gui/src/assistant.rs`): the server in
   the settings, its key in the keyring (`key.rs`), what is sent and how an answer comes back (`passage.rs`), the
   request (`client.rs`), the commands and what the model is told (`task.rs`): *Correct grammar and spelling*
-  (`Ctrl+Shift+G`), *Reformulate* and *Develop this idea* with a preview, *Give feedback on the document* in a side
-  panel that is kept nowhere. One command from its key to its answer is `ai::Job` (`job.rs`), which both front
-  ends run on a thread; the terminal's windows and settings for it are `tui/src/assistant.rs` (`Alt+G` corrects). Not built: a free-form request.
+  (`Ctrl+Shift+G`), *Reformulate* and *Develop this idea* with a preview, *Ask for a change* (`Ctrl+Shift+A`, in the user's own words: whole blocks can
+  become others, `Passage::to_change`), *Ask a question* and *Give feedback on the document* in a side
+  panel that is kept nowhere, where questions follow each other (`conversation.rs`). One command from its key to its answer is `ai::Job` (`job.rs`), which both front
+  ends run on a thread; the terminal's windows and settings for it are `tui/src/assistant.rs` (`Alt+G` corrects, `Alt+A` asks for a change).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
   `ai`, `core`, `md`, `math`, `proof`, `store`, `interop`, `cli` (binary `feuillet-cli`), `tui` (binary

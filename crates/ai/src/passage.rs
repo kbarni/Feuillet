@@ -13,8 +13,8 @@ use feuillet_core::text::{byte_of, char_len};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, NewBlock, Selection, Span, spans};
 
 /// The brackets around the number that stands for an element.
-const OPEN: char = '\u{27e6}';
-const CLOSE: char = '\u{27e7}';
+pub(crate) const OPEN: char = '\u{27e6}';
+pub(crate) const CLOSE: char = '\u{27e7}';
 
 /// Some text with its marks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -64,6 +64,10 @@ pub struct Passage {
     left_out: bool,
     /// One block, or paragraphs that follow each other: more of them can follow.
     grows: bool,
+    /// The blocks a change can replace by others of any kind; empty when it can only reword them.
+    blocks: Vec<NewBlock>,
+    /// All of the document, to be read.
+    document: bool,
 }
 
 const EMPTY: Passage = Passage {
@@ -74,11 +78,21 @@ const EMPTY: Passage = Passage {
     whole: true,
     left_out: false,
     grows: true,
+    blocks: Vec::new(),
+    document: false,
 };
 
-/// An answer, ready to take the place of the passage: a text for each block of it, then those to add.
+/// An answer, ready to take the place of the passage.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rewrite(Vec<Rich>);
+pub struct Rewrite(New);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum New {
+    /// A text for each block of it, then those to add.
+    Texts(Vec<Rich>),
+    /// Blocks instead of its own.
+    Blocks(Vec<NewBlock>),
+}
 
 /// The answer doesn't have the paragraphs it should, or lacks a link, a note or a formula of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,9 +128,75 @@ impl Passage {
         p.finish(&blocks)
     }
 
+    /// The selected text, or the caret's block, for a change in the user's own words. Whole blocks that follow
+    /// each other can become others; an empty paragraph can be written.
+    pub fn to_change(doc: &Document, sel: Selection) -> Option<Passage> {
+        let Some(p) = Passage::new(doc, sel) else {
+            let b = doc.get(sel.head.block).filter(|_| sel.is_caret())?;
+            if b.kind != BlockKind::Paragraph || !b.text.trim().is_empty() {
+                return None;
+            }
+            let mut p = EMPTY;
+            p.whole = false;
+            p.pieces.push(Piece {
+                block: b.id,
+                kind: b.kind.clone(),
+                from: 0,
+                to: 0,
+                was: Rich::default(),
+            });
+            p.blocks = vec![b.into()];
+            return Some(p);
+        };
+        let first = doc.index_of(p.pieces.first()?.block)?;
+        let last = doc.index_of(p.pieces.last()?.block)?;
+        let blocks = &doc.blocks()[first..=last];
+        let whole = |(b, piece): (&Block, &Piece)| {
+            // A label, or the content of a callout, stays with its block.
+            label_start(b).is_none()
+                && !b.kind.is_container()
+                && b.depth == blocks[0].depth
+                && Part::of(b, 0, b.char_len())
+                    .is_some_and(|all| (all.from, all.to) == (piece.from, piece.to))
+        };
+        if blocks.len() != p.pieces.len() || !blocks.iter().zip(&p.pieces).all(whole) {
+            return Some(p);
+        }
+        let mut free = EMPTY;
+        (free.whole, free.left_out) = (p.whole, p.left_out);
+        free.blocks = blocks.iter().map(NewBlock::from).collect();
+        let base = free.indent();
+        let mut sent = Vec::new();
+        for b in blocks {
+            let part = Part::of(b, 0, b.char_len())?;
+            let mut block = free.add(b, &part).paragraph();
+            block.kind = b.kind.clone();
+            block.indent = b.indent.saturating_sub(base);
+            sent.push(block);
+        }
+        free.finish(&sent)
+    }
+
+    /// How far in its list the passage is.
+    fn indent(&self) -> u8 {
+        let nested = self.blocks.iter().filter(|b| b.kind.nests());
+        nested.map(|b| b.indent).min().unwrap_or(0)
+    }
+
+    /// Whether a change can have other blocks than the passage.
+    pub fn shapes(&self) -> bool {
+        !self.blocks.is_empty()
+    }
+
+    /// Whether this is the document, rather than what was selected.
+    pub fn is_document(&self) -> bool {
+        self.document
+    }
+
     /// All the document's text, to be read: with its headings, lists and quotes.
     pub fn document(doc: &Document) -> Option<Passage> {
         let mut p = EMPTY;
+        p.document = true;
         let mut blocks = Vec::new();
         for b in doc.blocks() {
             p.left_out |= !sendable(&b.kind) && b.kind != BlockKind::Divider;
@@ -210,6 +290,11 @@ impl Passage {
     /// Reads the answer to a task that rewrites the passage.
     pub fn read(&self, task: Task, answer: &str) -> Result<Rewrite, Unusable> {
         let parsed = parse(answer);
+        if self.shapes() {
+            return self.read_blocks(parsed);
+        }
+        // The user may have asked for less text; what goes is in the comparison they see.
+        let loses = task == Task::Change;
         let (n, needed) = (parsed.blocks.len(), self.pieces.len());
         let more = task == Task::Develop && self.grows;
         if parsed.front_matter.is_some() || n < needed || (n > needed && !more) {
@@ -231,22 +316,7 @@ impl Passage {
             let mut marks = b.spans;
             // Source the text didn't have (HTML, a picture) comes in as plain text, a new link without its
             // address.
-            marks.retain_mut(|s| match &mut s.mark {
-                Mark::Raw => false,
-                Mark::Link(url) => {
-                    let n = url.strip_prefix('#').and_then(|n| n.parse::<usize>().ok());
-                    match n.and_then(|n| Some((n - 1, self.links.get(n.checked_sub(1)?)?))) {
-                        Some((i, known)) => {
-                            links[i] = true;
-                            known.clone_into(url);
-                            true
-                        }
-                        None => false,
-                    }
-                }
-                _ => true,
-            });
-            spans::normalize(&mut marks);
+            self.relink(&mut marks, &mut links);
             out.push(self.restore(&text, &marks, Some(&mut elements))?);
         }
         if let Some(title) = title {
@@ -256,15 +326,89 @@ impl Passage {
             }
             out.insert(0, title.was.clone());
             return if elements.iter().all(|n| *n <= 1) {
-                Ok(Rewrite(out))
+                Ok(Rewrite(New::Texts(out)))
             } else {
                 Err(Unusable)
             };
         }
-        if elements.iter().any(|n| *n != 1) || links.contains(&false) {
+        if elements.iter().any(|n| *n > 1)
+            || !loses && (elements.contains(&0) || links.contains(&false))
+        {
             return Err(Unusable);
         }
-        Ok(Rewrite(out))
+        Ok(Rewrite(New::Texts(out)))
+    }
+
+    /// Gives the numbered links their addresses back, and notes which ones are there.
+    fn relink(&self, marks: &mut Vec<Span>, seen: &mut [bool]) {
+        marks.retain_mut(|s| match &mut s.mark {
+            Mark::Raw => false,
+            Mark::Link(url) => {
+                let n = url.strip_prefix('#').and_then(|n| n.parse::<usize>().ok());
+                match n.and_then(|n| Some((n - 1, self.links.get(n.checked_sub(1)?)?))) {
+                    Some((i, known)) => {
+                        seen[i] = true;
+                        known.clone_into(url);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => true,
+        });
+        spans::normalize(marks);
+    }
+
+    /// Reads an answer whose blocks take the place of the passage's.
+    fn read_blocks(&self, parsed: feuillet_md::Parsed) -> Result<Rewrite, Unusable> {
+        if parsed.front_matter.is_some() || parsed.blocks.is_empty() {
+            return Err(Unusable);
+        }
+        let mut elements = vec![0; self.elements.len()];
+        let mut links = vec![false; self.links.len()];
+        let (depth, base) = (self.blocks[0].depth, self.indent());
+        let mut out = Vec::new();
+        for mut b in parsed.blocks {
+            if b.depth > 0 {
+                return Err(Unusable);
+            }
+            match &mut b.kind {
+                BlockKind::Paragraph
+                | BlockKind::Heading(_)
+                | BlockKind::ListItem { .. }
+                | BlockKind::Quote
+                | BlockKind::Divider => {}
+                // A label it makes up could be another block's.
+                BlockKind::Table(t) => t.attrs.id = None,
+                BlockKind::Math { attrs } => attrs.id = None,
+                BlockKind::Code { .. } => {}
+                // HTML, as the text it is.
+                BlockKind::Raw => {
+                    b = NewBlock::new(BlockKind::Paragraph, b.text.replace('\n', " "));
+                }
+                BlockKind::Callout { .. }
+                | BlockKind::Image { .. }
+                | BlockKind::FootnoteDef { .. } => return Err(Unusable),
+            }
+            if b.kind.is_source() {
+                if b.text.contains(OPEN) {
+                    return Err(Unusable);
+                }
+            } else {
+                self.relink(&mut b.spans, &mut links);
+                let rich = self.restore(&b.text, &b.spans, Some(&mut elements))?;
+                (b.text, b.spans) = (rich.text, rich.spans);
+            }
+            b.depth = depth;
+            if b.kind.nests() {
+                b.indent = b.indent.saturating_add(base);
+            }
+            out.push(b);
+        }
+        if elements.iter().any(|n| *n > 1) {
+            return Err(Unusable);
+        }
+        Ok(Rewrite(New::Blocks(out)))
     }
 
     /// Reads an answer that is about the document, to be shown beside it: text, with the elements it speaks
@@ -356,16 +500,25 @@ impl Passage {
 
     /// The passage as it was, in Markdown, to compare.
     pub fn before(&self) -> String {
+        if self.shapes() {
+            return shown(&self.blocks);
+        }
         markdown(self.pieces.iter().map(|p| &p.was))
     }
 
     /// The passage with the answer in it.
     pub fn after(&self, rewrite: &Rewrite) -> String {
-        markdown(rewrite.0.iter())
+        match &rewrite.0 {
+            New::Texts(texts) => markdown(texts.iter()),
+            New::Blocks(blocks) => shown(blocks),
+        }
     }
 
     /// Whether the passage is still in the document as it was sent.
     pub fn is_current(&self, doc: &Document) -> bool {
+        if self.shapes() {
+            return self.place(doc).is_some();
+        }
         self.pieces.iter().all(|p| {
             doc.get(p.block).is_some_and(|b| {
                 sendable(&b.kind)
@@ -375,13 +528,31 @@ impl Passage {
         })
     }
 
+    /// Where the blocks to replace are, if they are all there as they were.
+    fn place(&self, doc: &Document) -> Option<std::ops::Range<usize>> {
+        let from = doc.index_of(self.pieces.first()?.block)?;
+        let range = from..from + self.blocks.len();
+        let now = doc.blocks().get(range.clone())?;
+        let same = now.iter().zip(&self.blocks);
+        same.into_iter()
+            .all(|(b, was)| NewBlock::from(b) == *was)
+            .then_some(range)
+    }
+
     /// The document's blocks with the answer in them; `None` when the passage has changed since.
     pub fn applied(&self, doc: &Document, rewrite: &Rewrite) -> Option<Vec<NewBlock>> {
         if !self.is_current(doc) {
             return None;
         }
         let mut blocks: Vec<NewBlock> = doc.blocks().iter().map(NewBlock::from).collect();
-        for (p, new) in self.pieces.iter().zip(&rewrite.0) {
+        let texts = match &rewrite.0 {
+            New::Texts(texts) => texts,
+            New::Blocks(new) => {
+                blocks.splice(self.place(doc)?, new.iter().cloned());
+                return Some(blocks);
+            }
+        };
+        for (p, new) in self.pieces.iter().zip(texts) {
             let b = &mut blocks[doc.index_of(p.block)?];
             let mut out = Rich::slice(&b.text, &b.spans, 0, p.from);
             out.push(new);
@@ -389,7 +560,7 @@ impl Passage {
             spans::normalize(&mut out.spans);
             (b.text, b.spans) = (out.text, out.spans);
         }
-        let added = rewrite.0.get(self.pieces.len()..).unwrap_or_default();
+        let added = texts.get(self.pieces.len()..).unwrap_or_default();
         if !added.is_empty() {
             self.add_after(doc, &mut blocks, added)?;
         }
@@ -443,6 +614,15 @@ impl Passage {
 
 fn markdown<'a>(texts: impl Iterator<Item = &'a Rich>) -> String {
     let blocks: Vec<NewBlock> = texts.map(Rich::paragraph).collect();
+    feuillet_md::write_blocks(None, &blocks)
+}
+
+/// Blocks in Markdown, without how deep they are in the document.
+fn shown(blocks: &[NewBlock]) -> String {
+    let mut blocks = blocks.to_vec();
+    for b in &mut blocks {
+        b.depth = 0;
+    }
     feuillet_md::write_blocks(None, &blocks)
 }
 

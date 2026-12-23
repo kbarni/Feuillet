@@ -135,6 +135,9 @@ pub enum Command {
     AssistantCorrect,
     AssistantReformulate,
     AssistantDevelop,
+    /// The user says in their own words what to change, or asks something about the text.
+    AssistantChange,
+    AssistantQuestion,
     /// It reads the whole document, and changes nothing.
     AssistantFeedback,
     /// Follow the link at the caret, copy a link to its block; handled by the view.
@@ -177,7 +180,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 108] = [
+pub const ALL: [Command; 110] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -205,6 +208,8 @@ pub const ALL: [Command; 108] = [
     Command::AssistantCorrect,
     Command::AssistantReformulate,
     Command::AssistantDevelop,
+    Command::AssistantChange,
+    Command::AssistantQuestion,
     Command::AssistantFeedback,
     Command::Palette,
     Command::NewDocument,
@@ -381,6 +386,8 @@ impl Command {
             Command::AssistantCorrect => tr("Correct grammar and spelling (writing assistant)"),
             Command::AssistantReformulate => tr("Reformulate (writing assistant)"),
             Command::AssistantDevelop => tr("Develop this idea (writing assistant)"),
+            Command::AssistantChange => tr("Ask for a change… (writing assistant)"),
+            Command::AssistantQuestion => tr("Ask a question… (writing assistant)"),
             Command::AssistantFeedback => tr("Give feedback on the document (writing assistant)"),
             Command::FollowLink => tr("Follow link"),
             Command::CopyBlockLink => tr("Copy link to this block"),
@@ -488,8 +495,10 @@ impl Command {
             Command::Corrections => ctrl('.'),
             Command::NextMistake => plain(Key::F(7)),
             Command::AssistantCorrect => ctrl_shift('G'),
+            Command::AssistantChange => ctrl_shift('A'),
             Command::AssistantReformulate
             | Command::AssistantDevelop
+            | Command::AssistantQuestion
             | Command::AssistantFeedback => return None,
             Command::FollowLink => alt(Key::Enter),
             Command::CopyBlockLink => return None,
@@ -554,6 +563,8 @@ impl Command {
             Command::AssistantCorrect
                 | Command::AssistantReformulate
                 | Command::AssistantDevelop
+                | Command::AssistantChange
+                | Command::AssistantQuestion
                 | Command::AssistantFeedback
         )
     }

@@ -7,13 +7,13 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_ai::{
-    Address, Cancel, Job, Key, KeyStore, Outcome, Passage, Rewrite, Server, Task, Trouble,
-    VARIABLE, keyring_trouble,
+    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Outcome, Passage, Rewrite, Server,
+    Task, Trouble, VARIABLE, keyring_trouble,
 };
 use feuillet_core::diff::Tag;
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
-use feuillet_core::{Document, Editor};
+use feuillet_core::{BlockId, Document, Editor};
 use feuillet_store::prefs;
 use feuillet_store::session::Page as _;
 
@@ -42,10 +42,37 @@ enum KeyState {
 /// What the server said of the document. Forgotten with it.
 #[derive(Debug)]
 pub struct Feedback {
-    pub host: String,
+    said: Conversation,
     pub page: Page,
-    /// The same in Markdown, to copy.
-    text: String,
+    /// The question to show first, the next time it is drawn.
+    pub reveal: Option<BlockId>,
+}
+
+impl Feedback {
+    pub fn title(&self) -> String {
+        let all = self.said.turns.iter().all(|t| t.task == Task::Feedback);
+        let title = if all {
+            tr("Feedback of")
+        } else {
+            tr("Answers of")
+        };
+        format!("{title} {}", self.said.host())
+    }
+
+    /// Shows all that was said, from the last question.
+    fn show(said: Conversation) -> Self {
+        let last = said.turns.last().map_or(0, |t| t.blocks.len());
+        let doc = Document::from_blocks(said.blocks());
+        let title = doc.len().saturating_sub(last + 1);
+        let title = doc.blocks().get(title).map(|b| b.id);
+        let mut page = Page::new(Editor::new(doc));
+        page.read_only = true;
+        Self {
+            reveal: title.filter(|_| said.turns.len() > 1),
+            said,
+            page,
+        }
+    }
 }
 
 /// One command, from its request to what the user does with the answer.
@@ -53,6 +80,9 @@ pub struct Feedback {
 pub struct Run {
     task: Task,
     passage: Passage,
+    /// What the user asks, and what was said before.
+    request: String,
+    earlier: Vec<Exchange>,
     server: Server,
     cancel: Cancel,
     state: State,
@@ -93,6 +123,8 @@ pub enum Choice {
     Copy,
     Settings,
     Again,
+    /// Asks something in the user's own words.
+    Ask,
     Forget,
 }
 
@@ -103,7 +135,8 @@ pub fn feedback_buttons() -> Buttons {
     vec![
         (tr("Back to the text"), Choice::Close),
         (tr("Copy it"), Choice::Copy),
-        (tr("Ask again"), Choice::Again),
+        (tr("Ask something more"), Choice::Ask),
+        (tr("New feedback"), Choice::Again),
         (tr("Forget it"), Choice::Forget),
     ]
 }
@@ -149,6 +182,8 @@ impl Run {
     }
 
     pub fn buttons(&self, current: bool) -> Buttons {
+        let another = self.task.is_free();
+        let another = another.then(|| (tr("Ask differently"), Choice::Ask));
         match &self.state {
             State::Permission => {
                 vec![(tr("Send it"), Choice::Send), (tr("Cancel"), Choice::Close)]
@@ -159,9 +194,13 @@ impl Run {
                 (tr("Close"), Choice::Close),
                 (tr("Settings"), Choice::Settings),
             ],
-            State::Failed(_) => vec![(tr("Close"), Choice::Close)],
+            State::Failed(_) => {
+                let close = Some((tr("Close"), Choice::Close));
+                close.into_iter().chain(another).collect()
+            }
             State::Ready { lines, .. } if lines.is_empty() => {
-                vec![(tr("Close"), Choice::Close)]
+                let close = Some((tr("Close"), Choice::Close));
+                close.into_iter().chain(another).collect()
             }
             State::Ready { .. } => {
                 let accept = current.then(|| (tr("Accept"), Choice::Accept));
@@ -169,7 +208,7 @@ impl Run {
                     (tr("Copy the answer"), Choice::Copy),
                     (tr("Reject"), Choice::Close),
                 ];
-                accept.into_iter().chain(others).collect()
+                accept.into_iter().chain(another).chain(others).collect()
             }
         }
     }
@@ -216,6 +255,8 @@ again for this server.",
         let job = Job {
             task: self.task,
             passage: self.passage.clone(),
+            request: self.request.clone(),
+            earlier: self.earlier.clone(),
             language,
             server: self.server.clone(),
             keys: assistant.keys.clone(),
@@ -257,38 +298,87 @@ impl App {
             Command::AssistantReformulate => Task::Reformulate,
             Command::AssistantDevelop => Task::Develop,
             Command::AssistantFeedback => Task::Feedback,
+            Command::AssistantChange => Task::Change,
+            Command::AssistantQuestion => Task::Question,
             _ => return,
         };
-        if task == Task::Feedback && self.assistant.feedback.is_some() {
+        let said = self.assistant.feedback.as_ref();
+        if task.is_free() {
+            self.ask_request(task, "");
+        } else if task == Task::Feedback && said.is_some_and(|f| f.said.has_feedback()) {
             // Back to what was said; it has a button to ask again.
             self.overlay = Some(Overlay::Feedback(0));
         } else {
-            self.start_assistant(task);
+            self.start_assistant(task, "");
         }
     }
 
-    fn start_assistant(&mut self, task: Task) {
+    /// Asks the user what they want, once there is a server and a text.
+    fn ask_request(&mut self, task: Task, request: &str) {
         let settings = &self.settings.assistant;
         let Some(server) = Server::new(&settings.address, &settings.model) else {
             self.open_assistant_settings();
             return;
         };
-        let ed = &self.page.editor;
-        let passage = if task.rewrites() {
-            Passage::new(ed.doc(), ed.selection())
-        } else {
-            Passage::document(ed.doc())
+        let Some(passage) = self.passage_for(task) else {
+            self.say(tr("There is no text here for the assistant to work on."));
+            return;
         };
-        let Some(passage) = passage else {
+        let about = match (task, passage.is_document()) {
+            (Task::Question, true) => tr("About the whole document. What do you want to know?"),
+            (Task::Question, false) => tr("About the selected text. What do you want to know?"),
+            _ if passage.text().is_empty() => tr("What should be written here?"),
+            _ => tr("What should be changed in this text?"),
+        };
+        let hint = format!("{about} {} {}.", tr("Sent to"), server.address.host());
+        self.ask(task.name(), request, &hint, Ask::AssistantRequest(task));
+    }
+
+    /// What was typed for a free task.
+    pub(crate) fn send_request(&mut self, task: Task, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return Err(tr("Type what you want to ask.").to_owned());
+        }
+        self.start_assistant(task, text.trim());
+        Ok(())
+    }
+
+    fn passage_for(&self, task: Task) -> Option<Passage> {
+        let ed = &self.page.editor;
+        let (doc, sel) = (ed.doc(), ed.selection());
+        match task {
+            Task::Feedback => Passage::document(doc),
+            Task::Question => match &self.assistant.feedback {
+                // What follows an answer is about the same text, unless another one is selected.
+                Some(f) if sel.is_caret() => f.said.next_about(doc),
+                _ => Conversation::about(doc, sel),
+            },
+            Task::Change => Passage::to_change(doc, sel),
+            _ => Passage::new(doc, sel),
+        }
+    }
+
+    fn start_assistant(&mut self, task: Task, request: &str) {
+        let settings = &self.settings.assistant;
+        let Some(server) = Server::new(&settings.address, &settings.model) else {
+            self.open_assistant_settings();
+            return;
+        };
+        let Some(passage) = self.passage_for(task) else {
             self.say(tr("There is no text here for the assistant to work on."));
             return;
         };
         let agreed = settings.whole_documents == server.address.origin();
         let ask = passage.is_whole_document() && !agreed;
         self.page.popup = None;
+        let said = self.assistant.feedback.as_ref();
+        let earlier = said.filter(|_| task == Task::Question);
+        let earlier = earlier.map(|f| f.said.earlier(&server, &passage));
         let mut run = Run {
             task,
             passage,
+            request: request.to_owned(),
+            earlier: earlier.unwrap_or_default(),
             server,
             cancel: Cancel::default(),
             state: State::Permission,
@@ -312,14 +402,12 @@ impl App {
             return looked;
         };
         run.state = match came {
-            Ok(Outcome::Comments(blocks, text)) => {
-                let mut page = Page::new(Editor::new(Document::from_blocks(blocks)));
-                page.read_only = true;
-                self.assistant.feedback = Some(Feedback {
-                    host: run.server.address.host(),
-                    page,
-                    text,
-                });
+            Ok(Outcome::Comments(blocks, answer)) => {
+                let said = self.assistant.feedback.take().map(|f| f.said);
+                let mut said = said.unwrap_or_else(|| Conversation::new(&run.server));
+                let request = &run.request;
+                said.add(&run.server, run.task, &run.passage, request, answer, blocks);
+                self.assistant.feedback = Some(Feedback::show(said));
                 self.overlay = Some(Overlay::Feedback(0));
                 return true;
             }
@@ -415,12 +503,14 @@ impl App {
             Some(Overlay::Feedback(_)) => match choice {
                 Choice::Copy => {
                     if let Some(f) = &self.assistant.feedback {
-                        self.clipboard.copy(f.text.trim_end().to_owned());
+                        let text = f.said.markdown();
+                        self.clipboard.copy(text.trim_end().to_owned());
                         self.say(tr("Copied."));
                     }
                     self.overlay = Some(Overlay::Feedback(button));
                 }
-                Choice::Again => self.start_assistant(Task::Feedback),
+                Choice::Again => self.start_assistant(Task::Feedback, ""),
+                Choice::Ask => self.ask_request(Task::Question, ""),
                 Choice::Forget => self.assistant.feedback = None,
                 _ => self.say_kept(),
             },
@@ -449,6 +539,7 @@ impl App {
                 self.say(tr("Copied."));
             }
             (Choice::Settings, _) => self.open_assistant_settings(),
+            (Choice::Ask, _) => self.ask_request(run.task, &run.request),
             _ => {}
         }
     }

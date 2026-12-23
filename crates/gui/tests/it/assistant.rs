@@ -74,7 +74,7 @@ fn serve(delay: Duration) -> std::io::Result<(String, Receiver<(String, String)>
             let body = String::from_utf8_lossy(&body).into_owned();
             let text = body.rsplit_once("\"content\":\"").map_or("", |(_, t)| t);
             let text = text.split_once("\"}").map_or("", |(t, _)| t).to_owned();
-            let mut answer = text.replace("chta", "chat");
+            let mut answer = free(&body, &text).unwrap_or_else(|| text.replace("chta", "chat"));
             if body.contains("Develop its idea") {
                 answer.push_str("\\n\\nEt plus.");
             }
@@ -91,6 +91,18 @@ data: [DONE]\n\n"
         Ok(())
     });
     Ok((address, rx))
+}
+
+/// The answer to a request in the user's own words: the text as an item of a list, or the question again.
+fn free(body: &str, text: &str) -> Option<String> {
+    if body.contains("Do what the request asks") {
+        let (_, inner) = text.split_once("<text>\\n")?;
+        Some(format!("- {}", inner.split_once("\\n</text>")?.0))
+    } else if body.contains("Answer in the language of the question") {
+        Some(format!("Vu : {}", text.rsplit("\\n").next()?))
+    } else {
+        None
+    }
 }
 
 fn open(dir: &Path, md: &str, server: Option<&str>) -> std::io::Result<H> {
@@ -257,7 +269,10 @@ fn a_whole_document_is_sent_after_asking_once() -> Res {
 fn field<'a>(h: &'a H, label: &'a str) -> egui_kittest::Node<'a> {
     h.get_by(move |n| {
         n.label().as_deref() == Some(label)
-            && matches!(n.role(), Role::TextInput | Role::PasswordInput)
+            && matches!(
+                n.role(),
+                Role::TextInput | Role::MultilineTextInput | Role::PasswordInput
+            )
     })
 }
 
@@ -395,5 +410,81 @@ fn feedback_is_shown_beside_the_document_and_changes_nothing() -> Res {
     h.event(Event::Text("Oh ".to_owned()));
     h.run_steps(3);
     assert!(text(&h).starts_with("Oh Le chta dort.\n"));
+    Ok(())
+}
+
+#[test]
+fn a_change_is_asked_in_the_users_words_then_differently() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    key(&mut h, Key::A, COMMAND);
+    let what = "What should be changed in this text?";
+    assert!(field(&h, what).is_focused(), "typing goes to the request");
+    // Nothing typed is nothing sent.
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(seen.recv_timeout(Duration::from_millis(100)).is_err());
+    h.event(Event::Text("Fais-en une liste".to_owned()));
+    h.run_steps(3);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    let sent = seen.recv()?.1;
+    assert_eq!(
+        sent,
+        "<text>\\nLe **chta** dort.\\n</text>\\n\\nFais-en une liste"
+    );
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
+
+    h.get_by_label("Ask differently").click();
+    h.run_steps(4);
+    assert!(field(&h, what).is_focused());
+    h.event(Event::Text(" courte".to_owned()));
+    h.run_steps(3);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    assert!(seen.recv()?.1.ends_with("liste courte"));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let md = |h: &H| feuillet_md::write(h.state().view.editor.doc());
+    assert!(
+        md(&h).ends_with("- Le **chta** dort.\n\nSuite.\n"),
+        "{}",
+        md(&h)
+    );
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(md(&h), TWO);
+    Ok(())
+}
+
+#[test]
+fn questions_follow_each_other_beside_the_document() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    palette(&mut h, "Ask a question");
+    assert!(shown(
+        &h,
+        "About the whole document. What do you want to know?"
+    ));
+    h.event(Event::Text("Qui dort ?".to_owned()));
+    h.run_steps(3);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    // The whole document is only sent once agreed.
+    assert!(shown(&h, "Send it") && seen.recv_timeout(Duration::from_millis(100)).is_err());
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the answer", |h| shown(h, "Vu : Qui dort ?"))?;
+    assert!(seen.recv()?.1.ends_with("</text>\\n\\nQui dort ?"));
+
+    fill(&mut h, "Ask something more…", "Depuis quand ?");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the next answer", |h| {
+        shown(h, "Vu : Depuis quand ?")
+    })?;
+    assert!(shown(&h, "Vu : Qui dort ?") && shown(&h, "Qui dort ?"));
+    assert_eq!(
+        seen.recv()?.1,
+        "Depuis quand ?",
+        "after what was said before"
+    );
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
     Ok(())
 }

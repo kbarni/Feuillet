@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use feuillet_ai::Task;
 use feuillet_core::diff::{self, Hunk, Tag};
 use feuillet_core::find::Match;
 use feuillet_core::i18n::tr;
@@ -170,6 +171,8 @@ pub enum Ask {
     AssistantServer,
     AssistantModel,
     AssistantKey,
+    /// What to ask the assistant.
+    AssistantRequest(Task),
     /// The language of documents that don't say theirs.
     Language,
 }
@@ -1582,6 +1585,7 @@ server, and nothing else of your documents: not their names, their properties or
             Ask::AssistantServer | Ask::AssistantModel | Ask::AssistantKey => {
                 return self.set_assistant(ask, text);
             }
+            Ask::AssistantRequest(task) => return self.send_request(*task, text),
             Ask::Language => {
                 let tag = text.trim();
                 let valid = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';

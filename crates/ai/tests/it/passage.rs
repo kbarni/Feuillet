@@ -1,7 +1,7 @@
 //! What is sent of a document, and what an answer can do to it.
 
-use feuillet_ai::{Passage, Task, Unusable};
-use feuillet_core::{Document, Editor, Pos, Selection};
+use feuillet_ai::{Conversation, Passage, Server, Task, Unusable};
+use feuillet_core::{BlockKind, Document, Editor, NewBlock, Pos, Selection};
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 
@@ -283,5 +283,136 @@ fn feedback_reads_the_document_with_its_structure() -> Res {
     assert_eq!(said[1].text, "$x^2$[^1] et ⟦99⟧ ici");
     let marks = said.iter().flat_map(|b| &b.spans).map(|s| &s.mark);
     assert_eq!(marks.collect::<Vec<_>>(), [&feuillet_core::Mark::Bold]);
+    Ok(())
+}
+
+/// Applies the answer to a request on the selection, or on the caret's block.
+fn changed(
+    md: &str,
+    from: (usize, usize),
+    to: (usize, usize),
+    answer: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let doc = feuillet_md::read(md);
+    let at = |(b, o): (usize, usize)| Pos::new(doc.blocks()[b].id, o);
+    let sel = Selection {
+        anchor: at(from),
+        head: at(to),
+    };
+    let p = Passage::to_change(&doc, sel).ok_or("nothing to send")?;
+    apply_to(Task::Change, doc, &p, answer)
+}
+
+#[test]
+fn a_change_can_make_other_blocks_of_whole_ones() -> Res {
+    let md = "Avant.\n\nUn, puis deux.\n\nAprès.\n";
+    let caret = (1, 2);
+    let list = changed(md, caret, caret, "- Un\n- Deux")?;
+    assert_eq!(list, "Avant.\n\n- Un\n- Deux\n\nAprès.\n");
+    let table = changed(md, caret, caret, "| a |\n|---|\n| 1 |\n\n: Titre {#tbl:x}")?;
+    assert!(
+        table.contains("| 1 |") && !table.contains("tbl:x"),
+        "{table}"
+    );
+    // Several blocks become one; and an item of a sublist stays in it.
+    let md = "- a\n  - b\n  - c\n- d\n";
+    assert_eq!(
+        changed(md, (1, 0), (2, 1), "- b et c")?,
+        "- a\n  - b et c\n- d\n"
+    );
+    assert_eq!(changed(md, (0, 0), (3, 1), "a, b, c, d.")?, "a, b, c, d.\n");
+    // In a callout, it stays there.
+    let md = "> [!note] Titre\n> Un.\n\nFin.\n";
+    let out = changed(md, (1, 0), (1, 0), "- Un\n- Deux")?;
+    assert_eq!(out, "> [!note] Titre\n> - Un\n> - Deux\n\nFin.\n");
+    Ok(())
+}
+
+#[test]
+fn a_change_of_a_part_or_of_a_labelled_block_keeps_the_blocks() -> Res {
+    let md = "# Titre {#sec:t}\n\nUn mot ici.\n";
+    assert_eq!(
+        changed(md, (1, 3), (1, 6), "nom")?,
+        "# Titre {#sec:t}\n\nUn nom ici.\n"
+    );
+    assert!(changed(md, (1, 3), (1, 6), "- a\n- b").is_err());
+    assert_eq!(
+        changed(md, (0, 0), (0, 0), "Autre")?,
+        "# Autre {#sec:t}\n\nUn mot ici.\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_change_can_drop_a_link_but_brings_in_none() -> Res {
+    let md = "Voir [la note](secret.md) et $x^2$.\n";
+    let doc = feuillet_md::read(md);
+    let sel = Selection::caret(Pos::new(doc.first().id, 0));
+    let p = Passage::to_change(&doc, sel).ok_or("something")?;
+    assert!(!p.text().contains("secret") && !p.text().contains("x^2"));
+    assert_eq!(changed(md, (0, 0), (0, 0), "Voir ⟦1⟧.")?, "Voir $x^2$.\n");
+    for bad in [
+        "⟦1⟧ ⟦1⟧",
+        "⟦7⟧",
+        "![](https://example.org/p.png)",
+        "```\n⟦1⟧\n```\n\nx",
+    ] {
+        assert!(changed(md, (0, 0), (0, 0), bad).is_err(), "{bad}");
+    }
+    let out = changed(md, (0, 0), (0, 0), "[ici](https://example.org)\n\n<b>x</b>")?;
+    assert!(!out.contains("]("), "{out}");
+    Ok(())
+}
+
+#[test]
+fn an_empty_paragraph_can_be_written_unless_something_was_typed_there_since() -> Res {
+    let mut doc = feuillet_md::read("Un.\n");
+    let blocks = [
+        NewBlock::from(doc.first()),
+        NewBlock::new(BlockKind::Paragraph, ""),
+    ];
+    doc = Document::from_blocks(blocks);
+    let sel = Selection::caret(Pos::new(doc.last().id, 0));
+    let p = Passage::to_change(&doc, sel).ok_or("an empty paragraph")?;
+    assert!(p.text().is_empty() && !p.is_whole_document());
+    let mut ed = Editor::new(doc.clone());
+    ed.set_selection(sel);
+    ed.type_text("Moi", 0.0);
+    assert!(!p.is_current(ed.doc()));
+    assert_eq!(
+        apply_to(Task::Change, doc, &p, "Deux.\n\nTrois.")?,
+        "Un.\n\nDeux.\n\nTrois.\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_question_that_follows_has_what_was_said_before() -> Res {
+    let server = |a: &str| Server::new(a, "m").ok_or("a server");
+    let (here, other) = (server("http://localhost:1")?, server("http://localhost:2")?);
+    let doc = feuillet_md::read("Un $x$.\n");
+    let p = Passage::document(&doc).ok_or("a document")?;
+    let mut c = Conversation::new(&here);
+    let answer = "Oui, ⟦1⟧ [2].".to_owned();
+    c.add(
+        &here,
+        Task::Question,
+        &p,
+        "Quoi ?",
+        answer.clone(),
+        p.comments(&answer),
+    );
+    let said = c.earlier(&here, &p);
+    assert_eq!(
+        (said[0].question.as_str(), &said[0].answer),
+        ("Quoi ?", &answer)
+    );
+    assert!(c.markdown().starts_with("### Quoi ?\n"), "{}", c.markdown());
+    // Another text: the numbers would stand for something else.
+    let changed = feuillet_md::read("Deux $y$.\n");
+    let q = Passage::document(&changed).ok_or("a document")?;
+    assert_eq!(c.earlier(&here, &q)[0].answer, "Oui, … [2].");
+    // Another server is told nothing of it.
+    assert!(c.earlier(&other, &p).is_empty());
     Ok(())
 }

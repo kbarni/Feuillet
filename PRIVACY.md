@@ -167,9 +167,10 @@ and the name of a model in the settings. The server can run on your own computer
 belong to a provider you choose.
 
 - **When:** only when you run one of its commands: *Correct grammar and spelling*, *Reformulate*, *Develop this
-  idea* or *Give feedback on the document*. One command is one request. Setting up the server sends nothing.
-- **What is sent:** the text selected, or the paragraph the cursor is in (for feedback, the text of the whole
-  document); the document's language (`fr`); the name
+  idea*, *Ask for a change*, *Ask a question* or *Give feedback on the document*. One command is one request. Setting up the server sends nothing.
+- **What is sent:** the text selected, or the paragraph the cursor is in (for feedback, and for a question when
+  nothing is selected, the text of the whole document); what you type as a request or a question, and with a question that
+  follows others, those questions and their answers; the document's language (`fr`); the name
   of the model; Feuillet's instructions to the model; and your key, if the server has one. In that text, the
   addresses of links, links to your other documents, formulas, citations, references, footnote marks and inline
   pictures are replaced by numbers. Tables, code blocks and Markdown that Feuillet can't represent are left out.

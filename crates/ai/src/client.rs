@@ -59,16 +59,39 @@ pub enum Error {
 }
 
 #[derive(Serialize)]
-struct Message<'a> {
+pub(crate) struct Message<'a> {
     role: &'static str,
     content: &'a str,
+}
+
+impl<'a> Message<'a> {
+    pub(crate) fn system(content: &'a str) -> Self {
+        Self {
+            role: "system",
+            content,
+        }
+    }
+
+    pub(crate) fn user(content: &'a str) -> Self {
+        Self {
+            role: "user",
+            content,
+        }
+    }
+
+    pub(crate) fn assistant(content: &'a str) -> Self {
+        Self {
+            role: "assistant",
+            content,
+        }
+    }
 }
 
 /// Everything a request holds.
 #[derive(Serialize)]
 struct Body<'a> {
     model: &'a str,
-    messages: [Message<'a>; 2],
+    messages: &'a [Message<'a>],
     stream: bool,
 }
 
@@ -104,19 +127,21 @@ pub fn ask(
     language: &str,
     cancel: &Cancel,
 ) -> Result<String, Error> {
-    let instructions = task.instructions(language);
+    let instructions = task.instructions(language, false);
+    let messages = [Message::system(&instructions), Message::user(text)];
+    send(server, key, &messages, cancel)
+}
+
+/// One request with these messages; waits for the whole answer.
+pub(crate) fn send(
+    server: &Server,
+    key: Option<&Key>,
+    messages: &[Message<'_>],
+    cancel: &Cancel,
+) -> Result<String, Error> {
     let body = serde_json::to_string(&Body {
         model: &server.model,
-        messages: [
-            Message {
-                role: "system",
-                content: &instructions,
-            },
-            Message {
-                role: "user",
-                content: text,
-            },
-        ],
+        messages,
         stream: true,
     })
     .map_err(|_| Error::NoAnswer)?;

@@ -8,10 +8,10 @@ use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::{Align2, Button, Context, Id, Key as KeyName, Modifiers, RichText, Role, TextEdit, Ui};
-use egui::{EventFilter, Label, Panel, Vec2, WidgetInfo, text::LayoutJob};
+use egui::{EventFilter, KeyboardShortcut, Label, Panel, Vec2, WidgetInfo, text::LayoutJob};
 use feuillet_ai::{
-    Address, Cancel, Job, Key, KeyStore, Passage, Rewrite, Server, Task, Trouble, VARIABLE,
-    keyring_trouble,
+    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Passage, Rewrite, Server, Task,
+    Trouble, VARIABLE, keyring_trouble,
 };
 use feuillet_core::{BlockKind, Mark, NewBlock, text::byte_of};
 use feuillet_store::prefs;
@@ -28,10 +28,12 @@ const WIDTH: f32 = 560.0;
 const PAGE: usize = 200;
 
 /// The commands of the toolbar's menu, with their short names.
-pub(crate) const ON_SELECTION: [(Command, &str); 3] = [
+pub(crate) const ON_SELECTION: [(Command, &str); 5] = [
     (Command::AssistantCorrect, "Correct grammar and spelling"),
     (Command::AssistantReformulate, "Reformulate"),
     (Command::AssistantDevelop, "Develop this idea"),
+    (Command::AssistantChange, "Ask for a change…"),
+    (Command::AssistantQuestion, "Ask a question…"),
 ];
 
 /// The assistant at work on one document. It is the page's, so it stops when another document opens.
@@ -51,6 +53,8 @@ impl Assist {
             Command::AssistantReformulate => Some(Task::Reformulate),
             Command::AssistantDevelop => Some(Task::Develop),
             Command::AssistantFeedback => Some(Task::Feedback),
+            Command::AssistantChange => Some(Task::Change),
+            Command::AssistantQuestion => Some(Task::Question),
             _ => return,
         };
     }
@@ -59,10 +63,13 @@ impl Assist {
 /// What the server said of the document, shown beside it. Closing the panel or the document forgets it.
 #[derive(Debug)]
 struct Feedback {
-    host: String,
-    comments: Comments,
-    /// The revision of the document it is about.
-    revision: u64,
+    said: Conversation,
+    /// The revision of the document the last feedback is about.
+    revision: Option<u64>,
+    /// The question being typed.
+    question: String,
+    /// The next frame shows the last answer.
+    reveal: bool,
     /// The next frame gives the keyboard focus to the panel.
     focus: bool,
     focused: bool,
@@ -71,8 +78,8 @@ struct Feedback {
 #[derive(Debug)]
 struct Comments {
     blocks: Vec<NewBlock>,
-    /// The same in Markdown, to copy.
-    text: String,
+    /// As it came, for the questions that follow.
+    answer: String,
 }
 
 /// One command, from its request to what the user does with the answer.
@@ -80,6 +87,10 @@ struct Comments {
 struct Run {
     task: Task,
     passage: Passage,
+    /// What the user asks, for the tasks that are free.
+    request: String,
+    /// What was said before.
+    earlier: Vec<Exchange>,
     /// The document's revision when it was asked.
     revision: u64,
     server: Server,
@@ -100,6 +111,8 @@ impl Drop for Run {
 
 #[derive(Debug)]
 enum State {
+    /// The user writes what they want.
+    Asking,
     /// May the whole document be sent to this server?
     Permission,
     Waiting(Receiver<Result<Outcome, Trouble>>),
@@ -138,6 +151,10 @@ enum Choice {
     Accept,
     Copy,
     Settings,
+    /// What was typed is what to ask.
+    Ask,
+    /// Back to the request, to ask for something else.
+    Another,
 }
 
 /// The assistant's server and key.
@@ -400,6 +417,8 @@ impl Run {
         let job = Job {
             task: self.task,
             passage: self.passage.clone(),
+            request: self.request.trim().to_owned(),
+            earlier: self.earlier.clone(),
             language,
             server: self.server.clone(),
             keys: assistant.keys.clone(),
@@ -409,8 +428,8 @@ impl Run {
         let before = self.passage.before();
         let work = move || {
             Ok(match job.run()? {
-                feuillet_ai::Outcome::Comments(blocks, text) => {
-                    Outcome::Comments(Comments { blocks, text })
+                feuillet_ai::Outcome::Comments(blocks, answer) => {
+                    Outcome::Comments(Comments { blocks, answer })
                 }
                 feuillet_ai::Outcome::Rewrite(rewrite, text) => Outcome::Rewrite(Answer {
                     lines: changed_lines(&before, &text),
@@ -450,7 +469,43 @@ impl Run {
         let mut choice = None;
         let mut buttons: Vec<(&str, Choice)> = Vec::new();
         let left_out = self.passage.leaves_out();
+        let (mut asking, mut ready) = (false, true);
         match &mut self.state {
+            State::Asking => {
+                let about = match (self.task, self.passage.is_document()) {
+                    (Task::Question, true) => {
+                        tr("About the whole document. What do you want to know?")
+                    }
+                    (Task::Question, false) => {
+                        tr("About the selected text. What do you want to know?")
+                    }
+                    _ if self.passage.text().is_empty() => tr("What should be written here?"),
+                    _ => tr("What should be changed in this text?"),
+                };
+                let label = ui.label(about);
+                let r = ui
+                    .add(
+                        TextEdit::multiline(&mut self.request)
+                            .desired_rows(2)
+                            .desired_width(WIDTH - 16.0)
+                            .return_key(KeyboardShortcut::new(Modifiers::SHIFT, KeyName::Enter)),
+                    )
+                    .labelled_by(label.id);
+                if std::mem::take(&mut self.focus) {
+                    r.request_focus();
+                }
+                asking = r.has_focus();
+                ready = !self.request.trim().is_empty();
+                if asking
+                    && ready
+                    && ui.input_mut(|i| i.consume_key(Modifiers::NONE, KeyName::Enter))
+                {
+                    choice = Some(Choice::Ask);
+                }
+                let to = format!("{} {host}. {}", tr("Sent to"), tr("Shift+Enter: new line."));
+                ui.label(RichText::new(to).small());
+                buttons = vec![(tr("Ask"), Choice::Ask), (tr("Cancel"), Choice::Close)];
+            }
             State::Permission => {
                 ui.label(format!(
                     "{} {host}?",
@@ -476,6 +531,9 @@ again for this server.",
             State::Failed(t) => {
                 ui.label(t.message(&host));
                 buttons.push((tr("Close"), Choice::Close));
+                if self.task == Task::Change {
+                    buttons.push((tr("Ask differently"), Choice::Another));
+                }
                 if t.is_about_settings() {
                     buttons.push((tr("Settings"), Choice::Settings));
                 }
@@ -487,6 +545,9 @@ again for this server.",
                 };
                 ui.label(format!("{host}: {nothing}"));
                 buttons = vec![(tr("Close"), Choice::Close)];
+                if self.task == Task::Change {
+                    buttons.push((tr("Ask differently"), Choice::Another));
+                }
             }
             State::Ready {
                 answer,
@@ -518,6 +579,9 @@ again for this server.",
                         "This text has changed since: the answer can only be copied.",
                     ));
                 }
+                if self.task == Task::Change {
+                    buttons.push((tr("Ask differently"), Choice::Another));
+                }
                 buttons.push((tr("Copy the answer"), Choice::Copy));
                 buttons.push((tr("Reject"), Choice::Close));
             }
@@ -527,10 +591,10 @@ again for this server.",
             ui.label(RichText::new(note).small());
         }
         ui.add_space(4.0);
-        self.focused = false;
+        self.focused = asking;
         ui.horizontal(|ui| {
             for (i, (name, c)) in buttons.into_iter().enumerate() {
-                let r = ui.button(name);
+                let r = ui.add_enabled(ready || c != Choice::Ask, Button::new(name));
                 if i == 0 && std::mem::take(&mut self.focus) {
                     r.request_focus();
                 }
@@ -547,7 +611,13 @@ again for this server.",
 impl Feedback {
     fn show(&mut self, ui: &mut Ui, tokens: &Tokens) -> Option<Choice> {
         let mut choice = None;
-        ui.strong(format!("{} {}", tr("Feedback of"), self.host));
+        let all = self.said.turns.iter().all(|t| t.task == Task::Feedback);
+        let title = if all {
+            tr("Feedback of")
+        } else {
+            tr("Answers of")
+        };
+        ui.strong(format!("{title} {}", self.said.host()));
         let note = tr("It is not part of the document: it is gone when you close it.");
         ui.label(RichText::new(note).small());
         let mut scroll = 0.0;
@@ -587,7 +657,22 @@ impl Feedback {
                 }
             }
         });
+        ui.add_space(4.0);
+        let r = ui.add(
+            TextEdit::singleline(&mut self.question)
+                .hint_text(tr("Ask something more…"))
+                .desired_width(f32::INFINITY),
+        );
+        r.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, tr("Ask something more…")));
+        self.focused |= r.has_focus();
+        if r.lost_focus()
+            && ui.input(|i| i.key_pressed(KeyName::Enter))
+            && !self.question.trim().is_empty()
+        {
+            choice = Some(Choice::Ask);
+        }
         ui.separator();
+        let reveal = std::mem::take(&mut self.reveal);
         egui::ScrollArea::vertical()
             .id_salt("feedback")
             .auto_shrink(false)
@@ -597,14 +682,24 @@ impl Feedback {
                 }
                 // The numbers reached in the open lists, by level.
                 let mut numbers: Vec<usize> = Vec::new();
-                for b in &self.comments.blocks {
-                    let level = usize::from(b.indent) + 1;
-                    let ordered = matches!(b.kind, BlockKind::ListItem { ordered: true, .. });
-                    numbers.resize(if b.kind.nests() { level } else { 0 }, 0);
-                    if let Some(n) = numbers.last_mut() {
-                        *n = if ordered { *n + 1 } else { 0 };
+                let turns = &self.said.turns;
+                for (i, t) in turns.iter().enumerate() {
+                    if turns.len() > 1 || t.task == Task::Question {
+                        let r = ui.strong(t.title());
+                        if reveal && i + 1 == turns.len() {
+                            r.scroll_to_me(Some(egui::Align::TOP));
+                        }
                     }
-                    comment(ui, tokens, b, numbers.last().copied().unwrap_or(0));
+                    numbers.clear();
+                    for b in &t.blocks {
+                        let level = usize::from(b.indent) + 1;
+                        let ordered = matches!(b.kind, BlockKind::ListItem { ordered: true, .. });
+                        numbers.resize(if b.kind.nests() { level } else { 0 }, 0);
+                        if let Some(n) = numbers.last_mut() {
+                            *n = if ordered { *n + 1 } else { 0 };
+                        }
+                        comment(ui, tokens, b, numbers.last().copied().unwrap_or(0));
+                    }
                 }
             });
         choice
@@ -693,7 +788,24 @@ impl App {
             .default_size(320.0)
             .show(ui, |ui| choice = feedback.show(ui, tokens));
         match choice {
-            Some(Choice::Copy) => ui.copy_text(feedback.comments.text.trim_end().to_owned()),
+            Some(Choice::Copy) => ui.copy_text(feedback.said.markdown().trim_end().to_owned()),
+            Some(Choice::Ask) => {
+                let settings = &self.values.assistant;
+                let server = Server::new(&settings.address, &settings.model);
+                let about = feedback.said.next_about(self.view.editor.doc());
+                match (server, about) {
+                    (None, _) => self.settings.open_assistant(),
+                    // One at a time.
+                    (Some(_), Some(_)) if self.view.assistant.run.is_some() => {}
+                    (Some(server), Some(about)) => {
+                        let mut run = self.new_run(Task::Question, about, server);
+                        run.earlier = feedback.said.earlier(&run.server, &run.passage);
+                        run.request = std::mem::take(&mut feedback.question);
+                        self.ask_or_send(ui.ctx(), run);
+                    }
+                    (Some(_), None) => self.say_no_text(),
+                }
+            }
             Some(_) => {
                 self.view.focus();
                 return;
@@ -716,7 +828,7 @@ impl App {
             } else if let Some(feedback) = &mut self.view.assistant.feedback
                 && task == Task::Feedback
                 && !feedback.focused
-                && feedback.revision == self.view.editor.doc().revision()
+                && feedback.revision == Some(self.view.editor.doc().revision())
             {
                 // Nothing has changed: back to what was said.
                 feedback.focus = true;
@@ -735,13 +847,25 @@ impl App {
         if matches!(run.state, State::Comments(_))
             && let State::Comments(comments) = std::mem::replace(&mut run.state, State::Permission)
         {
-            self.view.assistant.feedback = Some(Feedback {
-                host: run.server.address.host(),
-                comments,
-                revision: run.revision,
-                focus: run.focus,
+            let open = self.view.assistant.feedback.take();
+            let mut panel = open.unwrap_or_else(|| Feedback {
+                said: Conversation::new(&run.server),
+                revision: None,
+                question: String::new(),
+                reveal: false,
+                focus: false,
                 focused: false,
             });
+            let Comments { blocks, answer } = comments;
+            let request = run.request.trim();
+            panel
+                .said
+                .add(&run.server, run.task, &run.passage, request, answer, blocks);
+            if run.task == Task::Feedback {
+                panel.revision = Some(run.revision);
+            }
+            (panel.focus, panel.reveal) = (run.focus, true);
+            self.view.assistant.feedback = Some(panel);
             ctx.request_repaint();
             return;
         }
@@ -768,6 +892,17 @@ impl App {
         match shown.and_then(|s| s.inner).flatten() {
             None => {
                 self.view.assistant.run = Some(run);
+                return;
+            }
+            Some(Choice::Ask) => {
+                self.ask_or_send(&ctx, run);
+                return;
+            }
+            Some(Choice::Another) => {
+                run.state = State::Asking;
+                run.focus = true;
+                self.view.assistant.run = Some(run);
+                ctx.request_repaint();
                 return;
             }
             Some(Choice::Send) => {
@@ -806,32 +941,62 @@ impl App {
 
     fn start_assistant(&mut self, ctx: &Context, task: Task, server: Server) {
         let ed = &self.view.editor;
-        let revision = ed.doc().revision();
-        let passage = if task.rewrites() {
-            Passage::new(ed.doc(), ed.selection())
-        } else {
-            Passage::document(ed.doc())
+        let (doc, sel) = (ed.doc(), ed.selection());
+        let passage = match task {
+            Task::Feedback => Passage::document(doc),
+            Task::Question => Conversation::about(doc, sel),
+            Task::Change => Passage::to_change(doc, sel),
+            _ => Passage::new(doc, sel),
         };
         let Some(passage) = passage else {
-            self.set_notice(tr("There is no text here for the assistant to work on.").to_owned());
+            self.say_no_text();
             return;
         };
-        let agreed = self.values.assistant.whole_documents == server.address.origin();
-        let ask = passage.is_whole_document() && !agreed;
-        let mut run = Run {
+        let mut run = self.new_run(task, passage, server);
+        if task == Task::Question
+            && let Some(panel) = &self.view.assistant.feedback
+        {
+            run.earlier = panel.said.earlier(&run.server, &run.passage);
+        }
+        if task.is_free() {
+            run.state = State::Asking;
+            self.view.assistant.run = Some(run);
+            ctx.request_repaint();
+        } else {
+            self.ask_or_send(ctx, run);
+        }
+    }
+
+    fn say_no_text(&mut self) {
+        self.set_notice(tr("There is no text here for the assistant to work on.").to_owned());
+    }
+
+    fn new_run(&self, task: Task, passage: Passage, server: Server) -> Run {
+        Run {
             task,
             passage,
-            revision,
+            request: String::new(),
+            earlier: Vec::new(),
+            revision: self.view.editor.doc().revision(),
             server,
             cancel: Cancel::default(),
             state: State::Permission,
             focus: true,
             focused: false,
-        };
-        if !ask {
+        }
+    }
+
+    /// Sends what is ready, or asks first whether the whole document may be sent.
+    fn ask_or_send(&mut self, ctx: &Context, mut run: Run) {
+        let agreed = self.values.assistant.whole_documents == run.server.address.origin();
+        if run.passage.is_whole_document() && !agreed {
+            run.state = State::Permission;
+            run.focus = true;
+        } else {
             let language = self.document_language();
             run.start(ctx, &self.assistant, language);
         }
         self.view.assistant.run = Some(run);
+        ctx.request_repaint();
     }
 }

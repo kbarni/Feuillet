@@ -80,7 +80,7 @@ pub struct Areas {
     pub list: Rect,
     pub list_top: usize,
     /// The buttons of the assistant's windows.
-    pub buttons: [Rect; 4],
+    pub buttons: [Rect; 5],
 }
 
 #[derive(Debug, Default)]

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::{Output, Stdio};
 
 use feuillet_cli::library::{Library, PropertyValue, Range};
+use feuillet_store::History;
 
 use crate::{NOTE, Res, cli, setup};
 
@@ -26,8 +27,12 @@ fn run(dir: &Path, args: &[&str], input: &str) -> Any<Output> {
     Ok(child.wait_with_output()?)
 }
 
+fn history(dir: &Path) -> History {
+    History::new(dir.join("history"))
+}
+
 fn library(dir: &Path) -> Any<Library> {
-    Ok(Library::open(&dir.join("lib"))?)
+    Ok(Library::open(&dir.join("lib"))?.with_history(history(dir)))
 }
 
 fn hash(lib: &Library, name: &str) -> Any<String> {
@@ -303,6 +308,43 @@ fn edits_keep_the_content_of_a_callout_inside_it() -> Res {
             fs::read_to_string(&file)?,
             format!("Avant.\n\n{expected}\n")
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_text_before_each_edit_is_in_the_version_history() -> Res {
+    let dir = setup()?;
+    let lib = library(dir.path())?;
+    let file = dir.path().join("lib/note.md");
+    let done = lib.append("note", &hash(&lib, "note")?, "Deux.")?;
+    let second = fs::read_to_string(&file)?;
+    lib.replace_blocks("note", &done.hash, 0, 1, "")?;
+    // A refused edit keeps nothing.
+    assert!(lib.append("note", &done.hash, "x").is_err());
+
+    let history = history(dir.path());
+    let kept = history.versions(&file)?;
+    let texts = kept
+        .iter()
+        .map(|v| history.read(&file, v))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(texts, [second.as_str(), NOTE]);
+    Ok(())
+}
+
+#[test]
+fn an_edit_that_could_not_be_taken_back_is_refused() -> Res {
+    let dir = setup()?;
+    // A file where the history folder should be.
+    fs::write(dir.path().join("history"), "")?;
+    let file = dir.path().join("lib/note.md");
+    for lib in [
+        library(dir.path())?,
+        Library::open(&dir.path().join("lib"))?,
+    ] {
+        assert!(lib.append("note", &hash(&lib, "note")?, "x").is_err());
+        assert_eq!(fs::read_to_string(&file)?, NOTE);
     }
     Ok(())
 }

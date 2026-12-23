@@ -1,6 +1,7 @@
 //! The command line and the MCP server, run as the real program on temporary libraries.
 
 mod commands;
+mod export;
 mod mcp;
 mod write;
 
@@ -36,5 +37,9 @@ fn setup() -> Result<tempfile::TempDir, Box<dyn Error>> {
 fn cli(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_feuillet-cli"));
     c.arg("--library").arg(dir.join("lib"));
+    // Never the user's own preferences and version history.
+    for var in ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"] {
+        c.env(var, dir.join("home"));
+    }
     c
 }

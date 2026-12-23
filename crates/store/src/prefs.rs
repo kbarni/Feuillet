@@ -34,6 +34,10 @@ impl Theme {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Theme,
+    /// Spelling isn't checked.
+    pub spelling_off: bool,
+    /// The language of documents that don't say theirs (`fr`, `en_US`); `None` is the system's.
+    pub language: Option<String>,
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
@@ -61,6 +65,10 @@ impl Prefs {
                     let named = Theme::ALL.into_iter().find(|t| t.key() == v.trim());
                     p.theme = named.unwrap_or_default();
                 }
+                Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
+                Some(("language", v)) if !v.trim().is_empty() => {
+                    p.language = Some(v.trim().to_owned());
+                }
                 Some(("library", v)) if !v.is_empty() => p.library = Some(PathBuf::from(v)),
                 Some(("recent", v)) if !v.is_empty() && p.recent.len() < RECENT_MAX => {
                     p.recent.push(PathBuf::from(v));
@@ -82,6 +90,12 @@ impl Prefs {
         let mut text = String::from("# Feuillet preferences\n");
         if self.theme != Theme::default() {
             text.push_str(&format!("theme={}\n", self.theme.key()));
+        }
+        if self.spelling_off {
+            text.push_str("spelling=off\n");
+        }
+        if let Some(l) = self.language.as_ref().filter(|l| !l.contains(['\n', '\r'])) {
+            text.push_str(&format!("language={l}\n"));
         }
         let mut line = |key: &str, p: &Path| {
             let v = p.to_string_lossy();

@@ -20,6 +20,7 @@ use crate::properties::{Change, Properties};
 use crate::session::{Session, Status};
 use crate::settings::{Settings, Values};
 use crate::sidebar::{Action, Library, Shelf};
+use crate::spelling::Spelling;
 use crate::theme::Tokens;
 use crate::web::Web;
 
@@ -37,6 +38,7 @@ pub struct App {
     pub(crate) settings: Settings,
     /// The settings in use.
     pub(crate) values: Values,
+    pub(crate) spelling: Spelling,
     outline: Outline,
     /// The outline panel is shown.
     outline_open: bool,
@@ -82,6 +84,7 @@ impl App {
             palette: Palette::default(),
             settings: Settings::default(),
             values: Values::default(),
+            spelling: Spelling::default(),
             outline: Outline::default(),
             outline_open: false,
             properties: Properties::default(),
@@ -115,7 +118,10 @@ impl App {
             String::new(),
         )]));
         app.has_doc = false;
-        app.values.theme = prefs.as_ref().map(|(_, p)| p.theme).unwrap_or_default();
+        app.values = prefs
+            .as_ref()
+            .map(|(_, p)| Values::from(p))
+            .unwrap_or_default();
         app.prefs = prefs;
         if let Some(root) = library {
             app.set_library(root);
@@ -345,6 +351,7 @@ impl App {
         }
         self.update_title(ui);
         self.update_links(ui, now);
+        self.update_spelling(ui.ctx());
 
         self.status_bar(ui);
         if let Some(lib) = &mut self.library {
@@ -438,7 +445,7 @@ impl App {
                         self.session.as_ref().and_then(|s| s.path().parent()),
                         self.library.as_ref().map(|l| l.root.as_path()),
                     );
-                    self.view.show(ui, &tokens);
+                    self.show_page(ui, &tokens);
                     self.handle_link_request();
                     if let Some(notice) = self.view.notice.take() {
                         self.set_notice(notice);
@@ -693,6 +700,7 @@ impl App {
                     ui.separator();
                     ui.label(text(all.chars, selected.map(|c| c.chars), tr("characters")))
                         .on_hover_text(tr("Spaces included"));
+                    self.spelling_status(ui);
                 }
                 // For working on Feuillet itself.
                 if self.has_doc && cfg!(debug_assertions) {

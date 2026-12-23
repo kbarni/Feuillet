@@ -117,6 +117,8 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
     p.save(&path)?;
     p.toggle_favourite(Path::new("/n/b.md"));
     p.theme = Theme::Dark;
+    p.spelling_off = true;
+    p.language = Some("en_GB".to_owned());
     p.use_library(Path::new("/n"));
     p.moved(Path::new("/n/b.md"), Some(Path::new("/n/c.md")));
     assert_eq!(p.favourites, [Path::new("/n/c.md")]);

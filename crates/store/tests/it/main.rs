@@ -6,3 +6,4 @@ mod history;
 mod index;
 mod library;
 mod rename;
+mod words;

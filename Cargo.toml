@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/cli", "crates/gui"]
+members = ["crates/core", "crates/md", "crates/store", "crates/interop", "crates/math", "crates/proof", "crates/cli", "crates/gui"]
 
 [workspace.package]
 version = "0.0.1"
@@ -15,6 +15,7 @@ feuillet-md = { path = "crates/md" }
 feuillet-store = { path = "crates/store" }
 feuillet-interop = { path = "crates/interop" }
 feuillet-math = { path = "crates/math" }
+feuillet-proof = { path = "crates/proof" }
 # craft-libs: headless crates only, all at this one commit (design §5.5); moving it is its own change.
 craft-flow = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
 craft-wordmodel = { git = "https://github.com/storytold/craft-libs", rev = "c7f3ca30aba60683533097983e3a3a18eace6348" }
@@ -50,6 +51,11 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 # Native file dialogs (export, import): the XDG portal on Linux, no async runtime.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 tempfile = "3.27"
+# Spelling (crates/proof): reads the Hunspell dictionaries installed on the system, in pure Rust (MPL-2.0);
+# older dictionaries aren't in UTF-8.
+spellbook = "0.4.2"
+encoding_rs = "0.8"
+unicode-normalization = "0.1"
 # MCP server for AI agents (design §2.6), over stdio only: no HTTP feature, so no network code comes in.
 rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
 serde = { version = "1.0", features = ["derive"] }

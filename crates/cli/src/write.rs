@@ -1,9 +1,11 @@
 //! Changing a library's documents. Every edit names the version of the file it was made for (the hash that
 //! reading gave) and is refused if the file has changed since. Before anything is saved, the result is
-//! parsed back, and refused if blocks the edit wasn't about would come out different.
+//! parsed back, and refused if blocks the edit wasn't about would come out different; and the text the file
+//! had is put in the document's version history, where Feuillet can restore it.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use feuillet_core::props::{self, Value};
 use feuillet_core::{Block, BlockKind, Document, NewBlock};
@@ -175,6 +177,17 @@ impl Library {
                     .to_owned(),
             )
         })?;
+        if text != loaded.text {
+            // There is no undo here: the history is how the user gets back what an edit replaced.
+            self.history
+                .as_ref()
+                .ok_or_else(|| "no data folder".to_owned())
+                .and_then(|h| {
+                    h.take(loaded.file.path(), &loaded.text, SystemTime::now())
+                        .map_err(|e| e.to_string())
+                })
+                .map_err(|e| Error::History(name.clone(), e))?;
+        }
         match loaded.file.save(&text) {
             Ok(Saved::Written | Saved::Unchanged) => Ok(written(name, &text)),
             Ok(Saved::Conflict) => Err(Error::Changed(name)),
@@ -240,8 +253,8 @@ fn range(doc: &Document, start: usize, count: usize) -> Result<Range<usize>, Err
     }
 }
 
-/// The file with `markdown`, `depth` containers deep, between the blocks `before` and `after`. `None` if those would not read back as
-/// they were, or if part of `markdown` would be lost.
+/// The file with `markdown`, `depth` containers deep, between the blocks `before` and `after`. `None` if
+/// those would not read back as they were, or if part of `markdown` would be lost.
 fn splice(
     front_matter: Option<&str>,
     before: &[NewBlock],

@@ -36,6 +36,8 @@ pub struct Tokens {
     pub syntax: [Color32; 6],
     /// What is wrong in a formula, and the line under it.
     pub error: Color32,
+    /// The line under a misspelled word: 3:1 on the page.
+    pub misspelled: Color32,
     /// Text added and removed between two versions, on their backgrounds.
     pub diff_added: Color32,
     pub diff_added_bg: Color32,
@@ -177,6 +179,7 @@ impl Tokens {
             find_match,
             find_current,
             error,
+            misspelled: error,
             diff_added,
             diff_added_bg,
             diff_removed,

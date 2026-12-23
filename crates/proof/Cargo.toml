@@ -1,0 +1,21 @@
+[package]
+name = "feuillet-proof"
+description = "Feuillet's spell checker: Hunspell dictionaries, the words of a block, checks in the background"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+feuillet-core.workspace = true
+encoding_rs.workspace = true
+spellbook.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+feuillet-md.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -17,6 +17,7 @@ mod math;
 mod parts;
 mod picker;
 mod pictures;
+mod spelling;
 mod table;
 mod widgets;
 
@@ -176,6 +177,7 @@ pub struct EditorView {
     labelling: Option<formula::LabelEdit>,
     /// The inline formula whose preview was closed.
     preview_closed: Option<Pos>,
+    pub(crate) spelling: spelling::Spelling,
     pub stats: Stats,
     /// What was selected when it was last counted.
     selected: Option<((u64, Selection), Count)>,
@@ -225,6 +227,7 @@ impl EditorView {
             suggesting: None,
             labelling: None,
             preview_closed: None,
+            spelling: spelling::Spelling::default(),
             stats: Stats::default(),
             selected: None,
         }
@@ -282,7 +285,8 @@ impl EditorView {
                             || self.labelling.is_some()
                             || self.table_ui.is_open()
                             || self.image.is_open()
-                            || self.widgets.is_open();
+                            || self.widgets.is_open()
+                            || self.spelling.is_open();
                         if !popover {
                             ui.input_mut(|i| i.events.retain(|e| !is_activation(e)));
                         }
@@ -309,6 +313,12 @@ impl EditorView {
                 self.handle_pointer(ui, &response, width, tokens);
                 self.relayout(ui, width, tokens);
 
+                self.spelling_click(ui, &response);
+                self.update_spelling(
+                    ui,
+                    viewport.top() - tokens.page_margin,
+                    viewport.bottom() - tokens.page_margin,
+                );
                 self.paint(ui, viewport, tokens);
                 self.link_hover(ui, &response);
                 // After the page's own response, so the handle gets the pointer over it.
@@ -356,6 +366,7 @@ impl EditorView {
                 self.expose_accessibility(ui, id, viewport, tokens);
                 self.show_overlays(ui, id, response.has_focus(), tokens);
                 self.block_menu(ui);
+                self.spelling_menu(ui);
                 self.image_popover(ui, id);
                 self.table_menu(ui, tokens);
             });
@@ -449,6 +460,7 @@ impl EditorView {
                 self.plain_paste = Some(ctx.cumulative_pass_nr());
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
             }
+            Command::Corrections | Command::NextMistake => self.ask_spelling(cmd),
             _ if cmd.is_find() => self.run_find_command(cmd),
             _ if cmd.is_app() => return,
             _ if self.run_block_command(ctx, cmd, now) => {}
@@ -1660,6 +1672,7 @@ impl EditorView {
                 painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
                 math::paint(painter, at + p.at, p, tokens);
             }
+            self.paint_misspelled(painter, b, at, tokens);
         }
         self.stats.painted = painted;
     }

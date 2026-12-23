@@ -73,6 +73,9 @@ pub enum Command {
     Replace,
     FindNext,
     FindPrevious,
+    /// Corrections of the word at the caret, and the next misspelled word; handled by the view.
+    Corrections,
+    NextMistake,
     /// Follow the link at the caret, copy a link to its block; handled by the view.
     FollowLink,
     CopyBlockLink,
@@ -103,7 +106,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 97] = [
+pub const ALL: [Command; 99] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -125,6 +128,8 @@ pub const ALL: [Command; 97] = [
     Command::Replace,
     Command::FindNext,
     Command::FindPrevious,
+    Command::Corrections,
+    Command::NextMistake,
     Command::Palette,
     Command::NewDocument,
     Command::FocusLibrary,
@@ -205,10 +210,17 @@ pub const ALL: [Command; 97] = [
 ];
 
 /// Extra keys for a command, besides its main shortcut (not shown).
-const ALIASES: [(Command, KeyboardShortcut); 1] = [(
-    Command::Redo,
-    KeyboardShortcut::new(Modifiers::COMMAND, Key::Y),
-)];
+const ALIASES: [(Command, KeyboardShortcut); 2] = [
+    (
+        Command::Redo,
+        KeyboardShortcut::new(Modifiers::COMMAND, Key::Y),
+    ),
+    // The key of the full stop on a French keyboard, where Shift makes it one.
+    (
+        Command::Corrections,
+        KeyboardShortcut::new(Modifiers::COMMAND, Key::Semicolon),
+    ),
+];
 
 impl Command {
     pub fn name(self) -> &'static str {
@@ -287,6 +299,8 @@ impl Command {
             Command::Replace => tr("Find and replace"),
             Command::FindNext => tr("Next match"),
             Command::FindPrevious => tr("Previous match"),
+            Command::Corrections => tr("Correct the spelling of this word…"),
+            Command::NextMistake => tr("Next spelling mistake"),
             Command::FollowLink => tr("Follow link"),
             Command::CopyBlockLink => tr("Copy link to this block"),
             Command::SearchLibrary => tr("Search the library"),
@@ -384,6 +398,8 @@ impl Command {
             Command::Replace => k(ctrl, Key::H),
             Command::FindNext => k(Modifiers::NONE, Key::F3),
             Command::FindPrevious => k(Modifiers::SHIFT, Key::F3),
+            Command::Corrections => k(ctrl, Key::Period),
+            Command::NextMistake => k(Modifiers::NONE, Key::F7),
             Command::FollowLink => k(Modifiers::ALT, Key::Enter),
             Command::CopyBlockLink => return None,
             Command::SearchLibrary => k(ctrl_shift, Key::F),

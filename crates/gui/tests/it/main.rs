@@ -18,4 +18,5 @@ mod palette;
 mod parts;
 mod properties;
 mod settings;
+mod spelling;
 mod tables;

@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 feuillet-core.workspace = true
+feuillet-interop.workspace = true
 feuillet-md.workspace = true
 feuillet-store.workspace = true
 rmcp.workspace = true

@@ -4,32 +4,48 @@
 //! To add a section: a [`Section`], its name, and what it shows in [`Settings::show`].
 
 use egui::{Align2, Context, Id, Role, Ui, Vec2, WidgetInfo};
-use feuillet_store::Theme;
+use feuillet_store::{Prefs, Theme};
 
 use crate::app::App;
 use crate::commands::Command;
 use crate::i18n::tr;
+use crate::spelling::{HELP, Spelling};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Section {
     #[default]
     Interface,
+    Spelling,
 }
 
 impl Section {
-    const ALL: [Section; 1] = [Section::Interface];
+    const ALL: [Section; 2] = [Section::Interface, Section::Spelling];
 
     fn name(self) -> &'static str {
         match self {
             Section::Interface => tr("Interface"),
+            Section::Spelling => tr("Spelling"),
         }
     }
 }
 
 /// The settings a user can change here.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Values {
     pub theme: Theme,
+    pub spelling_off: bool,
+    /// The language of documents that don't say theirs; `None` is the system's.
+    pub language: Option<String>,
+}
+
+impl From<&Prefs> for Values {
+    fn from(p: &Prefs) -> Self {
+        Self {
+            theme: p.theme,
+            spelling_off: p.spelling_off,
+            language: p.language.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -54,9 +70,11 @@ impl Settings {
         self.open
     }
 
-    /// Shows the window when open, and changes `values` as the user does.
-    fn show(&mut self, ctx: &Context, values: &mut Values) {
+    /// Shows the window when open, and changes `values` as the user does. Returns a word to take out of the
+    /// user's dictionary.
+    fn show(&mut self, ctx: &Context, values: &mut Values, spelling: &Spelling) -> Option<String> {
         let mut open = self.open;
+        let mut removed = None;
         egui::Window::new(tr("Settings"))
             .id(Id::unique("feuillet-settings"))
             .open(&mut open)
@@ -79,11 +97,13 @@ impl Settings {
                         let focus = std::mem::take(&mut self.focus_pending);
                         match self.section {
                             Section::Interface => interface(ui, values, focus),
+                            Section::Spelling => removed = spelling_section(ui, values, spelling),
                         }
                     });
                 });
             });
         self.open = open;
+        removed
     }
 }
 
@@ -102,20 +122,80 @@ fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
     }
 }
 
+/// Whether spelling is checked, in which language, and the user's own words. Returns the word to take out.
+fn spelling_section(ui: &mut Ui, values: &mut Values, spelling: &Spelling) -> Option<String> {
+    let mut on = !values.spelling_off;
+    ui.checkbox(&mut on, tr("Check spelling"));
+    values.spelling_off = !on;
+    ui.add_space(8.0);
+    ui.strong(tr("Language of documents that don't say theirs"));
+    let system = match &spelling.system {
+        Some(l) => format!("{} ({l})", tr("Same as the system")),
+        None => tr("Same as the system").to_owned(),
+    };
+    let installed = spelling.installed.as_deref().unwrap_or_default();
+    egui::ScrollArea::vertical()
+        .id_salt("languages")
+        .max_height(110.0)
+        .show(ui, |ui| {
+            ui.radio_value(&mut values.language, None, system);
+            for name in installed {
+                ui.radio_value(&mut values.language, Some(name.clone()), name);
+            }
+        });
+    ui.label(egui::RichText::new(tr(HELP)).small());
+    ui.add_space(8.0);
+    ui.strong(tr("Words you added"));
+    if spelling.words.is_empty() {
+        ui.label(egui::RichText::new(tr("None yet.")).weak());
+    }
+    let mut removed = None;
+    egui::ScrollArea::vertical()
+        .id_salt("words")
+        .max_height(110.0)
+        .show(ui, |ui| {
+            for word in &spelling.words {
+                ui.horizontal(|ui| {
+                    let r = ui.button(tr("Remove"));
+                    r.widget_info(|| {
+                        WidgetInfo::labeled(Role::Button, true, format!("{} {word}", tr("Remove")))
+                    });
+                    if r.clicked() {
+                        removed = Some(word.clone());
+                    }
+                    ui.label(word);
+                });
+            }
+        });
+    removed
+}
+
 impl App {
     /// The settings window, and what changes there.
     pub(crate) fn show_settings(&mut self, ui: &Ui) {
         if !self.settings.is_open() {
             return;
         }
-        let mut values = self.values;
-        self.settings.show(ui.ctx(), &mut values);
+        if self.spelling.installed.is_none() {
+            self.list_dictionaries();
+        }
+        let mut values = self.values.clone();
+        let removed = self.settings.show(ui.ctx(), &mut values, &self.spelling);
+        if let Some(word) = removed {
+            self.change_words(&word, false);
+        }
         if values != self.values {
-            self.values = values;
-            self.change_prefs(|p| p.theme = values.theme);
+            self.values = values.clone();
+            self.change_prefs(|p| {
+                p.theme = values.theme;
+                p.spelling_off = values.spelling_off;
+                p.language = values.language;
+            });
             self.apply_theme(ui.ctx());
         }
         if !self.settings.is_open() {
+            // Listed again next time: one may have been installed.
+            self.spelling.installed = None;
             self.view.focus();
         }
     }

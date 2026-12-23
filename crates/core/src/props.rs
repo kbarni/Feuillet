@@ -395,6 +395,18 @@ pub fn with_body(fm: Option<&str>, body: &str) -> Result<Option<String>, PropErr
     Ok(Some(format!("{head}{text}{tail}")))
 }
 
+/// The document's language (`lang:`), lower case, when it is a plain language tag.
+pub fn language(fm: Option<&str>) -> Option<String> {
+    match properties(fm).into_iter().find(|p| p.key == "lang")?.value {
+        Value::Text(t)
+            if !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') =>
+        {
+            Some(t.to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

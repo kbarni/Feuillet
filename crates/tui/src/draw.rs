@@ -6,7 +6,7 @@ use feuillet_core::diff::Tag;
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
 use feuillet_core::sidebar::Tab;
-use feuillet_core::{Family, containers};
+use feuillet_core::{Family, containers, props};
 use feuillet_store::session::Status;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -200,9 +200,13 @@ impl App {
                 left = format!("{left} · {why}");
             }
             let (all, selected) = self.counts();
-            let words = match selected {
-                Some(s) => format!("{}/{} {}", s.words, all.words, tr("words")),
-                None => format!("{} {}", all.words, tr("words")),
+            let words = match (selected, self.page.editor.word_goal()) {
+                (Some(s), _) => format!("{}/{} {}", s.words, all.words, tr("words")),
+                (None, Some(goal)) => {
+                    let percent = props::goal_percent(all.words, goal);
+                    format!("{} → {goal} {} ({percent} %)", all.words, tr("words"))
+                }
+                (None, None) => format!("{} {}", all.words, tr("words")),
             };
             right = format!("{words} · {right}");
         }

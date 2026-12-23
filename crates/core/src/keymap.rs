@@ -154,6 +154,13 @@ pub enum Command {
     TrashDocument,
     ToggleFavourite,
     Settings,
+    /// How the page is shown while writing: the block being written stands out, its line stays in the middle.
+    FocusMode,
+    TypewriterMode,
+    /// The document as the Markdown of its file, to read.
+    SourceView,
+    /// Asks for the number of words the document should have ([`crate::props::WORD_GOAL`]).
+    WordGoal,
     /// These go to a tab of the sidebar, as `SearchLibrary`, `ToggleBacklinks` and `FocusLibrary` do
     /// ([`crate::sidebar`]).
     ToggleOutline,
@@ -170,7 +177,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 104] = [
+pub const ALL: [Command; 108] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -207,6 +214,10 @@ pub const ALL: [Command; 104] = [
     Command::TrashDocument,
     Command::ToggleFavourite,
     Command::Settings,
+    Command::FocusMode,
+    Command::TypewriterMode,
+    Command::SourceView,
+    Command::WordGoal,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -279,10 +290,13 @@ pub const ALL: [Command; 104] = [
 ];
 
 /// Extra keys for a command, besides its main shortcut (not shown).
-pub const ALIASES: [(Command, Shortcut); 2] = [
+pub const ALIASES: [(Command, Shortcut); 4] = [
     (Command::Redo, Shortcut::ctrl(Key::Char('Y'))),
     // The key of the full stop on a French keyboard, where Shift makes it one.
     (Command::Corrections, Shortcut::ctrl(Key::Char(';'))),
+    // The key of the slash there: Shift makes it one, and systems differ on which of the two they report.
+    (Command::SourceView, Shortcut::ctrl(Key::Char('/')).shift()),
+    (Command::SourceView, Shortcut::ctrl(Key::Char(':'))),
 ];
 
 impl Command {
@@ -378,6 +392,10 @@ impl Command {
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Show the folder's documents"),
             Command::Settings => tr("Settings…"),
+            Command::FocusMode => tr("Focus mode: only the current block stands out"),
+            Command::TypewriterMode => tr("Typewriter mode: the current line stays in the middle"),
+            Command::SourceView => tr("Show the Markdown source or go back"),
+            Command::WordGoal => tr("Set a word goal…"),
             Command::ChooseLibrary => tr("Open another library folder…"),
             Command::RenameDocument => tr("Rename the document…"),
             Command::TrashDocument => tr("Move the document to the trash"),
@@ -486,6 +504,10 @@ impl Command {
             Command::NewDocument => ctrl('N'),
             Command::FocusLibrary => ctrl_shift('E'),
             Command::Settings => ctrl(','),
+            Command::FocusMode => plain(Key::F(8)),
+            Command::TypewriterMode => plain(Key::F(8)).shift(),
+            Command::SourceView => ctrl('/'),
+            Command::WordGoal => return None,
             Command::ChooseLibrary => ctrl('O'),
             Command::RenameDocument => plain(Key::F(2)),
             Command::TrashDocument | Command::ToggleFavourite => return None,
@@ -536,6 +558,14 @@ impl Command {
         )
     }
 
+    /// Whether this changes how the page is shown, which only the desktop app has.
+    pub fn is_page_view(self) -> bool {
+        matches!(
+            self,
+            Command::FocusMode | Command::TypewriterMode | Command::SourceView
+        )
+    }
+
     /// Whether the app runs this command, rather than the editor.
     pub fn is_app(self) -> bool {
         matches!(
@@ -552,6 +582,10 @@ impl Command {
                 | Command::TrashDocument
                 | Command::ToggleFavourite
                 | Command::Settings
+                | Command::FocusMode
+                | Command::TypewriterMode
+                | Command::SourceView
+                | Command::WordGoal
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::ToggleSidebar

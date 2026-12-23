@@ -22,9 +22,14 @@ pub enum Act {
 
 const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
-/// Every command, in the palette's order. The writing assistant isn't built here.
+/// Whether the command is built here: the writing assistant and the page's other views are not.
+fn is_built(c: Command) -> bool {
+    !c.is_assistant() && !c.is_page_view()
+}
+
+/// Every command, in the palette's order.
 pub fn all() -> impl Iterator<Item = Act> {
-    let commands = ALL.into_iter().filter(|c| !c.is_assistant());
+    let commands = ALL.into_iter().filter(|c| is_built(*c));
     commands.map(Act::Core).chain(OWN)
 }
 
@@ -164,7 +169,9 @@ impl Act {
                 .find(|a| a.shortcut() == Some(s))
                 .or_else(|| {
                     let mut extra = ALIASES.iter();
-                    extra.find(|(_, a)| *a == s).map(|(c, _)| Act::Core(*c))
+                    extra
+                        .find(|(c, a)| *a == s && is_built(*c))
+                        .map(|(c, _)| Act::Core(*c))
                 })
                 .or_else(|| {
                     let mut all = ALL.into_iter();

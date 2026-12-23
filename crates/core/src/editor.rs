@@ -1371,6 +1371,24 @@ impl Editor {
         Ok(())
     }
 
+    /// The number of words the document should have.
+    pub fn word_goal(&self) -> Option<usize> {
+        crate::props::word_goal(self.doc.front_matter.as_deref())
+    }
+
+    /// Sets the word goal as typed; empty text takes it away.
+    pub fn set_word_goal(&mut self, text: &str, now: f64) -> Result<(), crate::props::PropError> {
+        use crate::props::{PropError, Value, WORD_GOAL, parse_goal};
+        if text.trim().is_empty() {
+            return match self.remove_property(WORD_GOAL, now) {
+                Err(PropError::NoSuchKey) => Ok(()),
+                r => r,
+            };
+        }
+        let goal = parse_goal(text).ok_or(PropError::NotANumber)?;
+        self.set_property(WORD_GOAL, &Value::Text(goal.to_string()), now)
+    }
+
     /// Adds an empty property. Refused when the key is taken.
     pub fn add_property(
         &mut self,

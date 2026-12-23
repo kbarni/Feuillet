@@ -180,6 +180,12 @@ impl Session {
         self.saved_rev
     }
 
+    /// The text of the file, when the document has no edits it doesn't hold.
+    pub fn saved_text(&self, view: &impl Page) -> Option<&str> {
+        let saved = view.editor().doc().revision() == self.saved_rev;
+        self.file.known_text().filter(|_| saved)
+    }
+
     /// The document's name: its file name without `.md`.
     pub fn name(&self) -> String {
         self.path()

@@ -44,6 +44,9 @@ pub trait EguiCommand {
     /// Its shortcut, in egui's types.
     fn keys(self) -> Option<KeyboardShortcut>;
 
+    /// Its shortcut and the extra keys that run it too.
+    fn all_keys(self) -> impl Iterator<Item = KeyboardShortcut>;
+
     /// The shortcut as shown to the user, e.g. "Ctrl+B".
     fn shortcut_text(self, ctx: &egui::Context) -> Option<String>;
 }
@@ -53,7 +56,22 @@ impl EguiCommand for Command {
         self.shortcut().and_then(to_egui)
     }
 
+    fn all_keys(self) -> impl Iterator<Item = KeyboardShortcut> {
+        let extra = ALIASES.into_iter().filter(move |(c, _)| *c == self);
+        self.keys()
+            .into_iter()
+            .chain(extra.filter_map(|(_, s)| to_egui(s)))
+    }
+
     fn shortcut_text(self, ctx: &egui::Context) -> Option<String> {
-        self.keys().map(|s| ctx.format_shortcut(&s))
+        let keys = self.keys()?;
+        let text = ctx.format_shortcut(&keys);
+        // egui spells punctuation out: "Ctrl+Slash".
+        Some(match self.shortcut()?.key {
+            keymap::Key::Char(c) if c.is_ascii_punctuation() => {
+                text.replace(keys.logical_key.name(), c.encode_utf8(&mut [0; 4]))
+            }
+            _ => text,
+        })
     }
 }

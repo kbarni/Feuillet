@@ -183,6 +183,10 @@ pub struct EditorView {
     pub(crate) assistant: Assist,
     /// The text had the keyboard focus in the last frame.
     pub(crate) focused: bool,
+    /// The blocks that aren't being written are drawn in a quieter colour.
+    pub(crate) focus_mode: bool,
+    /// The caret's line stays in the middle of the page.
+    pub(crate) typewriter: bool,
     pub stats: Stats,
     /// What was selected when it was last counted.
     selected: Option<((u64, Selection), Count)>,
@@ -260,6 +264,8 @@ impl EditorView {
             spelling: spelling::Spelling::default(),
             assistant: Assist::default(),
             focused: false,
+            focus_mode: false,
+            typewriter: false,
             stats: Stats::default(),
             selected: None,
         }
@@ -293,9 +299,11 @@ impl EditorView {
                 self.pictures
                     .update(ui.ctx(), self.editor.doc(), &in_view, now);
                 self.relayout(ui, width, tokens);
+                // Room below the text, for its last line to get to the middle.
+                let below = if self.typewriter { 0.5 } else { 0.4 };
                 let total = vec2(
                     full_w,
-                    self.layout.height() + tokens.page_margin + viewport.height() * 0.4,
+                    self.layout.height() + tokens.page_margin + viewport.height() * below,
                 );
                 let (rect, _) = ui.allocate_exact_size(total, Sense::hover());
                 let response = ui.interact(rect, id, Sense::click_and_drag());
@@ -390,7 +398,11 @@ impl EditorView {
                         });
                     }
                     if self.scroll_to_caret {
-                        let align = self.scroll_to_top.then_some(egui::Align::TOP);
+                        let align = match (self.scroll_to_top, self.typewriter) {
+                            (true, _) => Some(egui::Align::TOP),
+                            (_, true) => Some(egui::Align::Center),
+                            _ => None,
+                        };
                         ui.scroll_to_rect(caret.expand2(vec2(0.0, 24.0)), align);
                     }
                 }
@@ -517,6 +529,11 @@ impl EditorView {
             self.scroll_to_top = true;
             self.refocus = true;
         }
+    }
+
+    /// Scrolls to the caret on the next frame.
+    pub(crate) fn show_caret(&mut self) {
+        self.scroll_to_caret = true;
     }
 
     /// Gives the editor keyboard focus on the next frame.
@@ -1638,6 +1655,11 @@ impl EditorView {
         let doc = self.editor.doc();
         let origin = self.origin.to_vec2();
         let mut painted = 0;
+        let dim = |b: &feuillet_core::Block, i: usize| {
+            let written = b.id == sel.head.block || sel.range_in_block(doc, i).is_some();
+            let highlighted = b.spans.iter().any(|s| s.mark == Mark::Highlight);
+            (!written).then(|| tokens.aside(highlighted))
+        };
         self.paint_callouts(painter, tokens);
         for (i, b) in blocks.iter().enumerate().skip(first) {
             if b.top > bottom {
@@ -1647,6 +1669,8 @@ impl EditorView {
                 continue;
             }
             painted += 1;
+            let aside = doc.blocks().get(i).filter(|_| self.focus_mode);
+            let aside = aside.and_then(|b| dim(b, i));
             let at = pos2(b.x, b.top) + origin;
             if b.marker == Marker::Raw {
                 let w = b.width();
@@ -1687,7 +1711,11 @@ impl EditorView {
             }
             // Whole in a selection that goes on past it.
             let tinted = sel.range_in_block(doc, i).is_some_and(|(_, _, nl)| nl);
-            self.paint_picture(painter, b, at, tinted, tokens);
+            let mut faded = painter.clone();
+            if aside.is_some() {
+                faded.multiply_opacity(0.45);
+            }
+            self.paint_picture(&faded, b, at, tinted, tokens);
             paint_marker(painter, b, at, tokens);
             if let Some(t) = &b.table {
                 table::paint_front(painter, t, at, tokens);
@@ -1697,8 +1725,12 @@ impl EditorView {
                 if b.table.is_some() && !ui.clip_rect().intersects(p.area.translate(at.to_vec2())) {
                     continue;
                 }
-                painter.galley(at + p.at, Arc::clone(&p.galley), tokens.text);
-                math::paint(painter, at + p.at, p, tokens);
+                let galley = Arc::clone(&p.galley);
+                match aside {
+                    Some(c) => painter.galley_with_override_text_color(at + p.at, galley, c),
+                    None => painter.galley(at + p.at, galley, tokens.text),
+                }
+                math::paint(painter, at + p.at, p, aside, tokens);
             }
             self.paint_misspelled(painter, b, at, tokens);
         }

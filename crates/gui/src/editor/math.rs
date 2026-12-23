@@ -721,9 +721,10 @@ pub fn place(part: &mut Part, inline: Inline) {
 }
 
 /// Paints the formulas of a part, whose galley is at `at`.
-pub fn paint(painter: &Painter, at: Pos2, part: &Part, tokens: &Tokens) {
+/// Draws a part's formulas; all in the colour `aside` when there is one.
+pub fn paint(painter: &Painter, at: Pos2, part: &Part, aside: Option<Color32>, tokens: &Tokens) {
     for (corner, fit, color) in &part.math.shown {
-        fit.paint(painter, at + *corner, *color);
+        fit.paint(painter, at + *corner, aside.unwrap_or(*color));
     }
     for (corner, galley) in &part.math.notes {
         painter.galley(at + *corner, Arc::clone(galley), tokens.text);

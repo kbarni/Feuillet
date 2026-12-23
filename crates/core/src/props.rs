@@ -36,6 +36,8 @@ pub enum PropError {
     NoSuchKey,
     /// A line of the YAML is `---` or `...`, which would end the front matter early.
     Delimiter,
+    /// A word goal is a number.
+    NotANumber,
 }
 
 impl std::fmt::Display for PropError {
@@ -46,6 +48,7 @@ impl std::fmt::Display for PropError {
             PropError::Duplicate => "a property with this name already exists",
             PropError::NoSuchKey => "no property has this name",
             PropError::Delimiter => "a line of three dashes or dots would end the properties early",
+            PropError::NotANumber => "a word goal is a number",
         })
     }
 }
@@ -407,6 +410,29 @@ pub fn language(fm: Option<&str>) -> Option<String> {
     }
 }
 
+/// The property with the number of words the document should have.
+pub const WORD_GOAL: &str = "word-goal";
+
+/// The number of words the document should have, when it says one.
+pub fn word_goal(fm: Option<&str>) -> Option<usize> {
+    let goal = properties(fm).into_iter().find(|p| p.key == WORD_GOAL)?;
+    match goal.value {
+        Value::Text(t) => parse_goal(&t),
+        _ => None,
+    }
+}
+
+/// How much of a goal is written, in percent; 100 only when it is reached.
+pub fn goal_percent(words: usize, goal: usize) -> usize {
+    words.saturating_mul(100) / goal.max(1)
+}
+
+/// A number of words as typed, with or without spaces between the thousands; zero is no goal.
+pub fn parse_goal(text: &str) -> Option<usize> {
+    let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    digits.parse().ok().filter(|n| *n > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +448,17 @@ mod tests {
         assert_eq!(get("author"), Some(Value::Complex));
         assert_eq!(get("lang"), Some(Value::Text("fr".into())));
         assert_eq!(props.len(), 4, "the comment is not a property");
+    }
+
+    #[test]
+    fn a_word_goal_is_read_as_people_write_numbers() {
+        let goal = |v: &str| word_goal(Some(&format!("---\nword-goal: {v}\n---\n")));
+        assert_eq!(goal("1500"), Some(1500));
+        assert_eq!(goal("1\u{202f}500"), Some(1500));
+        for none in ["0", "-3", "beaucoup", ""] {
+            assert_eq!(goal(none), None, "{none}");
+        }
+        assert_eq!(goal_percent(1499, 1500), 99, "not reached yet");
     }
 
     #[test]

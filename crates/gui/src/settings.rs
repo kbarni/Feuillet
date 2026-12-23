@@ -20,14 +20,16 @@ use crate::theme::{self, Colours};
 enum Section {
     #[default]
     Interface,
+    Page,
     Spelling,
     Typography,
     Assistant,
 }
 
 impl Section {
-    const ALL: [Section; 4] = [
+    const ALL: [Section; 5] = [
         Section::Interface,
+        Section::Page,
         Section::Spelling,
         Section::Typography,
         Section::Assistant,
@@ -36,6 +38,7 @@ impl Section {
     fn name(self) -> &'static str {
         match self {
             Section::Interface => tr("Interface"),
+            Section::Page => tr("Page"),
             Section::Spelling => tr("Spelling"),
             Section::Typography => tr("Typography"),
             Section::Assistant => tr("Writing assistant"),
@@ -47,6 +50,8 @@ impl Section {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Values {
     pub theme: Theme,
+    pub focus_mode: bool,
+    pub typewriter: bool,
     pub spelling_off: bool,
     /// The language of documents that don't say theirs; `None` is the system's.
     pub language: Option<String>,
@@ -58,6 +63,8 @@ impl From<&Prefs> for Values {
     fn from(p: &Prefs) -> Self {
         Self {
             theme: p.theme,
+            focus_mode: p.focus_mode,
+            typewriter: p.typewriter,
             spelling_off: p.spelling_off,
             language: p.language.clone(),
             typography: p.typography,
@@ -128,6 +135,7 @@ impl Settings {
                         let focus = std::mem::take(&mut self.focus_pending);
                         match self.section {
                             Section::Interface => interface(ui, values, focus),
+                            Section::Page => page(ui, values, focus),
                             Section::Spelling => removed = spelling_section(ui, values, spelling),
                             Section::Typography => typography(ui, &mut values.typography),
                             Section::Assistant => {
@@ -166,6 +174,34 @@ fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
                 r.request_focus();
             }
         });
+    }
+}
+
+/// How the page behaves while writing.
+fn page(ui: &mut Ui, values: &mut Values, focus: bool) {
+    ui.strong(tr("While writing"));
+    for (i, (on, cmd, help)) in [
+        (
+            &mut values.focus_mode,
+            Command::FocusMode,
+            tr("The other blocks are drawn in a quieter colour."),
+        ),
+        (
+            &mut values.typewriter,
+            Command::TypewriterMode,
+            tr("The page scrolls under the line as you write. A click doesn't move it."),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = ui.checkbox(on, cmd.name());
+        if focus && i == 0 {
+            r.request_focus();
+        }
+        let keys = cmd.shortcut_text(ui.ctx()).unwrap_or_default();
+        ui.label(egui::RichText::new(format!("{help} ({keys})")).small());
+        ui.add_space(8.0);
     }
 }
 
@@ -301,6 +337,8 @@ impl App {
             self.values = values.clone();
             self.change_prefs(|p| {
                 p.theme = values.theme;
+                p.focus_mode = values.focus_mode;
+                p.typewriter = values.typewriter;
                 p.spelling_off = values.spelling_off;
                 p.language = values.language;
                 p.typography = values.typography;
@@ -312,6 +350,20 @@ impl App {
             self.spelling.installed = None;
             self.view.focus();
         }
+    }
+
+    /// Turns a way of showing the page on or off, and keeps it.
+    pub(crate) fn toggle_page_mode(&mut self, cmd: Command) {
+        let mode = match cmd {
+            Command::FocusMode => &mut self.values.focus_mode,
+            Command::TypewriterMode => &mut self.values.typewriter,
+            _ => return,
+        };
+        *mode = !*mode;
+        let (focus_mode, typewriter) = (self.values.focus_mode, self.values.typewriter);
+        self.change_prefs(|p| (p.focus_mode, p.typewriter) = (focus_mode, typewriter));
+        self.show_the_page();
+        self.view.show_caret();
     }
 
     /// Chooses a theme until the settings change it, without keeping it.

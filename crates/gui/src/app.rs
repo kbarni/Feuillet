@@ -14,6 +14,7 @@ use crate::commands::{self, Command, EguiCommand as _};
 use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
 use crate::files::{Relink, Renaming, Trash, no_trash};
 use crate::fonts::Faces;
+use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView};
 use crate::i18n::tr;
 use crate::links::Links;
@@ -23,6 +24,7 @@ use crate::panels::Side;
 use crate::properties::{Change, Properties};
 use crate::settings::{Settings, Values};
 use crate::sidebar::Library;
+use crate::source::Source;
 use crate::spelling::Spelling;
 use crate::theme::{self, Colours, Tokens};
 use crate::web::Web;
@@ -51,6 +53,8 @@ pub struct App {
     history: Option<History>,
     /// The version history, shown in place of the page.
     pub(crate) history_view: Option<HistoryView>,
+    /// The document's Markdown, shown in place of the page.
+    pub(crate) source: Option<Source>,
     /// The library's index, and what uses it (links, backlinks, search).
     pub(crate) links: Links,
     /// A message for the user (an error opening a file).
@@ -60,6 +64,8 @@ pub struct App {
     counts: (Count, Option<Count>),
     /// A document's new name, being typed.
     pub(crate) renaming: Option<Renaming>,
+    /// The document's word goal, being typed.
+    pub(crate) goal: Option<GoalEdit>,
     /// Links to change after a renaming, if the user wants.
     pub(crate) relink: Option<Relink>,
     /// Moves files to the trash; refuses until the app sets the system's one.
@@ -94,11 +100,13 @@ impl App {
             properties: Properties::default(),
             history: None,
             history_view: None,
+            source: None,
             links: Links::default(),
             notice: None,
             title: String::new(),
             counts: Default::default(),
             renaming: None,
+            goal: None,
             relink: None,
             trash: no_trash,
             frame_ms: 0.0,
@@ -148,7 +156,7 @@ impl App {
 
     /// Starts the history of the document just opened.
     fn start_history(&mut self) {
-        self.history_view = None;
+        self.show_the_page();
         if let (Some(h), Some(s)) = (&self.history, &mut self.session) {
             s.set_history(h.clone(), &self.view);
         }
@@ -204,11 +212,17 @@ impl App {
     pub(crate) fn forget_document(&mut self) {
         self.session = None;
         self.has_doc = false;
-        self.history_view = None;
+        self.show_the_page();
         self.view = EditorView::new(Editor::new(Document::from_blocks([(
             feuillet_core::BlockKind::Paragraph,
             String::new(),
         )])));
+    }
+
+    /// Closes what is shown in place of the page.
+    pub(crate) fn show_the_page(&mut self) {
+        self.history_view = None;
+        self.source = None;
     }
 
     fn now(ui: &Ui) -> f64 {
@@ -337,7 +351,7 @@ impl App {
 
         // App-wide shortcuts, before the editor sees the keys.
         for cmd in commands::ALL.into_iter().filter(|c| c.is_app()) {
-            if cmd.keys().is_some_and(|sc| consume_exact(ui, &sc)) {
+            if cmd.all_keys().any(|sc| consume_exact(ui, &sc)) {
                 self.run_app_command(cmd);
             }
         }
@@ -380,14 +394,23 @@ impl App {
             if self.renaming.is_none() {
                 ui.ctx().request_repaint();
             }
+        } else if self.goal.is_some() {
+            self.goal_bar(ui);
+            if self.goal.is_none() {
+                ui.ctx().request_repaint();
+            }
         } else {
             self.banner(ui);
         }
+        self.view.focus_mode = self.values.focus_mode;
+        self.view.typewriter = self.values.typewriter;
         CentralPanel::default()
             .frame(Frame::NONE.fill(tokens.page_bg))
             .show(ui, |ui| {
                 if let Some(h) = &mut self.history_view {
                     h.show_changes(ui, &tokens, self.view.editor.doc());
+                } else if self.source.is_some() {
+                    self.show_source(ui, &tokens);
                 } else if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
                     self.view.desk.clone_from(&self.desk);
@@ -481,12 +504,13 @@ impl App {
         if let Some(e) = self.session.as_ref().and_then(Session::history_error) {
             view.set_error(format!("{}: {e}", tr("The last version couldn't be kept")));
         }
+        self.source = None;
         Some(self.history_view.insert(view))
     }
 
     pub(crate) fn apply_property_change(&mut self, change: Change, now: f64) {
         // It changes the page, so show it.
-        self.history_view = None;
+        self.show_the_page();
         let ed = &mut self.view.editor;
         let result = match &change {
             Change::Set(key, value) => ed.set_property(key, value, now),
@@ -508,6 +532,9 @@ impl App {
         match cmd {
             Command::Palette => self.palette.open(),
             Command::Settings => self.settings.open(),
+            Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
+            Command::SourceView => self.toggle_source(),
+            Command::WordGoal => self.ask_goal(),
             Command::NewDocument => self.new_document(),
             Command::ChooseLibrary => self.choose_library(),
             Command::RenameDocument | Command::TrashDocument | Command::ToggleFavourite => {
@@ -585,7 +612,7 @@ impl App {
             Some(Item::Command(cmd)) if cmd.is_app() => self.run_app_command(cmd),
             Some(Item::Command(cmd)) => {
                 // Editing commands act on the page, so show it.
-                self.history_view = None;
+                self.show_the_page();
                 self.view.focus();
                 if self.has_doc {
                     self.view.run_command(ui.ctx(), cmd, now);
@@ -635,6 +662,7 @@ impl App {
                             None => format!("{n} {what}"),
                         };
                         ui.label(text(all.words, selected.map(|c| c.words), tr("words")));
+                        self.goal_status(ui, all.words);
                         ui.separator();
                         ui.label(text(all.chars, selected.map(|c| c.chars), tr("characters")))
                             .on_hover_text(tr("Spaces included"));
@@ -771,7 +799,7 @@ impl eframe::App for App {
     }
 }
 
-fn prop_error(e: &feuillet_core::props::PropError) -> &'static str {
+pub(crate) fn prop_error(e: &feuillet_core::props::PropError) -> &'static str {
     use feuillet_core::props::PropError;
     match e {
         PropError::Unrecognised => tr("The properties of this file can't be edited here."),
@@ -781,6 +809,7 @@ fn prop_error(e: &feuillet_core::props::PropError) -> &'static str {
         PropError::Delimiter => {
             tr("A line of three dashes or dots would end the properties early.")
         }
+        PropError::NotANumber => tr("A word goal is a number, such as 1500."),
     }
 }
 

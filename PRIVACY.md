@@ -11,7 +11,7 @@ usage statistics or crash reports.
 ## Your documents
 
 Each document is a single `.md` file in a folder you chose. Everything that belongs to the document, including
-its properties (front matter such as title, tags, language and bibliography), is written in that file.
+its properties (front matter such as title, tags, language, bibliography and word goal), is written in that file.
 Images you insert, paste or drop into a document are copied into an `attachments/` folder next to it, under
 their own name (with a number when another file has it), and a pasted bitmap as `image.png`; an image already in
 the document's folder is used where it is. Each copy is written under a hidden temporary name first, like a
@@ -77,7 +77,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme, whether spelling is checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Preferences | Your settings (the theme, whether focus and typewriter modes are on, whether spelling is checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |

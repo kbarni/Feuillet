@@ -285,7 +285,7 @@ impl App {
         let action = self.outline.show(ui, self.view.editor.doc(), caret);
         if action.is_some() {
             // These act on the page, so show it.
-            self.history_view = None;
+            self.show_the_page();
         }
         match action {
             Some(outline::Action::Go(block)) => self.view.go_to_block(block),

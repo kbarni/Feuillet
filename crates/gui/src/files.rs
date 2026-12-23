@@ -256,7 +256,7 @@ impl App {
 }
 
 /// Selects the whole text of a field, so typing replaces it.
-fn select_all(ui: &Ui, id: egui::Id, text: &str) {
+pub(crate) fn select_all(ui: &Ui, id: egui::Id, text: &str) {
     use egui::text::{CCursor, CCursorRange};
     let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
     let end = CCursor::new(text.chars().count());

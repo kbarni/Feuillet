@@ -187,7 +187,7 @@ impl App {
 
     /// Opens a document (or stays in the open one) at a place found by a search or a link.
     pub(crate) fn open_place(&mut self, place: &Place) {
-        self.history_view = None;
+        self.show_the_page();
         if self.path().unwrap_or(Path::new("")) == place.path {
             self.leave_place();
         } else if !self.open(&place.path) {

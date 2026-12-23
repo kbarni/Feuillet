@@ -165,7 +165,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   command table with its shortcuts is `core::keymap`; `gui/src/commands.rs` translates it to egui's keys. The library folder is chosen with `Ctrl+O`; documents are
   renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
-  `gui/src/settings.rs`) has four sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`), Spelling, Typography and Writing assistant; new
+  `gui/src/settings.rs`) has five sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`), Page (focus and typewriter modes), Spelling, Typography and Writing assistant; new
   settings go there. Not built: the automatic merge of external
   changes, moving a document to another folder, renaming or deleting folders. The left sidebar has four tabs, one
   at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its
@@ -189,13 +189,17 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `gui/src/editor/spelling.rs`; `Ctrl+.` corrects, `F7` goes to the next mistake); the user's words are in
   `store::words`. Not built: grammar checks. French typography while typing (« », no-break spaces, ’, …, dashes) is
   `core::typography`; the GUI gives it the document's language and the user's options.
+  While writing: focus mode (`F8`) and typewriter mode (`Shift+F8`), both in `gui/src/editor/mod.rs`; the Markdown
+  source, read-only (`Ctrl+/`, `gui/src/source.rs`, its syntax found by `md::source`); a word goal, the property
+  `word-goal` (`core::props`, `gui/src/goal.rs`).
   The terminal front end (`crates/tui`, binary `feuillet-tui`): the whole editor, library, palette, links,
   search, history, properties, spelling, export and import, on the same `core`, `store` and `proof`. `main.rs`
   owns the terminal; the rest takes key events and draws into a buffer. `page.rs` is the page, `panel.rs` the sidebar's tabs (its Folder tab in `files.rs`), `layout.rs` lays
   a block out in cells, `lists.rs` holds everything that opens over the page, `keys.rs` the terminal's own keys
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
   pictures as their name and formulas as LaTeX, and pastes only text (read as Markdown). Not built there: dragging
-  blocks, editing properties as YAML, syntax colours in code, the writing assistant.
+  blocks, editing properties as YAML, syntax colours in code, the writing assistant, focus and typewriter
+  modes, the Markdown source.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
   earlier text in the version history. The writing assistant (`crates/ai`, `gui/src/assistant.rs`): the server in

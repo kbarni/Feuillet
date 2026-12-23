@@ -149,6 +149,7 @@ pub enum Ask {
     Note(String),
     NewProperty,
     Property(String, Value),
+    WordGoal,
     /// The language of documents that don't say theirs.
     Language,
 }
@@ -305,6 +306,7 @@ fn property_error(e: &PropError) -> &'static str {
         PropError::Delimiter => {
             tr("A line of three dashes or dots would end the properties early.")
         }
+        PropError::NotANumber => tr("A word goal is a number, such as 1500."),
     }
 }
 
@@ -397,6 +399,7 @@ impl App {
         let on_document = matches!(
             cmd,
             Command::ToggleBacklinks
+                | Command::WordGoal
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::History
@@ -432,6 +435,16 @@ impl App {
                 self.open_list(&title, true, List::Search(vec![]));
             }
             Command::Settings => self.open_list(tr("Settings"), false, List::Settings),
+            Command::WordGoal => {
+                let goal = self.page.editor.word_goal();
+                let text = goal.map_or_else(String::new, |n| n.to_string());
+                self.ask(
+                    tr("Words to write"),
+                    text,
+                    tr("Empty: no goal"),
+                    Ask::WordGoal,
+                );
+            }
             Command::History => self.open_history(),
             Command::DeleteHistory => {
                 let text =
@@ -1418,6 +1431,10 @@ impl App {
                 let set = ed.set_property(key, &value, now);
                 set.map_err(|e| property_error(&e).to_owned())?;
                 self.show_property(key);
+            }
+            Ask::WordGoal => {
+                let set = ed.set_word_goal(text, now);
+                return set.map_err(|e| property_error(&e).to_owned());
             }
             Ask::Language => {
                 let tag = text.trim();

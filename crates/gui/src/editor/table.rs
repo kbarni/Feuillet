@@ -417,7 +417,7 @@ pub fn paint_front(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &
     }
     if let Some(c) = &t.caption {
         painter.galley(at + c.at, Arc::clone(&c.galley), tokens.muted);
-        super::math::paint(painter, at + c.at, c, tokens);
+        super::math::paint(painter, at + c.at, c, None, tokens);
     }
 }
 

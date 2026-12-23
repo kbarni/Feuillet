@@ -273,6 +273,16 @@ impl Tokens {
         }
     }
 
+    /// The colour of all of a block's text in focus mode, when the caret is elsewhere: quiet, but readable
+    /// behind any mark, so a block with highlighted text is a little stronger.
+    pub fn aside(&self, highlighted: bool) -> Color32 {
+        if highlighted {
+            self.text.lerp_to_gamma(self.muted, 0.4)
+        } else {
+            self.muted
+        }
+    }
+
     pub fn accent(&self, family: Family) -> Color32 {
         let i = Family::ALL.iter().position(|f| *f == family);
         self.callouts[i.unwrap_or(0)]
@@ -448,6 +458,12 @@ mod tests {
             for bg in [p.selection, p.highlight, t.find_match, t.find_current] {
                 check("marked text", p.text, bg, 4.5);
             }
+            check(
+                "highlighted text in focus mode",
+                t.aside(true),
+                p.highlight,
+                4.5,
+            );
             check("added text", t.diff_added, t.diff_added_bg, 4.5);
             check("removed text", t.diff_removed, t.diff_removed_bg, 4.5);
             // Selected text differs from the page without counting on its colour.

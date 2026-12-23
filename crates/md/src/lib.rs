@@ -5,6 +5,7 @@
 
 mod containers;
 mod parse;
+pub mod source;
 mod tables;
 mod write;
 

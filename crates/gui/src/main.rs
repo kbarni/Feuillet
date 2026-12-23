@@ -64,6 +64,7 @@ fn main() -> eframe::Result {
             app.html_clipboard = feuillet_gui::editor::HtmlClipboard::System;
             app.desk = feuillet_gui::editor::Desk::System;
             app.trash = feuillet_store::move_to_trash;
+            app.set_spelling(feuillet_gui::spelling::Places::system());
             app.web = Some(feuillet_gui::web::Web::default());
             Ok(Box::new(app))
         }),

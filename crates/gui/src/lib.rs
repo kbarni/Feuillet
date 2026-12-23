@@ -19,5 +19,6 @@ pub mod search;
 pub mod session;
 pub mod settings;
 pub mod sidebar;
+pub mod spelling;
 pub mod theme;
 pub mod web;

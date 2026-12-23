@@ -207,15 +207,7 @@ fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>,
 
 /// The document's language (`lang:` in the front matter), when it is a plain language tag.
 fn lang(doc: &Document) -> Option<String> {
-    let props = feuillet_core::props::properties(doc.front_matter.as_deref());
-    match &props.iter().find(|p| p.key == "lang")?.value {
-        feuillet_core::props::Value::Text(t)
-            if !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') =>
-        {
-            Some(t.to_ascii_lowercase())
-        }
-        _ => None,
-    }
+    feuillet_core::props::language(doc.front_matter.as_deref())
 }
 
 /// Reads a file in `format` into a new document.

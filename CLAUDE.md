@@ -165,7 +165,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (`commands.rs`). The library folder is chosen with `Ctrl+O`; documents are
   renamed (`F2`, with their versions and the links to them: `store::relink`), moved to the trash and made
   favourites from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
-  `gui/src/settings.rs`) has one section, Interface, with the theme; new settings go there. Not built: the automatic merge of external
+  `gui/src/settings.rs`) has two sections, Interface (the theme) and Spelling; new settings go there. Not built: the automatic merge of external
   changes, moving a document to another folder, renaming or deleting folders. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `commands.rs` with its shortcut and every library document;
   find and replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
@@ -180,12 +180,15 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (`crates/interop`, craft-libs at one pinned commit; `gui/src/interop.rs` for the dialogs); PDF export with
   typst (`interop/src/pdf.rs`, design §5.6); ODT, HTML, EPUB and LaTeX export, with cross-references, notes and
   captions worked out in `interop/src/refs.rs`.
+  Spelling (`crates/proof`, on the system's Hunspell dictionaries with `spellbook`; `gui/src/spelling.rs`,
+  `gui/src/editor/spelling.rs`; `Ctrl+.` corrects, `F7` goes to the next mistake); the user's words are in
+  `store::words`. Not built: grammar checks.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
   earlier text in the version history. Not built: the writing assistant (`ai`).
 - **Repository:** https://github.com/kbarni/Feuillet, default branch `main`. `LICENSE` is the GPL-3.0 text.
 - **Layout:** Cargo workspace at the repository root, crates in `crates/` named `feuillet-<crate>`. Today:
-  `core`, `md`, `math`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the
+  `core`, `md`, `math`, `proof`, `store`, `interop`, `cli` (binary `feuillet-cli`) and `gui` (binary `feuillet`); the
   others of design §5.2 come with their
   milestones. Shared lints and dependency versions are in the root `Cargo.toml` (`unsafe_code = "forbid"`).
   eframe uses the glow (OpenGL) renderer, not wgpu, to keep the binary small; the release profile strips
@@ -198,6 +201,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `feuillet-cli mcp --library DIR` as its MCP server.
 - **Checks:** besides rule 42, `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or
   `.pdf`, `.odt`, `.html`, `.tex`) exports a file as Feuillet would (and `-- IN.docx` prints what it imports as);
+  `cargo run --release -p feuillet-proof --example check -- fr FILE.md` prints the words the installed
+  dictionary doesn't know (`suggest` after it: with corrections);
   `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU

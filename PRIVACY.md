@@ -51,6 +51,11 @@ computer (an absolute path, or one that leads out of these folders) is not looke
 *Show it this time*, and that lasts until you close the document. Decoded images are kept in memory only.
 *Open* and *Show in folder* in an image's properties hand its file or folder to your system's default program.
 
+Spelling is checked inside Feuillet, with the Hunspell dictionaries installed on your computer and those you put
+in the `dictionaries` folder inside the config folder. Feuillet reads them and never changes or downloads them.
+The words of your documents are looked up in memory only. The words you add are kept in `dictionary.txt` until
+you remove them in the settings; the words you ignore are forgotten when you quit.
+
 Keep in mind:
 
 - Pasted images keep any metadata they contain, such as camera details or GPS location in a photo.
@@ -67,8 +72,8 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
-| Custom dictionary | Words you added to the spelling dictionary | config |
+| Preferences | Your settings (the theme, whether spelling is checked and in which language), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | View state | For each document: scroll position, cursor, folded blocks | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 | Logs | Rotating diagnostic logs: errors and timings, no document text | data |
@@ -126,7 +131,8 @@ Quit Feuillet first.
   it.
 - **Logs:** delete the `logs` folder inside the data folder.
 - **Preferences and dictionary:** delete the config folder. Feuillet starts as on first launch. On macOS this
-  folder is also the data folder: delete only `prefs.txt` and the dictionary in it to keep the version history.
+  folder is also the data folder: delete only `prefs.txt` and `dictionary.txt` in it to keep the version history.
+  Dictionaries you put in its `dictionaries` folder are deleted with it.
 
 Deleting Feuillet's data never touches your documents, their attachments, or copies you have shared or
 synced. Information written into a document, such as its properties, stays in the document.

@@ -419,3 +419,66 @@ fn questions_follow_each_other() -> Res {
     assert_eq!(b.text(), TWO);
     Ok(())
 }
+
+#[test]
+fn suggestions_are_taken_one_by_one_or_all_together() -> Res {
+    let (address, _seen) = serve(Duration::ZERO)?;
+    let md = "Le chta dort, un autre chta mange et le chta gris boit.\n\nFin.\n";
+    let mut b = with_server(&[("a.md", md)], &address)?;
+    b.alt('g');
+    b.until(|b| b.shows("Accept all"));
+    b.key(KeyCode::Down);
+    b.key(KeyCode::Char(' '));
+    assert!(
+        b.shows("› [ ]") && b.shows("Accept 2 of 3"),
+        "{}",
+        b.screen()
+    );
+    b.key(KeyCode::Enter);
+    let two = "Le chat dort, un autre chta mange et le chat gris boit.\n\nFin.\n";
+    assert_eq!(b.text(), two);
+    b.ctrl('z');
+    assert_eq!(b.text(), md, "one undo step");
+
+    // None, then the last one with the mouse.
+    b.alt('g');
+    b.until(|b| b.shows("Accept all"));
+    b.key(KeyCode::Char('a'));
+    b.key(KeyCode::Enter);
+    assert!(b.shows("Accept 0 of 3"), "there is nothing to accept");
+    assert_eq!(b.text(), md);
+    let screen = b.screen();
+    let rows = screen
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("[ ]"));
+    let (y, line) = rows.last().ok_or("a suggestion")?;
+    let x = line.split("[ ]").next().map_or(0, |l| l.chars().count());
+    b.click(u16::try_from(x)? + 1, u16::try_from(y)?);
+    b.key(KeyCode::Enter);
+    assert_eq!(b.text(), md.replace("chta gris", "chat gris"));
+    b.ctrl('z');
+
+    b.alt('g');
+    b.until(|b| b.shows("Accept all"));
+    b.key(KeyCode::Enter);
+    assert_eq!(b.text(), md.replace("chta", "chat"));
+    Ok(())
+}
+
+#[test]
+fn the_suggestion_the_arrows_are_on_is_always_in_view() -> Res {
+    let (address, _seen) = serve(Duration::ZERO)?;
+    let md: String = (0..40).map(|i| format!("mot{i} chta, ")).collect();
+    let mut b = with_server(&[("a.md", &format!("{md}fin.\n\nSuite.\n"))], &address)?;
+    b.alt('g');
+    b.until(|b| b.shows("Accept all"));
+    for i in 0..39 {
+        assert!(b.shows("› [x]"), "{i}: {}", b.screen());
+        b.key(KeyCode::Down);
+    }
+    assert!(b.shows("› [x]") && b.shows("fin."), "{}", b.screen());
+    b.key(KeyCode::Home);
+    assert!(b.shows("› [x]") && b.shows("mot0 "), "{}", b.screen());
+    Ok(())
+}

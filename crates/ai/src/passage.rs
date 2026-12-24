@@ -7,6 +7,7 @@
 //! so it can't lose a note or change what the document is made of. Only an idea being developed can get more
 //! paragraphs, which follow its own.
 
+use crate::suggestions::Suggestions;
 use crate::task::Task;
 use feuillet_core::inline::{self, Token};
 use feuillet_core::text::{byte_of, char_len};
@@ -17,44 +18,44 @@ pub(crate) const OPEN: char = '\u{27e6}';
 pub(crate) const CLOSE: char = '\u{27e7}';
 
 /// Some text with its marks.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Rich {
-    text: String,
-    spans: Vec<Span>,
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Rich {
+    pub(crate) text: String,
+    pub(crate) spans: Vec<Span>,
 }
 
 impl Rich {
-    fn slice(text: &str, marks: &[Span], from: usize, to: usize) -> Rich {
+    pub(crate) fn slice(text: &str, marks: &[Span], from: usize, to: usize) -> Rich {
         Rich {
             text: text[byte_of(text, from)..byte_of(text, to)].to_owned(),
             spans: spans::extract(marks, from, to),
         }
     }
 
-    fn push(&mut self, other: &Rich) {
+    pub(crate) fn push(&mut self, other: &Rich) {
         self.spans = spans::concat(&self.spans, char_len(&self.text), &other.spans);
         self.text.push_str(&other.text);
     }
 
-    fn paragraph(&self) -> NewBlock {
+    pub(crate) fn paragraph(&self) -> NewBlock {
         NewBlock::new(BlockKind::Paragraph, self.text.clone()).spans(self.spans.clone())
     }
 }
 
 /// The part of a block that is sent.
 #[derive(Clone, Debug)]
-struct Piece {
+pub(crate) struct Piece {
     block: BlockId,
     kind: BlockKind,
     from: usize,
     to: usize,
-    was: Rich,
+    pub(crate) was: Rich,
 }
 
 /// The part of a document a command works on.
 #[derive(Clone, Debug)]
 pub struct Passage {
-    pieces: Vec<Piece>,
+    pub(crate) pieces: Vec<Piece>,
     /// What the numbers in brackets stand for.
     elements: Vec<Rich>,
     /// What the numbered addresses stand for.
@@ -65,7 +66,7 @@ pub struct Passage {
     /// One block, or paragraphs that follow each other: more of them can follow.
     grows: bool,
     /// The blocks a change can replace by others of any kind; empty when it can only reword them.
-    blocks: Vec<NewBlock>,
+    pub(crate) blocks: Vec<NewBlock>,
     /// All of the document, to be read.
     document: bool,
 }
@@ -84,10 +85,10 @@ const EMPTY: Passage = Passage {
 
 /// An answer, ready to take the place of the passage.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rewrite(New);
+pub struct Rewrite(pub(crate) New);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum New {
+pub(crate) enum New {
     /// A text for each block of it, then those to add.
     Texts(Vec<Rich>),
     /// Blocks instead of its own.
@@ -514,6 +515,11 @@ impl Passage {
         }
     }
 
+    /// What the answer changes, to be taken whole or in part.
+    pub fn suggestions(&self, task: Task, rewrite: Rewrite) -> Suggestions {
+        Suggestions::new(self, task, rewrite)
+    }
+
     /// Whether the passage is still in the document as it was sent.
     pub fn is_current(&self, doc: &Document) -> bool {
         if self.shapes() {
@@ -612,13 +618,13 @@ impl Passage {
     }
 }
 
-fn markdown<'a>(texts: impl Iterator<Item = &'a Rich>) -> String {
+pub(crate) fn markdown<'a>(texts: impl Iterator<Item = &'a Rich>) -> String {
     let blocks: Vec<NewBlock> = texts.map(Rich::paragraph).collect();
     feuillet_md::write_blocks(None, &blocks)
 }
 
 /// Blocks in Markdown, without how deep they are in the document.
-fn shown(blocks: &[NewBlock]) -> String {
+pub(crate) fn shown(blocks: &[NewBlock]) -> String {
     let mut blocks = blocks.to_vec();
     for b in &mut blocks {
         b.depth = 0;
@@ -706,7 +712,7 @@ impl Part {
 }
 
 /// Citations: `[@smith2020, p. 3]`.
-fn citations(chars: &[char]) -> Vec<(usize, usize)> {
+pub(crate) fn citations(chars: &[char]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut open = None;
     let mut cites = false;
@@ -727,7 +733,7 @@ fn citations(chars: &[char]) -> Vec<(usize, usize)> {
 }
 
 /// Ranges in order, those that overlap made one.
-fn joined(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+pub(crate) fn joined(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     ranges.sort_unstable();
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (a, z) in ranges {

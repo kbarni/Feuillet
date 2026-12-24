@@ -10,21 +10,21 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use egui::{Align2, Button, Context, Id, Key as KeyName, Modifiers, RichText, Role, TextEdit, Ui};
 use egui::{EventFilter, KeyboardShortcut, Label, Panel, Vec2, WidgetInfo, text::LayoutJob};
 use feuillet_ai::{
-    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Passage, Refused, Rewrite, Server,
-    Task, Trouble, VARIABLE, keyring_trouble,
+    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Passage, Refused, Server,
+    Suggestions, Task, Trouble, VARIABLE, keyring_trouble,
 };
-use feuillet_core::{BlockKind, Mark, NewBlock, text::byte_of};
+use feuillet_core::{BlockKind, Mark, NewBlock, diff::Tag, text::byte_of};
 use feuillet_store::prefs;
 use feuillet_store::session::Page as _;
 
 use crate::app::App;
 use crate::commands::Command;
-use crate::history::{Line, changed_lines, legend, show_lines};
+use crate::history::{Line, legend, show_lines};
 use crate::i18n::tr;
 use crate::theme::{self, Tokens};
 
 const WIDTH: f32 = 560.0;
-/// Lines of a comparison drawn; more on request.
+/// Suggestions drawn; more on request.
 const PAGE: usize = 200;
 
 /// The commands of the toolbar's menu, with their short names.
@@ -118,8 +118,7 @@ enum State {
     Waiting(Receiver<Result<Outcome, Trouble>>),
     Ready {
         answer: Answer,
-        /// Unchanged stretches opened, and how many lines are drawn.
-        opened: HashSet<usize>,
+        /// How many suggestions are drawn.
         limit: usize,
     },
     /// Goes to the panel; the window closes.
@@ -136,11 +135,13 @@ enum Outcome {
 
 #[derive(Debug)]
 struct Answer {
-    rewrite: Rewrite,
-    /// The passage with the answer, in Markdown.
+    suggestions: Suggestions,
+    /// What each one changes, and what a screen reader says of it.
+    lines: Vec<(Vec<Line>, String)>,
+    /// Those to accept: all of them, until the user says otherwise.
+    on: Vec<bool>,
+    /// The passage with the whole answer, in Markdown.
     text: String,
-    /// What it changes; empty when nothing.
-    lines: Vec<Line>,
 }
 
 /// What the user chose in the window.
@@ -439,17 +440,14 @@ impl Run {
             reasoning: (!model_reasoning).then(|| assistant.refused.clone()),
             cancel: self.cancel.clone(),
         };
-        let before = self.passage.before();
         let work = move || {
             Ok(match job.run()? {
                 feuillet_ai::Outcome::Comments(blocks, answer) => {
                     Outcome::Comments(Comments { blocks, answer })
                 }
-                feuillet_ai::Outcome::Rewrite(rewrite, text) => Outcome::Rewrite(Answer {
-                    lines: changed_lines(&before, &text),
-                    rewrite,
-                    text,
-                }),
+                feuillet_ai::Outcome::Rewrite(suggestions, text) => {
+                    Outcome::Rewrite(Answer::new(suggestions, text))
+                }
             })
         };
         self.state = match spawn(ctx, work) {
@@ -465,7 +463,6 @@ impl Run {
                 Ok(Ok(Outcome::Comments(c))) => State::Comments(c),
                 Ok(Ok(Outcome::Rewrite(answer))) => State::Ready {
                     answer,
-                    opened: HashSet::new(),
                     limit: PAGE,
                 },
                 Ok(Err(t)) => State::Failed(t),
@@ -481,9 +478,12 @@ impl Run {
     fn show(&mut self, ui: &mut Ui, tokens: &Tokens, current: bool) -> Option<Choice> {
         let host = self.server.address.host();
         let mut choice = None;
+        let accept;
         let mut buttons: Vec<(&str, Choice)> = Vec::new();
         let left_out = self.passage.leaves_out();
         let (mut asking, mut ready) = (false, true);
+        // The keyboard is on a suggestion; at least one is to be accepted.
+        let (mut focused, mut chosen) = (false, true);
         match &mut self.state {
             State::Asking => {
                 let about = match (self.task, self.passage.is_document()) {
@@ -563,13 +563,24 @@ again for this server.",
                     buttons.push((tr("Ask differently"), Choice::Another));
                 }
             }
-            State::Ready {
-                answer,
-                opened,
-                limit,
-            } => {
+            State::Ready { answer, limit } => {
                 ui.label(format!("{} {host}", tr("Answer of")));
-                legend(ui, tokens, tr("− removed"), tr("+ added"));
+                ui.horizontal(|ui| {
+                    legend(ui, tokens, tr("− removed"), tr("+ added"));
+                    if answer.on.len() > 1 {
+                        let all = answer.on.iter().all(|on| *on);
+                        let name = if all {
+                            tr("Select none")
+                        } else {
+                            tr("Select all")
+                        };
+                        let r = ui.small_button(name);
+                        focused |= r.has_focus();
+                        if r.clicked() {
+                            answer.on.fill(!all);
+                        }
+                    }
+                });
                 egui::Frame::new()
                     .fill(tokens.page_bg)
                     .inner_margin(8.0)
@@ -578,16 +589,18 @@ again for this server.",
                             .max_height(320.0)
                             .show(ui, |ui| {
                                 ui.set_width(WIDTH - 16.0);
-                                let width = WIDTH - 40.0;
-                                let more =
-                                    show_lines(ui, tokens, width, &answer.lines, opened, *limit);
-                                if more && ui.button(tr("Show more changes")).clicked() {
+                                focused |= answer.show(ui, tokens, *limit);
+                                if answer.lines.len() > *limit
+                                    && ui.button(tr("Show more changes")).clicked()
+                                {
                                     *limit += PAGE;
                                 }
                             });
                     });
                 if current {
-                    buttons.push((tr("Accept"), Choice::Accept));
+                    accept = answer.suggestions.accept_name(&answer.on);
+                    chosen = answer.on.contains(&true);
+                    buttons.push((&accept, Choice::Accept));
                 } else {
                     ui.label(tr(
                         "This text has changed since: the answer can only be copied.",
@@ -605,10 +618,17 @@ again for this server.",
             ui.label(RichText::new(note).small());
         }
         ui.add_space(4.0);
-        self.focused = asking;
+        self.focused = asking || focused;
         ui.horizontal(|ui| {
             for (i, (name, c)) in buttons.into_iter().enumerate() {
-                let r = ui.add_enabled(ready || c != Choice::Ask, Button::new(name));
+                let r = {
+                    let enabled = match c {
+                        Choice::Ask => ready,
+                        Choice::Accept => chosen,
+                        _ => true,
+                    };
+                    ui.add_enabled(enabled, Button::new(name))
+                };
                 if i == 0 && std::mem::take(&mut self.focus) {
                     r.request_focus();
                 }
@@ -619,6 +639,59 @@ again for this server.",
             }
         });
         choice
+    }
+}
+
+impl Answer {
+    fn new(suggestions: Suggestions, text: String) -> Self {
+        let lines = suggestions.list.iter().map(|s| {
+            let changed = |tag| {
+                let pieces = s.lines.iter().flatten().filter(|(t, _)| *t == tag);
+                let texts: Vec<&str> = pieces.map(|(_, text)| text.trim()).collect();
+                texts.join(" ")
+            };
+            let (removed, added) = (changed(Tag::Removed), changed(Tag::Added));
+            let mut spoken = Vec::new();
+            for (name, text) in [(tr("removed"), removed), (tr("added"), added)] {
+                if !text.is_empty() {
+                    spoken.push(format!("{name}: {text}"));
+                }
+            }
+            let lines = s.lines.iter().cloned().map(Line::Changed).collect();
+            (lines, spoken.join(", "))
+        });
+        Self {
+            lines: lines.collect(),
+            on: vec![true; suggestions.list.len()],
+            suggestions,
+            text,
+        }
+    }
+
+    /// The suggestions, each with a box to take it or not when there are several. Returns whether one has the
+    /// keyboard.
+    fn show(&mut self, ui: &mut Ui, tokens: &Tokens, limit: usize) -> bool {
+        let mut focused = false;
+        let several = self.on.len() > 1;
+        for ((lines, spoken), on) in self.lines.iter().zip(&mut self.on).take(limit) {
+            ui.horizontal_top(|ui| {
+                let mut width = WIDTH - 40.0;
+                if several {
+                    let r = ui.checkbox(on, "");
+                    let on = *on;
+                    r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, spoken));
+                    if r.gained_focus() {
+                        r.scroll_to_me(None);
+                    }
+                    focused |= r.has_focus();
+                    width -= r.rect.width() + ui.spacing().item_spacing.x;
+                }
+                ui.vertical(|ui| {
+                    show_lines(ui, tokens, width, lines, &mut HashSet::new(), usize::MAX);
+                });
+            });
+        }
+        focused
     }
 }
 
@@ -936,7 +1009,9 @@ impl App {
             Some(Choice::Accept) => {
                 let doc = self.view.editor.doc();
                 if let State::Ready { answer, .. } = &run.state
-                    && let Some(blocks) = run.passage.applied(doc, &answer.rewrite)
+                    && let Some(blocks) = run
+                        .passage
+                        .applied(doc, &answer.suggestions.chosen(&answer.on))
                 {
                     let properties = doc.front_matter.clone();
                     let now = ui.input(|i| i.time);

@@ -207,7 +207,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the
   earlier text in the version history. The writing assistant (`crates/ai`, `gui/src/assistant.rs`): the server in
   the settings, its key in the keyring (`key.rs`), what is sent and how an answer comes back (`passage.rs`), the
-  request (`client.rs`), how much the model is asked to reason for each task (`effort.rs`), the commands and what the model is told (`task.rs`): *Correct grammar and spelling*
+  request (`client.rs`), how much the model is asked to reason for each task (`effort.rs`), the answer as suggestions to take one by one
+  (`suggestions.rs`: words for a correction, sentences or blocks for the rest), the commands and what the model is told (`task.rs`): *Correct grammar and spelling*
   (`Ctrl+Shift+G`), *Reformulate* and *Develop this idea* with a preview, *Ask for a change* (`Ctrl+Shift+A`, in the user's own words: whole blocks can
   become others, `Passage::to_change`), *Ask a question* and *Give feedback on the document* in a side
   panel that is kept nowhere, where questions follow each other (`conversation.rs`). One command from its key to its answer is `ai::Job` (`job.rs`), which both front

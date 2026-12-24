@@ -364,7 +364,7 @@ fn an_idea_is_developed_from_the_palette_as_one_undo_step() -> Res {
     let (address, seen) = serve(Duration::ZERO)?;
     let mut h = open(dir.path(), TWO, Some(&address))?;
     palette(&mut h, "Develop this idea");
-    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    wait(&mut h, "the answer", |h| shown(h, "Accept all"))?;
     assert_eq!(seen.recv()?.1, "Le **chta** dort.");
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(text(&h), "Le chat dort.\nEt plus.\nSuite.");
@@ -493,5 +493,53 @@ fn questions_follow_each_other_beside_the_document() -> Res {
         "after what was said before"
     );
     assert_eq!(text(&h), "Le chta dort.\nSuite.");
+    Ok(())
+}
+
+#[test]
+fn suggestions_are_taken_one_by_one_or_all_together() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, _seen) = serve(Duration::ZERO)?;
+    let md = "Le chta dort, un autre chta mange et le chta gris boit.\n\nFin.\n";
+    let mut h = open(dir.path(), md, Some(&address))?;
+    let correct = |h: &mut H| -> Res {
+        key(h, Key::G, COMMAND);
+        wait(h, "the answer", |h| shown(h, "Accept all"))
+    };
+    let before = text(&h);
+    correct(&mut h)?;
+    let boxes = h.query_all_by_label("removed: chta, added: chat").count();
+    assert_eq!(boxes, 3);
+    // Back from the button to the last one, with the keyboard.
+    let last = h.query_all_by_label("removed: chta, added: chat").last();
+    last.ok_or("a box")?.focus();
+    h.run_steps(3);
+    key(&mut h, Key::Space, Modifiers::NONE);
+    h.get_by_label("Accept 2 of 3").click();
+    h.run_steps(4);
+    let two = "Le chat dort, un autre chat mange et le chta gris boit.\nFin.";
+    assert_eq!(text(&h), two);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(text(&h), before, "one undo step");
+
+    // None, then only the second one.
+    correct(&mut h)?;
+    h.get_by_label("Select none").click();
+    h.run_steps(4);
+    h.get_by_label("Accept 0 of 3").click();
+    h.run_steps(4);
+    assert!(shown(&h, "Accept 0 of 3"), "there is nothing to accept");
+    let second = h.query_all_by_label("removed: chta, added: chat").nth(1);
+    second.ok_or("a second box")?.click();
+    h.run_steps(4);
+    h.get_by_label("Accept 1 of 3").click();
+    h.run_steps(4);
+    let one = "Le chta dort, un autre chat mange et le chta gris boit.\nFin.";
+    assert_eq!(text(&h), one);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+
+    correct(&mut h)?;
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(text(&h), before.replace("chta", "chat"));
     Ok(())
 }

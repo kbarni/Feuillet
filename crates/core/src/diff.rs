@@ -229,6 +229,11 @@ pub fn words(text: &str) -> Vec<&str> {
     text.split_word_bounds().collect()
 }
 
+/// Splits text into sentences, each with the space after it; joined together they are the text again.
+pub fn sentences(text: &str) -> Vec<&str> {
+    text.split_sentence_bounds().collect()
+}
+
 /// The differences between two lists of [`words`], for people to read: two changes with only spaces
 /// between them are one.
 pub fn diff_words(old: &[&str], new: &[&str]) -> Vec<Change> {
@@ -349,10 +354,41 @@ fn changed_words(old: &str, new: &str, out: &mut Vec<(Tag, String)>) {
 
 /// What becomes of the lines (or blocks) of a changed passage, in reading order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
+pub enum Step {
     Edit(usize, usize),
     Insert(usize),
     Remove(usize),
+}
+
+/// Which old item became which new one, in order: those that are the same, and those whose `text`s have
+/// enough in common. The others go, or come.
+pub fn pair<T: Eq + Hash>(old: &[T], new: &[T], text: impl Fn(&T) -> &str) -> Vec<Step> {
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    let end = Change {
+        old: old.len()..old.len(),
+        new: new.len()..new.len(),
+    };
+    for Change { old: a, new: b } in diff(old, new).into_iter().chain([end]) {
+        out.extend((i..a.start).zip(j..b.start).map(|(i, j)| Step::Edit(i, j)));
+        (i, j) = (a.end, b.end);
+        if a.len() * b.len() > MAX_PAIRS {
+            out.extend(a.map(Step::Remove));
+            out.extend(b.map(Step::Insert));
+            continue;
+        }
+        let x: Vec<_> = old[a.clone()]
+            .iter()
+            .map(|t| WordCounts::of(text(t)))
+            .collect();
+        let y: Vec<_> = new[b.clone()]
+            .iter()
+            .map(|t| WordCounts::of(text(t)))
+            .collect();
+        let (from_a, from_b) = (a.start, b.start);
+        out.extend(align(a, b, |i, j| x[i - from_a].likeness(&y[j - from_b])));
+    }
+    out
 }
 
 /// The words of a piece of text, to tell how much two pieces have in common.

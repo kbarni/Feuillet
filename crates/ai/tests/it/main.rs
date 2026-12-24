@@ -4,3 +4,4 @@ mod client;
 mod effort;
 mod passage;
 mod server;
+mod suggestions;

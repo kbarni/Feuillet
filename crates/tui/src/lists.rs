@@ -1145,6 +1145,11 @@ impl App {
                     self.take_item(now);
                 }
             }
+            Some(Overlay::Assistant(run)) => {
+                if let Some(Some(i)) = run.rows.get(row).copied() {
+                    run.choose(i, true);
+                }
+            }
             Some(Overlay::Question(q)) if row < q.buttons.len() => {
                 q.selected = row;
                 self.answer(now);

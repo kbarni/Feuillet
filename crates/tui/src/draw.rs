@@ -16,7 +16,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Widget, Wrap};
 
 use crate::app::App;
-use crate::assistant::{Buttons, feedback_buttons};
+use crate::assistant::{AnswerLine, Buttons, feedback_buttons};
 use crate::field::Field;
 use crate::find::options_text;
 use crate::keys::Act;
@@ -176,7 +176,8 @@ impl App {
                     buttons: &buttons,
                     selected: run.selected,
                 };
-                self.draw_answer(f, &window, &text, &mut run.scroll);
+                let reveal = run.at().filter(|_| std::mem::take(&mut run.reveal));
+                run.rows = self.draw_answer(f, &window, &text, &mut run.scroll, reveal);
                 self.overlay = Some(Overlay::Assistant(run));
             }
             Some(Overlay::Feedback(selected)) => {
@@ -690,22 +691,35 @@ impl App {
 
     // ---- the writing assistant ------------------------------------------------------------------------
 
-    /// An answer, or what is said while there is none. `scroll` stops at the end of the text.
+    /// An answer, or what is said while there is none. `scroll` stops at the end of the text, and moves to
+    /// show the suggestion `reveal`. Returns the suggestion on each line.
     fn draw_answer(
         &mut self,
         f: &mut Frame<'_>,
         window: &Window<'_>,
-        text: &[DiffLine],
+        text: &[AnswerLine],
         scroll: &mut usize,
-    ) {
+        reveal: Option<usize>,
+    ) -> Vec<Option<usize>> {
         let all = f.area();
         let w = 84.min(all.width);
-        let lines: Vec<DiffLine> = text
-            .iter()
-            .flat_map(|l| wrapped_line(l, usize::from(w.saturating_sub(4)).max(1)))
-            .collect();
+        let room = usize::from(w.saturating_sub(4)).max(1);
+        let wrap = |(line, n): &AnswerLine| {
+            let n = *n;
+            wrapped_line(line, room).into_iter().map(move |l| (l, n))
+        };
+        let (lines, rows): (Vec<DiffLine>, Vec<_>) = text.iter().flat_map(wrap).unzip();
         let body = self.draw_window(f, window, column(lines.len()), w);
+        let mine = |n: &Option<usize>| reveal.is_some() && *n == reveal;
+        if let Some(first) = rows.iter().position(mine) {
+            let last = rows.iter().rposition(mine).unwrap_or(first);
+            let height = usize::from(body.height);
+            // Its end, but its start before that.
+            *scroll = (*scroll).max((last + 1).saturating_sub(height)).min(first);
+        }
         draw_compared(f.buffer_mut(), body, &lines, scroll);
+        (self.areas.list, self.areas.list_top) = (body, *scroll);
+        rows
     }
 
     fn draw_feedback(&mut self, f: &mut Frame<'_>, selected: usize) {

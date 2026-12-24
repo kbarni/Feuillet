@@ -8,8 +8,9 @@ use crate::client::{Cancel, Error, Message, ask_for};
 use crate::conversation::Exchange;
 use crate::effort::Refused;
 use crate::key::{Key, KeyStore, VARIABLE};
-use crate::passage::{Passage, Rewrite};
+use crate::passage::Passage;
 use crate::server::{Address, BadAddress, Server};
+use crate::suggestions::Suggestions;
 use crate::task::Task;
 
 /// A request ready to be sent.
@@ -35,7 +36,7 @@ pub struct Job {
 #[derive(Clone, Debug)]
 pub enum Outcome {
     /// For the passage, once accepted; and the passage with it, in Markdown.
-    Rewrite(Rewrite, String),
+    Rewrite(Suggestions, String),
     /// About the document; and the answer as it came, for the questions that follow.
     Comments(Vec<NewBlock>, String),
 }
@@ -92,7 +93,7 @@ impl Job {
         }
         let rewrite = passage.read(task, &answer).map_err(|_| Trouble::Unusable)?;
         let text = passage.after(&rewrite);
-        Ok(Outcome::Rewrite(rewrite, text))
+        Ok(Outcome::Rewrite(passage.suggestions(task, rewrite), text))
     }
 }
 

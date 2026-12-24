@@ -30,7 +30,8 @@ The document above is in [docs/sample](docs/sample): open that folder in Feuille
 
 **A writing assistant, if you want one.** It is off until you set up a server with an OpenAI-compatible API, on your
 computer or elsewhere. It corrects, reformulates, develops an idea, makes the change you describe in your own words, or
-answers questions about the document. It changes nothing before you accept.
+answers questions about the document. It changes nothing before you accept, all of its
+suggestions or only those you choose.
 
 ## Install
 

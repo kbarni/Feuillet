@@ -3,12 +3,13 @@
 //! server's settings. The request is [`feuillet_ai::Job`], on a thread of its own. Without a server, the
 //! commands open its settings and send nothing.
 
+use std::borrow::Cow;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_ai::{
-    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Outcome, Passage, Refused,
-    Rewrite, Server, Task, Trouble, VARIABLE, keyring_trouble,
+    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Outcome, Passage, Refused, Server,
+    Suggestions, Task, Trouble, VARIABLE, keyring_trouble,
 };
 use feuillet_core::diff::Tag;
 use feuillet_core::i18n::tr;
@@ -18,7 +19,7 @@ use feuillet_store::prefs;
 use feuillet_store::session::Page as _;
 
 use crate::app::{App, Wake};
-use crate::lists::{Ask, DiffLine, Item, List, Overlay, Pick, compared};
+use crate::lists::{Ask, DiffLine, Item, List, Overlay, Pick};
 use crate::page::Page;
 
 /// The assistant's keys, and what it said of the open document.
@@ -92,7 +93,15 @@ pub struct Run {
     pub selected: usize,
     /// The first line shown.
     pub scroll: usize,
+    /// The suggestion the arrows are on, and whether the next drawing has to show it.
+    at: usize,
+    pub reveal: bool,
+    /// The suggestion on each line, once cut to the window's width.
+    pub rows: Vec<Option<usize>>,
 }
+
+/// A line of the window, and the suggestion it belongs to.
+pub type AnswerLine = (DiffLine, Option<usize>);
 
 /// Closing the window, or the document, stops the request.
 impl Drop for Run {
@@ -107,11 +116,11 @@ enum State {
     Permission,
     Waiting(Receiver<Result<Outcome, Trouble>>),
     Ready {
-        rewrite: Rewrite,
-        /// The passage with the answer, in Markdown.
+        suggestions: Suggestions,
+        /// Those to accept: all of them, until the user says otherwise.
+        on: Vec<bool>,
+        /// The passage with the whole answer, in Markdown.
         text: String,
-        /// What it changes; empty when nothing.
-        lines: Vec<DiffLine>,
     },
     Failed(Trouble),
 }
@@ -130,16 +139,16 @@ pub enum Choice {
     Forget,
 }
 
-pub type Buttons = Vec<(&'static str, Choice)>;
+pub type Buttons = Vec<(Cow<'static, str>, Choice)>;
 
 /// The buttons under the feedback.
 pub fn feedback_buttons() -> Buttons {
     vec![
-        (tr("Back to the text"), Choice::Close),
-        (tr("Copy it"), Choice::Copy),
-        (tr("Ask something more"), Choice::Ask),
-        (tr("New feedback"), Choice::Again),
-        (tr("Forget it"), Choice::Forget),
+        (tr("Back to the text").into(), Choice::Close),
+        (tr("Copy it").into(), Choice::Copy),
+        (tr("Ask something more").into(), Choice::Ask),
+        (tr("New feedback").into(), Choice::Again),
+        (tr("Forget it").into(), Choice::Forget),
     ]
 }
 
@@ -171,7 +180,9 @@ impl Run {
 
     /// Said under the text.
     pub fn note(&self) -> &'static str {
-        if self.passage.leaves_out() {
+        if self.several().is_some() {
+            tr("↑ ↓ choose a suggestion, Space takes it or leaves it, A all or none.")
+        } else if self.passage.leaves_out() {
             tr("Tables, code, formulas and pictures are not sent.")
         } else {
             ""
@@ -185,30 +196,36 @@ impl Run {
 
     pub fn buttons(&self, current: bool) -> Buttons {
         let another = self.task.is_free();
-        let another = another.then(|| (tr("Ask differently"), Choice::Ask));
+        let another = another.then(|| (tr("Ask differently").into(), Choice::Ask));
         match &self.state {
             State::Permission => {
-                vec![(tr("Send it"), Choice::Send), (tr("Cancel"), Choice::Close)]
+                vec![
+                    (tr("Send it").into(), Choice::Send),
+                    (tr("Cancel").into(), Choice::Close),
+                ]
             }
             // Only Escape: Enter must not be a key the user is about to press when the answer comes.
             State::Waiting(_) => vec![],
             State::Failed(t) if t.is_about_settings() => vec![
-                (tr("Close"), Choice::Close),
-                (tr("Settings"), Choice::Settings),
+                (tr("Close").into(), Choice::Close),
+                (tr("Settings").into(), Choice::Settings),
             ],
             State::Failed(_) => {
-                let close = Some((tr("Close"), Choice::Close));
+                let close = Some((tr("Close").into(), Choice::Close));
                 close.into_iter().chain(another).collect()
             }
-            State::Ready { lines, .. } if lines.is_empty() => {
-                let close = Some((tr("Close"), Choice::Close));
+            State::Ready { suggestions, .. } if suggestions.list.is_empty() => {
+                let close = Some((tr("Close").into(), Choice::Close));
                 close.into_iter().chain(another).collect()
             }
-            State::Ready { .. } => {
-                let accept = current.then(|| (tr("Accept"), Choice::Accept));
+            State::Ready {
+                suggestions, on, ..
+            } => {
+                let accept = suggestions.accept_name(on);
+                let accept = current.then(|| (accept.into(), Choice::Accept));
                 let others = [
-                    (tr("Copy the answer"), Choice::Copy),
-                    (tr("Reject"), Choice::Close),
+                    (tr("Copy the answer").into(), Choice::Copy),
+                    (tr("Reject").into(), Choice::Close),
                 ];
                 accept.into_iter().chain(another).chain(others).collect()
             }
@@ -216,7 +233,42 @@ impl Run {
     }
 
     /// The text of the window.
-    pub fn text(&self, current: bool) -> Vec<DiffLine> {
+    pub fn text(&self, current: bool) -> Vec<AnswerLine> {
+        let State::Ready {
+            suggestions, on, ..
+        } = &self.state
+        else {
+            return self.message().into_iter().map(|l| (l, None)).collect();
+        };
+        if on.is_empty() {
+            return self.message().into_iter().map(|l| (l, None)).collect();
+        }
+        let changed = (!current).then(|| {
+            plain(tr(
+                "This text has changed since: the answer can only be copied.",
+            ))
+        });
+        let mut out: Vec<AnswerLine> = changed.into_iter().map(|l| (l, None)).collect();
+        for (i, (s, on_it)) in suggestions.list.iter().zip(on).enumerate() {
+            for (n, line) in s.lines.iter().enumerate() {
+                let mut line = line.clone();
+                if on.len() > 1 {
+                    let here = if i == self.at { "›" } else { " " };
+                    let mark = match (n, on_it) {
+                        (0, true) => format!("{here} [x] "),
+                        (0, false) => format!("{here} [ ] "),
+                        _ => " ".repeat(6),
+                    };
+                    line.insert(0, (Tag::Same, mark));
+                }
+                out.push((line, Some(i)));
+            }
+        }
+        out
+    }
+
+    /// What is said while there is nothing to choose.
+    fn message(&self) -> Vec<DiffLine> {
         let host = self.server.address.host();
         match &self.state {
             State::Permission => [
@@ -238,19 +290,62 @@ again for this server.",
                 plain(tr("Escape cancels.")),
             ],
             State::Failed(t) => vec![plain(t.message(&host))],
-            State::Ready { lines, .. } if lines.is_empty() => vec![plain(match self.task {
+            State::Ready { .. } => vec![plain(match self.task {
                 Task::Correct => tr("Nothing to correct."),
                 _ => tr("No change proposed."),
             })],
-            State::Ready { lines, .. } => {
-                let changed = (!current).then(|| {
-                    plain(tr(
-                        "This text has changed since: the answer can only be copied.",
-                    ))
-                });
-                changed.into_iter().chain(lines.iter().cloned()).collect()
-            }
         }
+    }
+
+    /// How many suggestions there are, when there is a choice.
+    fn several(&self) -> Option<usize> {
+        match &self.state {
+            State::Ready { on, .. } if on.len() > 1 => Some(on.len()),
+            _ => None,
+        }
+    }
+
+    /// The suggestion the arrows are on.
+    pub fn at(&self) -> Option<usize> {
+        self.several().map(|_| self.at)
+    }
+
+    /// Goes to a suggestion; `take` also takes it, or leaves it.
+    pub fn choose(&mut self, at: usize, take: bool) {
+        let Some(n) = self.several() else {
+            return;
+        };
+        (self.at, self.reveal) = (at.min(n - 1), true);
+        if let State::Ready { on, .. } = &mut self.state
+            && take
+        {
+            on[self.at] = !on[self.at];
+        }
+    }
+
+    /// Takes all of them, or none if they all are.
+    fn choose_all(&mut self) {
+        if let State::Ready { on, .. } = &mut self.state {
+            let all = on.iter().all(|on| *on);
+            on.fill(!all);
+        }
+    }
+
+    /// The keys that choose among several suggestions. Returns whether `code` is one.
+    fn choice_key(&mut self, code: KeyCode) -> bool {
+        let Some(at) = self.at() else {
+            return false;
+        };
+        match code {
+            KeyCode::Up => self.choose(at.saturating_sub(1), false),
+            KeyCode::Down => self.choose(at + 1, false),
+            KeyCode::Home => self.choose(0, false),
+            KeyCode::End => self.choose(usize::MAX, false),
+            KeyCode::Char(' ') => self.choose(at, true),
+            KeyCode::Char('a' | 'A') => self.choose_all(),
+            _ => return false,
+        }
+        true
     }
 
     fn send(
@@ -394,6 +489,9 @@ impl App {
             // "Cancel": the key that ran the command must not send a document by being pressed twice.
             selected: 1,
             scroll: 0,
+            at: 0,
+            reveal: false,
+            rows: Vec::new(),
         };
         if !ask {
             run.send(
@@ -425,19 +523,11 @@ impl App {
                 self.overlay = Some(Overlay::Feedback(0));
                 return true;
             }
-            Ok(Outcome::Rewrite(rewrite, text)) => {
-                let before = run.passage.before();
-                let lines = if before == text {
-                    Vec::new()
-                } else {
-                    compared(&before, &text)
-                };
-                State::Ready {
-                    rewrite,
-                    text,
-                    lines,
-                }
-            }
+            Ok(Outcome::Rewrite(suggestions, text)) => State::Ready {
+                on: vec![true; suggestions.list.len()],
+                suggestions,
+                text,
+            },
             Err(t) => State::Failed(t),
         };
         true
@@ -459,6 +549,11 @@ impl App {
 
     /// Keys while one of the assistant's windows is open. Returns whether one is.
     pub(crate) fn assistant_key(&mut self, k: &KeyEvent, now: f64) -> bool {
+        if let Some(Overlay::Assistant(run)) = &mut self.overlay
+            && run.choice_key(k.code)
+        {
+            return true;
+        }
         let Some((buttons, selected)) = self.assistant_buttons() else {
             return false;
         };
@@ -545,9 +640,18 @@ impl App {
                 );
                 self.overlay = Some(Overlay::Assistant(run));
             }
-            (Choice::Accept, State::Ready { rewrite, .. }) => {
+            (Choice::Accept, State::Ready { on, .. }) if !on.contains(&true) => {
+                self.say(tr("No suggestion is selected: Space selects one."));
+                self.overlay = Some(Overlay::Assistant(run));
+            }
+            (
+                Choice::Accept,
+                State::Ready {
+                    suggestions, on, ..
+                },
+            ) => {
                 let doc = self.page.editor.doc();
-                if let Some(blocks) = run.passage.applied(doc, rewrite) {
+                if let Some(blocks) = run.passage.applied(doc, &suggestions.chosen(on)) {
                     let properties = doc.front_matter.clone();
                     self.page.replace_document(blocks, properties, now);
                     self.page.after_edit();

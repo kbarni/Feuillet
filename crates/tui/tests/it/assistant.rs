@@ -59,6 +59,11 @@ fn free(body: &str, text: &str) -> Option<String> {
     if body.contains("Do what the request asks") {
         let (_, inner) = text.split_once("<text>\\n")?;
         Some(format!("- {}", inner.split_once("\\n</text>")?.0))
+    } else if body.contains("You are a careful translator") {
+        // The same text, and the language asked for.
+        let (_, inner) = text.split_once("<text>\\n")?;
+        let (inner, language) = inner.split_once("\\n</text>\\n\\n")?;
+        Some(format!("{inner} ({language})"))
     } else if body.contains("Answer in the language of the question") {
         Some(format!("Vu : {}", text.rsplit("\\n").next()?))
     } else {
@@ -480,5 +485,30 @@ fn the_suggestion_the_arrows_are_on_is_always_in_view() -> Res {
     assert!(b.shows("› [x]") && b.shows("fin."), "{}", b.screen());
     b.key(KeyCode::Home);
     assert!(b.shows("› [x]") && b.shows("mot0 "), "{}", b.screen());
+    Ok(())
+}
+
+#[test]
+fn a_text_is_translated_to_the_language_typed() -> Res {
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut b = with_server(&[("a.md", TWO)], &address)?;
+    b.command("Translate…");
+    assert!(
+        b.shows("Translate this text to which language?"),
+        "{}",
+        b.screen()
+    );
+    b.key(KeyCode::Enter);
+    assert!(seen.recv_timeout(QUIET).is_err(), "nothing typed");
+    b.type_text("Hongrois\n");
+    b.until(|b| b.shows("Accept"));
+    assert!(b.shows("Another language"), "{}", b.screen());
+    let (_, body) = seen.recv_timeout(LIMIT)?;
+    assert!(sent(&body).ends_with("</text>\\n\\nHongrois"), "{body}");
+    assert_eq!(b.text(), TWO);
+    b.key(KeyCode::Enter);
+    assert_eq!(b.text(), TWO.replace("dort.", "dort. (Hongrois)"));
+    b.ctrl('z');
+    assert_eq!(b.text(), TWO);
     Ok(())
 }

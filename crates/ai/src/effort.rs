@@ -26,7 +26,7 @@ impl Task {
     /// What to ask for, best first; after these, the model's own default.
     fn efforts(self) -> &'static [Effort] {
         match self {
-            Task::Correct | Task::Reformulate => &[Effort::None, Effort::Low],
+            Task::Correct | Task::Reformulate | Task::Translate => &[Effort::None, Effort::Low],
             Task::Develop | Task::Change => &[Effort::Low],
             // They need the whole text understood.
             Task::Feedback | Task::Question => &[],

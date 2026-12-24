@@ -98,6 +98,11 @@ fn free(body: &str, text: &str) -> Option<String> {
     if body.contains("Do what the request asks") {
         let (_, inner) = text.split_once("<text>\\n")?;
         Some(format!("- {}", inner.split_once("\\n</text>")?.0))
+    } else if body.contains("You are a careful translator") {
+        // The same text, and the language asked for.
+        let (_, inner) = text.split_once("<text>\\n")?;
+        let (inner, language) = inner.split_once("\\n</text>\\n\\n")?;
+        Some(format!("{inner} ({language})"))
     } else if body.contains("Answer in the language of the question") {
         Some(format!("Vu : {}", text.rsplit("\\n").next()?))
     } else {
@@ -541,5 +546,39 @@ fn suggestions_are_taken_one_by_one_or_all_together() -> Res {
     correct(&mut h)?;
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(text(&h), before.replace("chta", "chat"));
+    Ok(())
+}
+
+#[test]
+fn a_text_is_translated_to_the_language_typed_then_to_another() -> Res {
+    let dir = tempfile::tempdir()?;
+    let (address, seen) = serve(Duration::ZERO)?;
+    let mut h = open(dir.path(), TWO, Some(&address))?;
+    palette(&mut h, "Translate");
+    let what = "Translate this text to which language?";
+    assert!(field(&h, what).is_focused(), "typing goes to the language");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(seen.recv_timeout(Duration::from_millis(100)).is_err());
+    h.event(Event::Text("Hongrois".to_owned()));
+    h.run_steps(3);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    assert_eq!(
+        seen.recv()?.1,
+        "<text>\\nLe **chta** dort.\\n</text>\\n\\nHongrois"
+    );
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
+
+    h.get_by_label("Another language").click();
+    h.run_steps(4);
+    assert!(field(&h, what).is_focused());
+    h.event(Event::Text(" ancien".to_owned()));
+    h.run_steps(3);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    wait(&mut h, "the answer", |h| shown(h, "Accept"))?;
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(text(&h), "Le chta dort. (Hongrois ancien)\nSuite.");
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(text(&h), "Le chta dort.\nSuite.");
     Ok(())
 }

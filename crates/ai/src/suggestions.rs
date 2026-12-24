@@ -97,6 +97,11 @@ impl Suggestions {
             (Vec::new(), None)
         } else if task == Task::Correct {
             (self.words(was, new), None)
+        } else if task == Task::Translate {
+            // Words of two languages have nothing to compare, and half a paragraph translated is no use.
+            let mut parts = Vec::new();
+            self.replaced((was.clone(), new.clone()), &mut parts);
+            (parts, None)
         } else {
             let (parts, gap) = self.sentences(was, new);
             (parts, Some(gap))

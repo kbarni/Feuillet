@@ -167,10 +167,10 @@ and the name of a model in the settings. The server can run on your own computer
 belong to a provider you choose.
 
 - **When:** only when you run one of its commands: *Correct grammar and spelling*, *Reformulate*, *Develop this
-  idea*, *Ask for a change*, *Ask a question* or *Give feedback on the document*. One command is one request; if the server refuses what the
+  idea*, *Translate*, *Ask for a change*, *Ask a question* or *Give feedback on the document*. One command is one request; if the server refuses what the
   request says about reasoning, the same request is sent to it again without that, twice at most. Setting up the server sends nothing.
 - **What is sent:** the text selected, or the paragraph the cursor is in (for feedback, and for a question when
-  nothing is selected, the text of the whole document); what you type as a request or a question, and with a question that
+  nothing is selected, the text of the whole document); what you type as a request, a question or the language to translate to, and with a question that
   follows others, those questions and their answers; the document's language (`fr`); the name
   of the model; Feuillet's instructions to the model, and how much it should reason (unless you leave that to the
   model in the settings); and your key, if the server has one. In that text, the

@@ -28,10 +28,11 @@ const WIDTH: f32 = 560.0;
 const PAGE: usize = 200;
 
 /// The commands of the toolbar's menu, with their short names.
-pub(crate) const ON_SELECTION: [(Command, &str); 5] = [
+pub(crate) const ON_SELECTION: [(Command, &str); 6] = [
     (Command::AssistantCorrect, "Correct grammar and spelling"),
     (Command::AssistantReformulate, "Reformulate"),
     (Command::AssistantDevelop, "Develop this idea"),
+    (Command::AssistantTranslate, "Translate…"),
     (Command::AssistantChange, "Ask for a change…"),
     (Command::AssistantQuestion, "Ask a question…"),
 ];
@@ -52,6 +53,7 @@ impl Assist {
             Command::AssistantCorrect => Some(Task::Correct),
             Command::AssistantReformulate => Some(Task::Reformulate),
             Command::AssistantDevelop => Some(Task::Develop),
+            Command::AssistantTranslate => Some(Task::Translate),
             Command::AssistantFeedback => Some(Task::Feedback),
             Command::AssistantChange => Some(Task::Change),
             Command::AssistantQuestion => Some(Task::Question),
@@ -481,6 +483,11 @@ impl Run {
         let accept;
         let mut buttons: Vec<(&str, Choice)> = Vec::new();
         let left_out = self.passage.leaves_out();
+        let another = match self.task {
+            Task::Change => Some(tr("Ask differently")),
+            Task::Translate => Some(tr("Another language")),
+            _ => None,
+        };
         let (mut asking, mut ready) = (false, true);
         // The keyboard is on a suggestion; at least one is to be accepted.
         let (mut focused, mut chosen) = (false, true);
@@ -493,6 +500,7 @@ impl Run {
                     (Task::Question, false) => {
                         tr("About the selected text. What do you want to know?")
                     }
+                    (Task::Translate, _) => tr("Translate this text to which language?"),
                     _ if self.passage.text().is_empty() => tr("What should be written here?"),
                     _ => tr("What should be changed in this text?"),
                 };
@@ -518,7 +526,12 @@ impl Run {
                 }
                 let to = format!("{} {host}. {}", tr("Sent to"), tr("Shift+Enter: new line."));
                 ui.label(RichText::new(to).small());
-                buttons = vec![(tr("Ask"), Choice::Ask), (tr("Cancel"), Choice::Close)];
+                let ask = if self.task == Task::Translate {
+                    tr("Translate")
+                } else {
+                    tr("Ask")
+                };
+                buttons = vec![(ask, Choice::Ask), (tr("Cancel"), Choice::Close)];
             }
             State::Permission => {
                 ui.label(format!(
@@ -545,8 +558,8 @@ again for this server.",
             State::Failed(t) => {
                 ui.label(t.message(&host));
                 buttons.push((tr("Close"), Choice::Close));
-                if self.task == Task::Change {
-                    buttons.push((tr("Ask differently"), Choice::Another));
+                if let Some(another) = another {
+                    buttons.push((another, Choice::Another));
                 }
                 if t.is_about_settings() {
                     buttons.push((tr("Settings"), Choice::Settings));
@@ -559,8 +572,8 @@ again for this server.",
                 };
                 ui.label(format!("{host}: {nothing}"));
                 buttons = vec![(tr("Close"), Choice::Close)];
-                if self.task == Task::Change {
-                    buttons.push((tr("Ask differently"), Choice::Another));
+                if let Some(another) = another {
+                    buttons.push((another, Choice::Another));
                 }
             }
             State::Ready { answer, limit } => {
@@ -606,8 +619,8 @@ again for this server.",
                         "This text has changed since: the answer can only be copied.",
                     ));
                 }
-                if self.task == Task::Change {
-                    buttons.push((tr("Ask differently"), Choice::Another));
+                if let Some(another) = another {
+                    buttons.push((another, Choice::Another));
                 }
                 buttons.push((tr("Copy the answer"), Choice::Copy));
                 buttons.push((tr("Reject"), Choice::Close));

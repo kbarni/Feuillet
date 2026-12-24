@@ -89,6 +89,7 @@ fn quick_tasks_reason_less_than_those_about_the_whole_text() -> Res {
     for (task, effort) in [
         (Task::Correct, "none"),
         (Task::Reformulate, "none"),
+        (Task::Translate, "none"),
         (Task::Develop, "low"),
         (Task::Change, "low"),
         (Task::Question, "default"),

@@ -196,7 +196,12 @@ impl Run {
 
     pub fn buttons(&self, current: bool) -> Buttons {
         let another = self.task.is_free();
-        let another = another.then(|| (tr("Ask differently").into(), Choice::Ask));
+        let name = if self.task == Task::Translate {
+            tr("Another language")
+        } else {
+            tr("Ask differently")
+        };
+        let another = another.then(|| (name.into(), Choice::Ask));
         match &self.state {
             State::Permission => {
                 vec![
@@ -401,6 +406,7 @@ impl App {
             Command::AssistantCorrect => Task::Correct,
             Command::AssistantReformulate => Task::Reformulate,
             Command::AssistantDevelop => Task::Develop,
+            Command::AssistantTranslate => Task::Translate,
             Command::AssistantFeedback => Task::Feedback,
             Command::AssistantChange => Task::Change,
             Command::AssistantQuestion => Task::Question,
@@ -431,6 +437,7 @@ impl App {
         let about = match (task, passage.is_document()) {
             (Task::Question, true) => tr("About the whole document. What do you want to know?"),
             (Task::Question, false) => tr("About the selected text. What do you want to know?"),
+            (Task::Translate, _) => tr("Translate this text to which language?"),
             _ if passage.text().is_empty() => tr("What should be written here?"),
             _ => tr("What should be changed in this text?"),
         };
@@ -441,7 +448,12 @@ impl App {
     /// What was typed for a free task.
     pub(crate) fn send_request(&mut self, task: Task, text: &str) -> Result<(), String> {
         if text.trim().is_empty() {
-            return Err(tr("Type what you want to ask.").to_owned());
+            let missing = if task == Task::Translate {
+                tr("Type the name of a language.")
+            } else {
+                tr("Type what you want to ask.")
+            };
+            return Err(missing.to_owned());
         }
         self.start_assistant(task, text.trim());
         Ok(())

@@ -198,3 +198,24 @@ fn an_answer_that_changes_nothing_has_no_suggestion() -> Res {
     assert!(c.suggestions.list.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_translation_is_taken_by_paragraphs_and_keeps_links_and_formulas() -> Res {
+    let md =
+        "Le **chat** dort. Il pleut.\n\n## Une note\n\nVoir $x^2$ et la [note](n.md).\n\nParis.\n";
+    let answer = "The **cat** sleeps. It rains.\n\nA note\n\nSee ⟦1⟧ and the [note](#1).\n\nParis.";
+    let c = Case::new(Task::Translate, md, answer)?;
+    assert_eq!(c.suggestions.list.len(), 3, "{:?}", c.shown());
+    assert_eq!(
+        c.shown()[0],
+        "[Le **chat** dort. Il pleut.]/{The **cat** sleeps. It rains.}"
+    );
+    assert_eq!(c.only(1)?, md.replace("Une note", "A note"));
+    assert_eq!(
+        c.only(2)?,
+        md.replace("Voir $x^2$ et la [note]", "See $x^2$ and the [note]")
+    );
+    let lost = answer.replace("⟦1⟧", "it");
+    assert!(c.passage.read(Task::Translate, &lost).is_err());
+    Ok(())
+}

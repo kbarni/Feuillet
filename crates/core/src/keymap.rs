@@ -135,6 +135,8 @@ pub enum Command {
     AssistantCorrect,
     AssistantReformulate,
     AssistantDevelop,
+    /// It asks for the language first.
+    AssistantTranslate,
     /// The user says in their own words what to change, or asks something about the text.
     AssistantChange,
     AssistantQuestion,
@@ -180,7 +182,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 110] = [
+pub const ALL: [Command; 111] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -208,6 +210,7 @@ pub const ALL: [Command; 110] = [
     Command::AssistantCorrect,
     Command::AssistantReformulate,
     Command::AssistantDevelop,
+    Command::AssistantTranslate,
     Command::AssistantChange,
     Command::AssistantQuestion,
     Command::AssistantFeedback,
@@ -386,6 +389,7 @@ impl Command {
             Command::AssistantCorrect => tr("Correct grammar and spelling (writing assistant)"),
             Command::AssistantReformulate => tr("Reformulate (writing assistant)"),
             Command::AssistantDevelop => tr("Develop this idea (writing assistant)"),
+            Command::AssistantTranslate => tr("Translate… (writing assistant)"),
             Command::AssistantChange => tr("Ask for a change… (writing assistant)"),
             Command::AssistantQuestion => tr("Ask a question… (writing assistant)"),
             Command::AssistantFeedback => tr("Give feedback on the document (writing assistant)"),
@@ -498,6 +502,7 @@ impl Command {
             Command::AssistantChange => ctrl_shift('A'),
             Command::AssistantReformulate
             | Command::AssistantDevelop
+            | Command::AssistantTranslate
             | Command::AssistantQuestion
             | Command::AssistantFeedback => return None,
             Command::FollowLink => alt(Key::Enter),
@@ -563,6 +568,7 @@ impl Command {
             Command::AssistantCorrect
                 | Command::AssistantReformulate
                 | Command::AssistantDevelop
+                | Command::AssistantTranslate
                 | Command::AssistantChange
                 | Command::AssistantQuestion
                 | Command::AssistantFeedback

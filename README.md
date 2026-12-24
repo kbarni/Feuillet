@@ -33,7 +33,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 - Import from Word, ODT and HTML; export to Word, PDF, ODT, HTML, EPUB and LaTeX.
 
 **A writing assistant, if you want one.** It is off until you set up a server with an OpenAI-compatible API, on your
-computer or elsewhere. It corrects, reformulates, develops an idea, makes the change you describe in your own words, or
+computer or elsewhere. It corrects, reformulates, develops an idea, translates, makes the change you describe in your own words, or
 answers questions about the document. It changes nothing before you accept, all of its
 suggestions or only those you choose.
 

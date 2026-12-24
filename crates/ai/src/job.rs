@@ -103,6 +103,7 @@ impl Task {
             Task::Correct => tr("Correct grammar and spelling"),
             Task::Reformulate => tr("Reformulate"),
             Task::Develop => tr("Develop this idea"),
+            Task::Translate => tr("Translate"),
             Task::Feedback => tr("Give feedback on the document"),
             Task::Change => tr("Ask for a change"),
             Task::Question => tr("Ask a question"),

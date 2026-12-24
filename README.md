@@ -7,6 +7,10 @@ is a plain Markdown file in a folder of yours. No account, no server, no telemet
 
 The document above is in [docs/sample](docs/sample): open that folder in Feuillet to try things out.
 
+**Feuillet** began as a hobby project, built mainly to serve my own professional writing needs. Rather than cloning 
+an existing app, it's designed around my 20+ years of experience in research and higher education. It is well suited 
+to long-form, academic, and scientific writing, as well as simple note-taking and wiki building.
+
 ## What it does
 
 **Writing**

@@ -276,13 +276,15 @@ impl Writer<'_> {
                     Some(Align::Right) => Some("right"),
                     _ => None,
                 };
+                // A figure and its caption, or a caption and its table, on the same page.
+                let sticky = if p.keep_next { ", sticky: true" } else { "" };
                 if let Some(align) = align {
-                    // A figure and its caption, on the same page.
-                    let sticky = if p.keep_next { ", sticky: true" } else { "" };
                     let _ = writeln!(
                         self.out,
                         "#block(width: 100%{sticky}, align({align})[{body}])\n"
                     );
+                } else if p.keep_next {
+                    let _ = writeln!(self.out, "#block(width: 100%{sticky})[{body}]\n");
                 } else if !body.is_empty() {
                     let _ = writeln!(self.out, "#[{body}]\n");
                 }
@@ -456,6 +458,7 @@ fn styled(text: &str, f: &Fmt) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use typst::layout::{Frame, FrameItem};
 
     fn para(text: &str) -> FBlock {
         let mut p = Para::default();
@@ -488,5 +491,55 @@ mod tests {
             &Fmt::default(),
         );
         assert_eq!(s, "#\"#set page(width: 1pt) \\\"quoted\\\" \\\\ [x] *y*\"");
+    }
+
+    /// The page each text is first on.
+    fn page_of(doc: &PagedDocument, text: &str) -> Option<usize> {
+        fn holds(frame: &Frame, text: &str) -> bool {
+            frame.items().any(|(_, item)| match item {
+                FrameItem::Group(g) => holds(&g.frame, text),
+                FrameItem::Text(t) => t.text.contains(text),
+                _ => false,
+            })
+        }
+        doc.pages().iter().position(|p| holds(&p.frame, text))
+    }
+
+    #[test]
+    fn a_table_starts_on_the_page_of_its_caption() -> Result<(), Error> {
+        let cell = |text: &str, header| Cell {
+            blocks: vec![para(text)],
+            header,
+            ..Cell::default()
+        };
+        let mut caption = Para {
+            align: Some(Align::Left),
+            keep_next: true,
+            ..Para::default()
+        };
+        caption.push_text("Caption", &Fmt::default());
+        let mut pages = Vec::new();
+        for before in 20..45 {
+            let mut blocks: Vec<FBlock> = (0..before).map(|_| para("line")).collect();
+            blocks.push(FBlock::Para(caption.clone()));
+            blocks.push(FBlock::Table(FTable {
+                rows: (0..5)
+                    .map(|r| vec![cell(if r == 0 { "Head" } else { "Row" }, r == 0)])
+                    .collect(),
+                ..FTable::default()
+            }));
+            let flow = Flow {
+                blocks,
+                ..Flow::default()
+            };
+            let doc = typeset(&flow, &[], None)?;
+            let at = page_of(&doc, "Caption");
+            assert!(at.is_some());
+            assert_eq!(at, page_of(&doc, "Row"), "after {before} lines");
+            pages.push(at);
+        }
+        // The end of the page was in between.
+        assert_ne!(pages.first(), pages.last());
+        Ok(())
     }
 }

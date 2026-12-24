@@ -5,7 +5,7 @@ is a plain Markdown file in a folder of yours. No account, no server, no telemet
 
 ![Feuillet with a document that has a callout, a checklist, a formula, a table and a figure](docs/screenshot.png)
 
-The document above is in [docs/sample](docs/sample): open that folder in Feuillet to try things out.
+The document above is in [docs/sample](docs/sample): open that folder in Feuillet to try things out. It also has a whole scientific article, with its equations, figures and tables: *The probable error of a mean*, by Student (1908).
 
 **Feuillet** began as a hobby project, built mainly to serve my own professional writing needs. Rather than cloning 
 an existing app, it's designed around my 20+ years of experience in research and higher education. It is well suited 

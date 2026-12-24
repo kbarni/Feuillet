@@ -3,6 +3,7 @@
 //! goes through. Changes to the grid are `feuillet_core::TableAction` commands.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use egui::{
@@ -52,6 +53,8 @@ struct CellKey {
     align: Align,
     active: Option<usize>,
     preedit: Option<(usize, String)>,
+    /// The size of its text, as bits.
+    size: u32,
 }
 
 /// A cell's text on as few lines as it can be, and wrapped when its column is narrower.
@@ -62,7 +65,28 @@ struct CellText {
     /// The width of the text, and of its longest word.
     max: f32,
     min: f32,
+    /// The width of its longest number, which stays on one line as long as the page allows.
+    number: f32,
 }
+
+/// What a column needs: for its longest number, for its longest word, and for each cell on one line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Needs {
+    number: f32,
+    word: f32,
+    line: f32,
+}
+
+/// The sizes of the text and of the room around it, relative to the theme's, tried in turn until every
+/// column holds its longest word.
+const SIZES: [(f32, f32); 4] = [(1.0, 1.0), (1.0, 0.6), (0.9, 0.6), (0.8, 0.5)];
+
+/// A word longer than this many times the text's size, such as an address, is broken rather than making
+/// the whole table smaller.
+const LONG_WORD: f32 = 9.0;
+
+/// A cell with where it starts in the block.
+type PlacedCell = (usize, CellKey, CellText);
 
 impl CellText {
     /// Whether the formulas in it are drawn as they were when it was laid out.
@@ -104,61 +128,35 @@ pub fn table_parts(
 ) -> (Vec<Part>, f32, TableLayout) {
     let old = old.map(|o| o.cells).unwrap_or_default();
     let mut cells: HashMap<CellKey, CellText> = HashMap::new();
-    let block = text.block;
-    let chars: Vec<char> = block.text.chars().collect();
-    let grid = table::grid(&block.text);
+    let grid = table::grid(&text.block.text);
     let cols = grid.iter().map(Vec::len).max().unwrap_or(1).max(1);
     let align = |c: usize| t.aligns.get(c).copied().unwrap_or_default();
-    let tokens = text.tokens;
-    let pad = tokens.cell_pad;
 
-    // Every cell on one line, to see how wide its column wants to be.
-    let mut placed: Vec<Vec<(usize, CellKey, CellText)>> = Vec::with_capacity(grid.len());
-    let mut widths = vec![(0.0_f32, 0.0_f32); cols];
-    let mut next_span = 0;
-    for (r, row) in grid.iter().enumerate() {
-        let mut line = Vec::with_capacity(row.len());
-        for (c, cell) in row.iter().enumerate() {
-            // Marks are sorted and stay in their cell.
-            let from = next_span;
-            while block
-                .spans
-                .get(next_span)
-                .is_some_and(|s| s.start < cell.end)
-            {
-                next_span += 1;
-            }
-            let inside = |p: usize| (cell.start..=cell.end).contains(&p);
-            let key = CellKey {
-                text: chars[cell.clone()].iter().collect(),
-                marks: spans::extract(&block.spans[from..next_span], cell.start, cell.end),
-                header: r == 0,
-                align: align(c),
-                active: text.active.filter(|a| inside(*a)).map(|a| a - cell.start),
-                preedit: text
-                    .preedit
-                    .filter(|(p, _)| inside(*p))
-                    .map(|(p, s)| (p - cell.start, s.to_owned())),
-            };
-            let current = |l: &&CellText| l.is_current(text.formulas);
-            let laid = match cells.get(&key).or_else(|| old.get(&key)).filter(current) {
-                Some(l) => l.clone(),
-                None => natural(text, &key),
-            };
-            widths[c].0 = widths[c].0.max(laid.min + 2.0 * pad);
-            widths[c].1 = widths[c].1.max(laid.max + 2.0 * pad);
-            // A number shown in the cell can change without the cell: those are laid out each time.
-            // The one being edited depends on what is wrong in its formula.
-            let keep = key.active.is_none()
-                && !laid.natural.map.atoms().iter().any(|a| numbered(&a.token));
-            if keep {
-                cells.insert(key.clone(), laid.clone());
-            }
-            line.push((cell.start, key, laid));
+    let mut tokens = text.tokens.clone();
+    let mut placed = Vec::new();
+    let mut needs = Vec::new();
+    for (size, room) in SIZES {
+        tokens.body_size = text.tokens.body_size * size;
+        tokens.cell_pad = (text.tokens.cell_pad * room).round();
+        let text = BlockText {
+            tokens: &tokens,
+            ..*text
+        };
+        (placed, needs) = measure(&text, t, &grid, cols, &old, &mut cells);
+        let long = LONG_WORD * tokens.body_size;
+        let least = needs.iter().map(|n| n.word.min(long.max(n.number)).ceil());
+        if least.sum::<f32>() <= width {
+            break;
         }
-        placed.push(line);
     }
-    let widths = fit(&widths, width, tokens.table_min_col);
+    // The caption is as in the other tables.
+    let (caption, refs) = caption(text, t, width, 0.0);
+    let text = &BlockText {
+        tokens: &tokens,
+        ..*text
+    };
+    let pad = tokens.cell_pad;
+    let widths = fit(&needs, width, tokens.table_min_col);
     let mut xs = vec![0.0];
     for w in &widths {
         xs.push(xs[xs.len() - 1] + w);
@@ -166,7 +164,6 @@ pub fn table_parts(
 
     let mut parts = Vec::with_capacity(grid.len() * cols);
     // The caption stands above the grid, as in exports.
-    let (caption, refs) = caption(text, t, width, 0.0);
     let top = caption.as_ref().map_or(0.0, |c| c.area.bottom() + pad);
     let mut ys = vec![top];
     for line in placed {
@@ -217,6 +214,69 @@ pub fn table_parts(
     (parts, height, layout)
 }
 
+/// Every cell on one line, to see what its column needs. Those laid out are kept in `cells`.
+fn measure(
+    text: &BlockText<'_>,
+    t: &Table,
+    grid: &[Vec<Range<usize>>],
+    cols: usize,
+    old: &HashMap<CellKey, CellText>,
+    cells: &mut HashMap<CellKey, CellText>,
+) -> (Vec<Vec<PlacedCell>>, Vec<Needs>) {
+    let block = text.block;
+    let chars: Vec<char> = block.text.chars().collect();
+    let around = 2.0 * text.tokens.cell_pad;
+    let mut placed = Vec::with_capacity(grid.len());
+    let mut needs = vec![Needs::default(); cols];
+    let mut next_span = 0;
+    for (r, row) in grid.iter().enumerate() {
+        let mut line = Vec::with_capacity(row.len());
+        for (c, cell) in row.iter().enumerate() {
+            // Marks are sorted and stay in their cell.
+            let from = next_span;
+            while block
+                .spans
+                .get(next_span)
+                .is_some_and(|s| s.start < cell.end)
+            {
+                next_span += 1;
+            }
+            let inside = |p: usize| (cell.start..=cell.end).contains(&p);
+            let key = CellKey {
+                text: chars[cell.clone()].iter().collect(),
+                marks: spans::extract(&block.spans[from..next_span], cell.start, cell.end),
+                header: r == 0,
+                align: t.aligns.get(c).copied().unwrap_or_default(),
+                active: text.active.filter(|a| inside(*a)).map(|a| a - cell.start),
+                preedit: text
+                    .preedit
+                    .filter(|(p, _)| inside(*p))
+                    .map(|(p, s)| (p - cell.start, s.to_owned())),
+                size: text.tokens.body_size.to_bits(),
+            };
+            let current = |l: &&CellText| l.is_current(text.formulas);
+            let laid = match cells.get(&key).or_else(|| old.get(&key)).filter(current) {
+                Some(l) => l.clone(),
+                None => natural(text, &key),
+            };
+            let n = &mut needs[c];
+            n.number = n.number.max(laid.number + around);
+            n.word = n.word.max(laid.min + around);
+            n.line = n.line.max(laid.max + around);
+            // A number shown in the cell can change without the cell: those are laid out each time.
+            // The one being edited depends on what is wrong in its formula.
+            let keep = key.active.is_none()
+                && !laid.natural.map.atoms().iter().any(|a| numbered(&a.token));
+            if keep {
+                cells.insert(key.clone(), laid.clone());
+            }
+            line.push((cell.start, key, laid));
+        }
+        placed.push(line);
+    }
+    (placed, needs)
+}
+
 fn numbered(t: &Token) -> bool {
     matches!(
         t,
@@ -257,20 +317,23 @@ fn cell_part(text: &BlockText<'_>, key: &CellKey, width: f32) -> Part {
 
 fn natural(text: &BlockText<'_>, key: &CellKey) -> CellText {
     let part = cell_part(text, key, f32::INFINITY);
-    let (mut max, mut min) = (0.0_f32, 0.0_f32);
+    let (mut max, mut min, mut number) = (0.0_f32, 0.0_f32, 0.0_f32);
     for row in &part.galley.rows {
         let Some(first) = row.glyphs.first().map(|g| g.pos.x) else {
             continue;
         };
-        let mut word = first;
-        for g in &row.glyphs {
-            let end = g.pos.x + g.advance_width;
-            if g.chr.is_whitespace() {
-                word = end;
+        for word in row.glyphs.split(|g| g.chr.is_whitespace()) {
+            let (Some(a), Some(z)) = (word.first(), word.last()) else {
+                continue;
+            };
+            let wide = z.pos.x + z.advance_width - a.pos.x;
+            min = min.max(wide);
+            if table::is_number(word.iter().map(|g| g.chr)) {
+                number = number.max(wide);
             }
-            min = min.max(end - word);
-            max = max.max(end - first);
         }
+        let end = row.glyphs.last().map(|g| g.pos.x + g.advance_width);
+        max = max.max(end.unwrap_or(first) - first);
     }
     // A formula doesn't break.
     for (_, fit, _) in &part.math.shown {
@@ -281,16 +344,16 @@ fn natural(text: &BlockText<'_>, key: &CellKey) -> CellText {
         wrapped: None,
         max,
         min,
+        number,
     }
 }
 
-/// Column widths from the narrowest and widest each one can use: all the way to their widest when the page
-/// has room, otherwise sharing what is left once every column holds its longest word.
-fn fit(columns: &[(f32, f32)], width: f32, least: f32) -> Vec<f32> {
-    let content = columns;
-    let columns: Vec<(f32, f32)> = content
+/// Column widths from what each one needs: all the way to one line for each cell when the page has room,
+/// otherwise sharing what is left once every column holds its longest word.
+fn fit(needs: &[Needs], width: f32, least: f32) -> Vec<f32> {
+    let columns: Vec<(f32, f32)> = needs
         .iter()
-        .map(|(lo, hi)| (lo.ceil().max(least), hi.ceil().max(least)))
+        .map(|n| (n.word.ceil().max(least), n.line.ceil().max(least)))
         .collect();
     let lo: f32 = columns.iter().map(|c| c.0).sum();
     let hi: f32 = columns.iter().map(|c| c.1).sum();
@@ -305,29 +368,31 @@ fn fit(columns: &[(f32, f32)], width: f32, least: f32) -> Vec<f32> {
             .collect();
     }
     if least > 0.0 {
-        return fit(content, width, 0.0);
+        return fit(needs, width, 0.0);
     }
-    // Narrow columns keep their longest word; the wide ones share the rest, and break words.
-    let mut out: Vec<f32> = columns.iter().map(|c| c.0).collect();
-    let (mut left, mut open) = (width, columns.len());
-    loop {
-        let even = left / open.max(1) as f32;
-        let fits: Vec<usize> = (0..out.len())
-            .filter(|&i| out[i] >= 0.0 && columns[i].0 <= even)
-            .collect();
-        if fits.is_empty() || open == 0 {
-            return columns
-                .iter()
-                .zip(&out)
-                .map(|((lo, _), w)| if *w < 0.0 { *lo } else { even.floor() })
-                .collect();
+    // Words are broken, in the widest columns first, but no number unless there are too many of them.
+    let numbers: f32 = needs.iter().map(|n| n.number.ceil()).sum();
+    let floor = |n: &Needs| {
+        if numbers <= width {
+            n.number.ceil()
+        } else {
+            0.0
         }
-        for i in fits {
-            left -= columns[i].0;
-            open -= 1;
-            out[i] = -1.0;
+    };
+    let at = |most: f32| -> Vec<f32> {
+        let one = |n: &Needs| n.word.ceil().min(most.max(floor(n))).floor();
+        needs.iter().map(one).collect()
+    };
+    let (mut fits, mut over) = (0.0, width);
+    while over - fits > 0.5 {
+        let middle = (fits + over) / 2.0;
+        if at(middle).iter().sum::<f32>() <= width {
+            fits = middle;
+        } else {
+            over = middle;
         }
     }
+    at(fits)
 }
 
 /// The caption line: "Table 2 — text", the number only with a label. `y` is its top.
@@ -889,19 +954,35 @@ mod tests {
     #[test]
     fn columns_take_what_they_need_and_share_what_is_short() {
         let sum = |v: &[f32]| v.iter().sum::<f32>();
+        let fit = |columns: &[(f32, f32, f32)], width, least| {
+            let needs = columns
+                .iter()
+                .map(|&(number, word, line)| Needs { number, word, line });
+            fit(&needs.collect::<Vec<_>>(), width, least)
+        };
         // Room for all: each as wide as its content.
-        assert_eq!(
-            fit(&[(40.0, 80.0), (30.0, 200.0)], 400.0, 20.0),
-            [80.0, 200.0]
-        );
+        let w = fit(&[(0.0, 40.0, 80.0), (0.0, 30.0, 200.0)], 400.0, 20.0);
+        assert_eq!(w, [80.0, 200.0]);
         // Less: no column under its longest word, none over its content.
-        let w = fit(&[(40.0, 60.0), (60.0, 900.0)], 400.0, 20.0);
+        let w = fit(&[(0.0, 40.0, 60.0), (0.0, 60.0, 900.0)], 400.0, 20.0);
         assert!(sum(&w) <= 400.0 && w[0] >= 40.0 && w[1] > 250.0, "{w:?}");
         // Not even the longest words fit: the short column keeps its own.
-        let w = fit(&[(40.0, 60.0), (600.0, 900.0), (700.0, 700.0)], 400.0, 20.0);
+        let long = [(0.0, 40.0, 60.0), (0.0, 600.0, 900.0), (0.0, 700.0, 700.0)];
+        let w = fit(&long, 400.0, 20.0);
         assert!(sum(&w) <= 400.0 && w[0] == 40.0 && w[1] == w[2], "{w:?}");
         // Many short columns give up the least width before a long word is broken.
-        let w = fit(&[(20.0, 20.0), (20.0, 20.0), (90.0, 90.0)], 150.0, 60.0);
+        let short = (0.0, 20.0, 20.0);
+        let w = fit(&[short, short, (0.0, 90.0, 90.0)], 150.0, 60.0);
         assert!(sum(&w) <= 150.0 && w[2] == 90.0, "{w:?}");
+        // The words are broken, not the number, though it is the widest.
+        let w = fit(
+            &[(0.0, 80.0, 80.0), (0.0, 80.0, 80.0), (90.0, 90.0, 90.0)],
+            200.0,
+            60.0,
+        );
+        assert!(sum(&w) <= 200.0 && w[2] == 90.0 && w[0] > 50.0, "{w:?}");
+        // Too many numbers: the table stays on the page all the same.
+        let w = fit(&[(90.0, 90.0, 90.0); 4], 200.0, 60.0);
+        assert!(sum(&w) <= 200.0 && w[0] > 45.0, "{w:?}");
     }
 }

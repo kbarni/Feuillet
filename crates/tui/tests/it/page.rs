@@ -345,3 +345,24 @@ fn characters_are_counted_where_there_is_room() -> Res {
     assert!(!narrow.shows("characters"));
     Ok(())
 }
+
+#[test]
+fn a_number_in_a_table_is_never_cut() -> Res {
+    let cells = [
+        "Straw from hard seed",
+        "10.71",
+        "12.4825",
+        "−21.64",
+        "15.927",
+    ];
+    let line = |c: &[&str]| format!("| {} |\n", c.join(" | "));
+    let head = ["Yield", "1899 Light", "1899 Heavy", "1900 Light", "Average"];
+    let text = line(&head) + &line(&["---"; 5]) + &line(&cells);
+    for wide in (40..100).step_by(3) {
+        let b = Bench::sized(&[("a.md", &text)], wide, 60)?;
+        for n in &cells[1..] {
+            assert!(b.shows(n), "{n} at {wide}:\n{}", b.screen());
+        }
+    }
+    Ok(())
+}

@@ -39,6 +39,18 @@ pub fn is_sep(c: char) -> bool {
     c == CELL_SEP || c == ROW_SEP
 }
 
+/// Whether a word is a number, such as `−0.49`, `12,5%` or `10½`, which is hard to read on two lines.
+pub fn is_number(word: impl Iterator<Item = char>) -> bool {
+    let mut digits = false;
+    for c in word {
+        if c.is_alphabetic() {
+            return false;
+        }
+        digits |= c.is_numeric();
+    }
+    digits
+}
+
 /// The cells of a table's text as char ranges, row by row.
 pub fn grid(text: &str) -> Vec<Vec<Range<usize>>> {
     let mut rows = vec![Vec::new()];
@@ -100,5 +112,15 @@ mod tests {
             }
         }
         assert_eq!(grid(&empty_text(3, 2)).len(), 3);
+    }
+
+    #[test]
+    fn numbers_are_told_from_words() {
+        for n in ["7", "−0.49", "+1.515", "12,5%", "10½"] {
+            assert!(is_number(n.chars()), "{n}");
+        }
+        for w in ["", "—", "n=4", "x2"] {
+            assert!(!is_number(w.chars()), "{w}");
+        }
     }
 }

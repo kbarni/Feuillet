@@ -292,3 +292,41 @@ fn a_screen_reader_gets_the_place_of_each_cell() {
     assert_eq!(places.len(), 6);
     assert!(places.contains(&(Some(2), Some(1))));
 }
+
+#[test]
+fn many_columns_of_numbers_keep_each_number_on_one_line() {
+    let row = |first: &str, cell: &str| format!("| {first} |{}\n", format!(" {cell} |").repeat(9));
+    let table = |cell: &str| {
+        let md = format!(
+            "Avant.\n\n{}{}{}",
+            row("Yield", "1899 Heavy"),
+            row("---", "--:"),
+            row("Straw", cell)
+        );
+        harness(&md).get_by_role(Role::Table).rect()
+    };
+    let (short, long) = (table("7"), table("−17.442"));
+    assert!(long.width() <= 720.5, "{long:?}");
+    // The longer numbers take no more lines than one digit does.
+    assert!(long.height() <= short.height() + 1.0, "{short:?} {long:?}");
+}
+
+#[test]
+fn one_long_address_does_not_make_the_table_smaller() {
+    let height = |word: &str| {
+        let h = harness(&format!(
+            "Avant.\n\n| a | b |\n|---|---|\n| 12 | {word} |\n"
+        ));
+        let line = |r| {
+            h.state()
+                .view
+                .screen_pos(cell(&h, r, 0))
+                .map_or(f32::NAN, |p| p.y)
+        };
+        line(1) - line(0)
+    };
+    let address = format!("x{}", "abcdefgh".repeat(20));
+    assert!(height("short") > 10.0);
+    // The head is as high above a short word as above the first line of the address, or higher.
+    assert!(height(&address) >= height("short"));
+}

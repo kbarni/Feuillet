@@ -542,18 +542,14 @@ fn source(b: &Block, name: String, look: Look, place: &Place) -> Vec<Line> {
     lines
 }
 
-/// Column widths that fit in `room`: the widest columns give way first.
-fn fit(mut widths: Vec<usize>, room: usize) -> Vec<usize> {
+/// Column widths that fit in `room`: the widest columns give way first, none below its `least`. Nothing if
+/// they can't.
+fn fit(mut widths: Vec<usize>, least: &[usize], room: usize) -> Option<Vec<usize>> {
     while widths.iter().sum::<usize>() > room {
-        let Some(widest) = widths.iter_mut().max() else {
-            break;
-        };
-        if *widest <= 1 {
-            break;
-        }
-        *widest -= 1;
+        let wide = widths.iter_mut().zip(least).filter(|(w, l)| **w > **l);
+        *wide.max_by_key(|(w, _)| **w)?.0 -= 1;
     }
-    widths
+    Some(widths)
 }
 
 /// A column narrower than this isn't readable: the cells go under each other.
@@ -600,7 +596,18 @@ fn table_lines(b: &Block, t: &Table, place: &Place, page: &Shared<'_>) -> Vec<Li
         // One more column, for the caret after the text.
         widest.max().unwrap_or(0).max(MIN_COLUMN - 1) + 1
     });
-    let widths = fit(natural.collect(), room);
+    // Numbers stay whole, so that they can be read.
+    let chars: Vec<char> = b.text.chars().collect();
+    let least = (0..columns).map(|c| {
+        let cells = grid.iter().filter_map(|row| row.get(c));
+        let words = cells.flat_map(|r| chars[r.clone()].split(|c| c.is_whitespace()));
+        let numbers = words.filter(|w| table::is_number(w.iter().copied()));
+        let widest = numbers.map(<[char]>::len).max().unwrap_or(0);
+        (widest + 1).max(MIN_COLUMN)
+    });
+    let Some(widths) = fit(natural.collect(), &least.collect::<Vec<_>>(), room) else {
+        return stacked(out, &grid, place, cell);
+    };
     let border = |left: &str, middle: &str, right: &str| {
         let bars: Vec<String> = widths.iter().map(|w| "─".repeat(w + 2)).collect();
         Line {

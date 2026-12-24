@@ -63,3 +63,21 @@ fn a_word_added_is_no_mistake_any_more() -> Res {
     });
     Ok(())
 }
+
+#[test]
+fn a_mistake_of_grammar_is_explained_and_corrected_from_the_keyboard() -> Res {
+    let mut b = Bench::new(&[("a.md", "---\nlang: en\n---\n\nHe go home.\n")])?;
+    b.app.set_spelling(Places::default());
+    b.wait(0.1);
+    b.key(KeyCode::F(7));
+    b.until(|b| b.app.page.editor.selected_text() == "go");
+    assert!(b.shows("must agree"), "what is wrong: {}", b.screen());
+    b.alt(';');
+    b.until(|b| b.shows("goes"));
+    assert!(!b.shows("Add to the dictionary"));
+    b.key(KeyCode::Enter);
+    assert!(b.text().ends_with("\n\nHe goes home.\n"), "{}", b.text());
+    b.key(KeyCode::F(7));
+    b.until(|b| b.shows("No mistakes found"));
+    Ok(())
+}

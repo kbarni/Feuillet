@@ -554,7 +554,7 @@ impl App {
             }
             put(buf, area, row.indent() + d.x, y, &d.text, style);
         }
-        let mistakes: Vec<(usize, usize)> = self.misspelled(b.id).collect();
+        let mistakes: Vec<((usize, usize), bool)> = self.mistakes(b.id).collect();
         let matches = self.page.matches.iter().enumerate();
         let matches: Vec<_> = matches.filter(|(_, m)| m.block == b.id).collect();
         for seg in &line.segs {
@@ -562,8 +562,12 @@ impl App {
             for g in &seg.glyphs {
                 let inside = |a: usize, z: usize| a <= g.start && g.start < z;
                 let mut style = toned(g.look.style());
-                if mistakes.iter().any(|(a, z)| inside(*a, *z)) {
-                    style = style.patch(theme::misspelled());
+                if let Some((_, spelling)) = mistakes.iter().find(|((a, z), _)| inside(*a, *z)) {
+                    style = style.patch(if *spelling {
+                        theme::misspelled()
+                    } else {
+                        theme::grammar()
+                    });
                 }
                 if let Some((i, _)) = matches.iter().find(|(_, m)| inside(m.start, m.end)) {
                     style = style.patch(theme::found(self.page.current_match == Some(*i)));

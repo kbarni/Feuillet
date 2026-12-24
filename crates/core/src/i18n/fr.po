@@ -302,11 +302,11 @@ msgstr "Résultat suivant"
 msgid "Previous match"
 msgstr "Résultat précédent"
 
-msgid "Correct the spelling of this word…"
-msgstr "Corriger l’orthographe de ce mot…"
+msgid "Correct this mistake…"
+msgstr "Corriger cette faute…"
 
-msgid "Next spelling mistake"
-msgstr "Faute d’orthographe suivante"
+msgid "Next mistake"
+msgstr "Faute suivante"
 
 msgid "Correct grammar and spelling (writing assistant)"
 msgstr "Corriger la grammaire et l’orthographe (assistant d’écriture)"
@@ -2245,3 +2245,15 @@ msgstr "{weekday} {day} {month}"
 
 msgid "Answer the question about the links first."
 msgstr "Répondez d’abord à la question sur les liens."
+
+msgid "No mistakes found."
+msgstr "Aucune faute trouvée."
+
+msgid "There is no mistake at the caret."
+msgstr "Il n’y a pas de faute au niveau du curseur."
+
+msgid "Check grammar, in documents in English"
+msgstr "Vérifier la grammaire, dans les documents en anglais"
+
+msgid "Take it out"
+msgstr "Supprimer ce texte"

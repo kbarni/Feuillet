@@ -61,6 +61,8 @@ pub struct Tokens {
     pub error: Color32,
     /// The line under a misspelled word: 3:1 on the page.
     pub misspelled: Color32,
+    /// The dots under a mistake of grammar: 3:1 on the page.
+    pub grammar: Color32,
     /// Text added and removed between two versions, on their backgrounds.
     pub diff_added: Color32,
     pub diff_added_bg: Color32,
@@ -184,6 +186,7 @@ impl Tokens {
             find_current,
             error,
             misspelled: error,
+            grammar: link,
             diff_added,
             diff_added_bg,
             diff_removed,

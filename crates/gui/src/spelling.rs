@@ -1,11 +1,11 @@
-//! Spelling, on the app's side: the language of the open document, its dictionary, and the user's own
+//! Spelling and grammar, on the app's side: the language of the open document, its dictionary, and the user's own
 //! words. The page itself is in `editor/spelling.rs`.
 
 use std::path::PathBuf;
 
 use egui::{Context, Ui};
 use feuillet_core::{Typography, props};
-use feuillet_proof::{Checker, Status, installed, system_language};
+use feuillet_proof::{Checker, Grammar, Proof, Status, installed, system_language};
 use feuillet_store::words;
 
 use crate::app::App;
@@ -36,7 +36,7 @@ impl Places {
 pub(crate) struct Spelling {
     /// `None` checks nothing (tests, unless they set it).
     places: Option<Places>,
-    checker: Option<Checker>,
+    proof: Proof,
     /// The user's words, in alphabetical order.
     pub words: Vec<String>,
     /// The names of the dictionaries, listed when the settings open.
@@ -62,29 +62,41 @@ impl App {
         }
         self.spelling.system = system_language();
         self.spelling.places = Some(places);
-        self.spelling.checker = None;
+        self.spelling.proof = Proof::default();
     }
 
-    /// Keeps the checker on the document's language, and takes in what it found.
+    /// Keeps the checkers on the document's language, and takes in what they found.
     pub(crate) fn update_spelling(&mut self, ctx: &Context) {
         let tag = self.document_language();
-        if self.values.spelling_off {
-            self.spelling.checker = None;
-            return;
-        }
         let has_doc = self.has_doc();
+        let tag = has_doc.then_some(tag.as_str());
+        let (spelling, grammar) = (!self.values.spelling_off, !self.values.grammar_off);
         let s = &mut self.spelling;
         let Some(places) = &s.places else {
             return;
         };
-        let checker = s.checker.get_or_insert_with(|| {
+        let wake = || {
             let ctx = ctx.clone();
-            let mut c = Checker::new(places.dictionaries.clone(), move || ctx.request_repaint());
-            c.set_own_words(&s.words);
-            c
-        });
-        checker.set_language(has_doc.then_some(tag.as_str()));
-        checker.poll();
+            move || ctx.request_repaint()
+        };
+        if spelling {
+            let checker = s.proof.checker.get_or_insert_with(|| {
+                let mut c = Checker::new(places.dictionaries.clone(), wake());
+                c.set_own_words(&s.words);
+                c
+            });
+            checker.set_language(tag);
+            checker.poll();
+        } else {
+            s.proof.checker = None;
+        }
+        if grammar {
+            let grammar = s.proof.grammar.get_or_insert_with(|| Grammar::new(wake()));
+            grammar.set_language(tag);
+            grammar.poll();
+        } else {
+            s.proof.grammar = None;
+        }
     }
 
     /// The open document's language: its own, else the one in the settings, else the system's.
@@ -101,13 +113,13 @@ impl App {
             .to_owned()
     }
 
-    /// Shows the page, with the checker lent to it.
+    /// Shows the page, with the checkers lent to it.
     pub(crate) fn show_page(&mut self, ui: &mut Ui, tokens: &crate::theme::Tokens) {
-        self.view.swap_checker(&mut self.spelling.checker);
+        self.view.swap_proof(&mut self.spelling.proof);
         let typography = Typography::new(&self.document_language(), self.values.typography);
         self.view.editor.set_typography(typography);
         self.view.show(ui, tokens);
-        self.view.swap_checker(&mut self.spelling.checker);
+        self.view.swap_proof(&mut self.spelling.proof);
         if let Some(word) = self.view.spelling.added.take() {
             self.change_words(&word, true);
         }
@@ -130,7 +142,7 @@ impl App {
         };
         match changed {
             Ok(list) => {
-                if let Some(c) = &mut self.spelling.checker {
+                if let Some(c) = &mut self.spelling.proof.checker {
                     c.set_own_words(&list);
                 }
                 self.spelling.words = list;
@@ -148,7 +160,7 @@ impl App {
 
     /// In the status bar: why the document isn't checked, when it should be.
     pub(crate) fn spelling_status(&self, ui: &mut Ui) {
-        if let Some(text) = self.spelling.checker.as_ref().and_then(trouble) {
+        if let Some(text) = self.spelling.proof.checker.as_ref().and_then(trouble) {
             ui.separator();
             ui.label(egui::RichText::new(text).weak())
                 .on_hover_text(tr(HELP));

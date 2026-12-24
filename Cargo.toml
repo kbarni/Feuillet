@@ -55,6 +55,8 @@ tempfile = "3.27"
 # Spelling (crates/proof): reads the Hunspell dictionaries installed on the system, in pure Rust (MPL-2.0);
 # older dictionaries aren't in UTF-8.
 spellbook = "0.4.2"
+# English grammar (crates/proof): rules and word list inside the crate, no network (Apache-2.0).
+harper-core = { version = "3.2.0", default-features = false }
 encoding_rs = "0.8"
 unicode-normalization = "0.1"
 # The system's language on Windows and macOS; already in the build through typst.

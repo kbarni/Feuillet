@@ -192,7 +192,10 @@ The app is offline and private (design §1.4). These rules keep it that way.
   captions worked out in `interop/src/refs.rs`.
   Spelling (`crates/proof`, on the system's Hunspell dictionaries with `spellbook`; `gui/src/spelling.rs`,
   `gui/src/editor/spelling.rs`; `Ctrl+.` corrects, `F7` goes to the next mistake); the user's words are in
-  `store::words`. Not built: grammar checks. French typography while typing (« », no-break spaces, ’, …, dashes) is
+  `store::words`. Grammar, in documents in English only: `proof::grammar`, with Harper's rules (`harper-core`; `OFF` lists
+  the rules not used, some because they print the text); `proof::Proof` puts it with the spelling for both front ends,
+  which mark it with dots (the terminal: slanted), and `Ctrl+.` and `F7` work on both. Not built: grammar in other
+  languages. French typography while typing (« », no-break spaces, ’, …, dashes) is
   `core::typography`; the GUI gives it the document's language and the user's options.
   While writing: focus mode (`F8`) and typewriter mode (`Shift+F8`), both in `gui/src/editor/mod.rs`; the Markdown
   source, read-only (`Ctrl+/`, `gui/src/source.rs`, its syntax found by `md::source`); a word goal, the property
@@ -233,7 +236,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
 - **Checks:** besides rule 42, `cargo run -p feuillet-interop --example convert -- IN.md OUT.docx` (or
   `.pdf`, `.odt`, `.html`, `.tex`) exports a file as Feuillet would (and `-- IN.docx` prints what it imports as);
   `cargo run --release -p feuillet-proof --example check -- fr FILE.md` prints the words the installed
-  dictionary doesn't know (`suggest` after it: with corrections);
+  dictionary doesn't know (`suggest` after it: with corrections), and `--example grammar -- en FILE.md` what the grammar
+  check says;
   `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU

@@ -57,6 +57,7 @@ pub struct Values {
     pub focus_mode: bool,
     pub typewriter: bool,
     pub spelling_off: bool,
+    pub grammar_off: bool,
     /// The language of documents that don't say theirs; `None` is the system's.
     pub language: Option<String>,
     pub typography: Options,
@@ -72,6 +73,7 @@ impl From<&Prefs> for Values {
             focus_mode: p.focus_mode,
             typewriter: p.typewriter,
             spelling_off: p.spelling_off,
+            grammar_off: p.grammar_off,
             language: p.language.clone(),
             typography: p.typography,
             assistant: p.assistant.clone(),
@@ -290,11 +292,14 @@ those without a language when the one chosen under Spelling is French. Undo righ
 what you typed. Code, formulas and links are left alone.",
 );
 
-/// Whether spelling is checked, in which language, and the user's own words. Returns the word to take out.
+/// Whether spelling and grammar are checked, in which language, and the user's own words. Returns the word to take out.
 fn spelling_section(ui: &mut Ui, values: &mut Values, spelling: &Spelling) -> Option<String> {
     let mut on = !values.spelling_off;
     ui.checkbox(&mut on, tr("Check spelling"));
     values.spelling_off = !on;
+    let mut on = !values.grammar_off;
+    ui.checkbox(&mut on, tr("Check grammar, in documents in English"));
+    values.grammar_off = !on;
     ui.add_space(8.0);
     ui.strong(tr("Language of documents that don't say theirs"));
     let system = match &spelling.system {
@@ -374,6 +379,7 @@ impl App {
                 p.focus_mode = values.focus_mode;
                 p.typewriter = values.typewriter;
                 p.spelling_off = values.spelling_off;
+                p.grammar_off = values.grammar_off;
                 p.language = values.language;
                 p.typography = values.typography;
             });

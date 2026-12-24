@@ -55,6 +55,7 @@ pub struct Settings {
     /// The language of the interface; `None` is the system's.
     pub interface: Option<Language>,
     pub spelling_off: bool,
+    pub grammar_off: bool,
     pub language: Option<String>,
     pub typography: Options,
     /// The blocks not being written are dimmed.
@@ -145,6 +146,7 @@ impl App {
             .map_or_else(Settings::default, |(_, p)| Settings {
                 interface: p.interface,
                 spelling_off: p.spelling_off,
+                grammar_off: p.grammar_off,
                 language: p.language.clone(),
                 typography: p.typography,
                 focus_mode: p.focus_mode,

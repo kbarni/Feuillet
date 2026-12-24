@@ -19,7 +19,10 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 - Every command is in the palette (`Ctrl+P`) with its shortcut; everything works from the keyboard.
 - Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals, six themes.
 - Spelling with your system's Hunspell dictionaries, and French typography while you type.
-- In English, French, German, Spanish, Italian, Dutch and Brazilian Portuguese: your system's language, or the one chosen in the settings.
+- Grammar in English documents, checked on your computer with the rules of [Harper](https://github.com/Automattic/harper).
+  `F7` goes to the next mistake and `Ctrl+.` corrects it.
+- An interface in English, French, German, Spanish, Italian, Dutch and Brazilian Portuguese: your system's language,
+  or the one you choose in the settings.
 
 **Science**
 - Formulas in LaTeX, tables, pictures with captions, code with syntax colours, footnotes.
@@ -28,15 +31,17 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 
 **Your files**
 - One folder is your library, with links between documents (`[[Field notes]]`), backlinks, and search everywhere.
+- Documents and folders can be renamed, moved (also by dragging them in the sidebar) and sent to the trash. The moved
+  documents keep their pictures, links and earlier versions, and Feuillet offers to update the links to them.
 - Saved as you type, never leaving half a file. Earlier versions are kept, and can be compared and restored.
 - When another program changes the open document, its changes are merged with yours. If you both changed the same
   paragraph, Feuillet shows the differences and asks.
 - Import from Word, ODT and HTML; export to Word, PDF, ODT, HTML, EPUB and LaTeX.
 
 **A writing assistant, if you want one.** It is off until you set up a server with an OpenAI-compatible API, on your
-computer or elsewhere. It corrects, reformulates, develops an idea, translates, makes the change you describe in your own words, or
-answers questions about the document. It changes nothing before you accept, all of its
-suggestions or only those you choose.
+computer or elsewhere. It corrects, reformulates, develops an idea, translates to the language you name, makes the
+change you describe in your own words, answers questions about the document, or gives feedback on it. It changes
+nothing before you accept, all of its suggestions or only those you choose.
 
 ## Install
 

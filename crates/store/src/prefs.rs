@@ -91,6 +91,8 @@ pub struct Prefs {
     pub typewriter: bool,
     /// Spelling isn't checked.
     pub spelling_off: bool,
+    /// Grammar isn't checked.
+    pub grammar_off: bool,
     /// The language of documents that don't say theirs (`fr`, `en_US`); `None` is the system's.
     pub language: Option<String>,
     /// What typing French changes.
@@ -128,6 +130,7 @@ impl Prefs {
                 Some(("focus-mode", v)) => p.focus_mode = v.trim() == "on",
                 Some(("typewriter", v)) => p.typewriter = v.trim() == "on",
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
+                Some(("grammar", v)) => p.grammar_off = v.trim() == "off",
                 Some(("typography-off", v)) => {
                     for (name, on) in typography_rules(&mut p.typography) {
                         *on = !v.split(',').any(|w| w.trim() == name);
@@ -182,6 +185,9 @@ impl Prefs {
         }
         if self.spelling_off {
             text.push_str("spelling=off\n");
+        }
+        if self.grammar_off {
+            text.push_str("grammar=off\n");
         }
         if let Some(l) = self.language.as_ref().filter(|l| !l.contains(['\n', '\r'])) {
             text.push_str(&format!("language={l}\n"));

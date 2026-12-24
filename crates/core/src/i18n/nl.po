@@ -302,11 +302,11 @@ msgstr "Volgend resultaat"
 msgid "Previous match"
 msgstr "Vorig resultaat"
 
-msgid "Correct the spelling of this word…"
-msgstr "Spelling van dit woord corrigeren…"
+msgid "Correct this mistake…"
+msgstr "Deze fout verbeteren…"
 
-msgid "Next spelling mistake"
-msgstr "Volgende spelfout"
+msgid "Next mistake"
+msgstr "Volgende fout"
 
 msgid "Correct grammar and spelling (writing assistant)"
 msgstr "Grammatica en spelling corrigeren (schrijfassistent)"
@@ -2245,3 +2245,15 @@ msgstr "{weekday} {day} {month}"
 
 msgid "Answer the question about the links first."
 msgstr "Beantwoord eerst de vraag over de links."
+
+msgid "No mistakes found."
+msgstr "Geen fouten gevonden."
+
+msgid "There is no mistake at the caret."
+msgstr "Er staat geen fout bij de cursor."
+
+msgid "Check grammar, in documents in English"
+msgstr "Grammatica controleren, in documenten in het Engels"
+
+msgid "Take it out"
+msgstr "Deze tekst weghalen"

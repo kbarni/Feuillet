@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 feuillet-core.workspace = true
 encoding_rs.workspace = true
+harper-core.workspace = true
 spellbook.workspace = true
 sys-locale.workspace = true
 unicode-normalization.workspace = true

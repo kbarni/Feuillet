@@ -226,3 +226,75 @@ fn the_language_is_the_documents_then_the_one_set_and_a_missing_one_is_said() ->
     assert!(Prefs::load(&prefs).spelling_off);
     Ok(())
 }
+
+/// The text of the mistakes of grammar marked in block `i`.
+fn remarked(h: &H, i: usize) -> Vec<String> {
+    let view = &h.state().view;
+    let b = &view.editor.doc().blocks()[i];
+    let text = |a: usize, z: usize| b.text.chars().skip(a).take(z - a).collect();
+    let remarks = view.remarks(b.id).iter();
+    remarks.map(|r| text(r.start, r.end)).collect()
+}
+
+#[test]
+fn grammar_in_english_is_corrected_from_the_keyboard_without_a_dictionary() -> Res {
+    let dir = tempfile::tempdir()?;
+    let mut h = open(dir.path(), "---\nlang: en\n---\n\nThe cat sleeps.\n")?;
+    h.state_mut().set_spelling(Places::default());
+    let end = Pos::new(h.state().view.editor.doc().first().id, 15);
+    h.state_mut()
+        .view
+        .editor
+        .set_selection(Selection::caret(end));
+    h.state_mut()
+        .view
+        .editor
+        .insert_text(" He go to the the sea, then home.", 0.0);
+    wait(&mut h, "the marks", |h| remarked(h, 0) == ["go", "the the"])?;
+
+    key(&mut h, Key::F7, Modifiers::NONE);
+    wait(&mut h, "the mistake", |h| {
+        h.state().view.editor.selected_text() == "go"
+    })?;
+    key(&mut h, Key::Period, Modifiers::COMMAND);
+    assert!(h.query_by_label("goes").is_some(), "the correction");
+    assert!(
+        h.query_by_label("Add to the dictionary").is_none(),
+        "it isn't about a word"
+    );
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(text(&h).contains("He goes to the the sea"), "{}", text(&h));
+
+    // Ignored, the other one is no mistake any more.
+    wait(&mut h, "the other mark", |h| remarked(h, 0) == ["the the"])?;
+    key(&mut h, Key::F7, Modifiers::NONE);
+    wait(&mut h, "the other mistake", |h| {
+        h.state().view.editor.selected_text() == "the the"
+    })?;
+    key(&mut h, Key::Period, Modifiers::COMMAND);
+    h.get_by_label("Ignore until Feuillet closes").click();
+    h.run_steps(3);
+    wait(&mut h, "no mark", |h| remarked(h, 0).is_empty())?;
+    assert!(text(&h).contains("to the the sea"));
+    Ok(())
+}
+
+#[test]
+fn grammar_is_checked_only_in_english_and_can_be_turned_off() -> Res {
+    let dir = tempfile::tempdir()?;
+    let prefs = dir.path().join("prefs.txt");
+    std::fs::write(&prefs, "grammar=off\n")?;
+    let mut h = open(dir.path(), "---\nlang: en\n---\n\nthe the catt\n")?;
+    wait(&mut h, "the spelling", |h| marked(h, 0) == ["catt"])?;
+    key(&mut h, Key::F7, Modifiers::NONE);
+    assert_eq!(h.state().view.editor.selected_text(), "catt");
+    assert!(remarked(&h, 0).is_empty());
+
+    std::fs::write(&prefs, "")?;
+    let mut h = open(dir.path(), &format!("{FR}le chat the the chta\n"))?;
+    wait(&mut h, "the spelling", |h| {
+        marked(h, 0).contains(&"chta".to_owned())
+    })?;
+    assert!(remarked(&h, 0).is_empty());
+    Ok(())
+}

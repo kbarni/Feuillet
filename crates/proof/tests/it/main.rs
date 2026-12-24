@@ -1,7 +1,8 @@
-//! Spelling, with small dictionaries written here: what the system has installed doesn't matter.
+//! Spelling and grammar, with small dictionaries written here: what the system has installed doesn't matter.
 
 mod checker;
 mod dictionary;
+mod grammar;
 mod words;
 
 use std::path::Path;

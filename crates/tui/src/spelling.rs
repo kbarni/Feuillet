@@ -1,4 +1,4 @@
-//! Spelling: the checker on the document's language, the mistakes of the blocks on screen, the way to the
+//! Spelling and grammar: the checkers on the document's language, the mistakes of the blocks on screen, the way to the
 //! next one, and the user's own words.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use feuillet_core::find::Match;
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
 use feuillet_core::{BlockId, Pos, Selection, Typography, props};
-use feuillet_proof::{Checker, Mistakes, Status, system_language};
+use feuillet_proof::{Checker, Found, Grammar, Proof, Status, system_language};
 use feuillet_store::words;
 
 use crate::app::App;
@@ -48,15 +48,17 @@ struct Seek {
     done: usize,
 }
 
+type Generation = (Option<u64>, Option<u64>);
+
 #[derive(Debug, Default)]
 pub struct Spelling {
     /// `None` checks nothing (tests, unless they set it).
     pub places: Option<Places>,
-    pub checker: Option<Checker>,
+    pub proof: Proof,
     /// The user's words, in alphabetical order.
     pub words: Vec<String>,
     pub system: Option<String>,
-    found: HashMap<BlockId, (u64, u64, Mistakes)>,
+    found: HashMap<BlockId, (u64, Generation, Found)>,
     seek: Option<Seek>,
 }
 
@@ -84,7 +86,7 @@ impl App {
         }
         self.spelling.system = system_language();
         self.spelling.places = Some(places);
-        self.spelling.checker = None;
+        self.spelling.proof = Proof::default();
     }
 
     /// The open document's language: its own, else the one in the settings, else the system's.
@@ -95,44 +97,55 @@ impl App {
             .unwrap_or_else(|| "en".to_owned())
     }
 
-    /// Keeps the checker and the typography rules on the document's language, and takes in what was found.
+    /// Keeps the checkers and the typography rules on the document's language, and takes in what was found.
     pub(crate) fn update_spelling(&mut self) {
         let tag = self.document_language();
         let rules = Typography::new(&tag, self.settings.typography);
         self.page.editor.set_typography(rules);
-        let checked = self.has_doc();
-        let Some(places) = self
-            .spelling
-            .places
-            .as_ref()
-            .filter(|_| !self.settings.spelling_off)
-        else {
-            self.spelling.checker = None;
-            self.spelling.found.clear();
+        let tag = self.has_doc().then_some(tag.as_str());
+        let s = &mut self.spelling;
+        let Some(places) = &s.places else {
             return;
         };
-        let checker = self.spelling.checker.get_or_insert_with(|| {
-            let mut c = Checker::new(places.dictionaries.clone(), self.wake.waker());
-            c.set_own_words(&self.spelling.words);
-            c
-        });
-        checker.set_language(checked.then_some(tag.as_str()));
-        checker.poll();
+        if self.settings.spelling_off {
+            s.proof.checker = None;
+        } else {
+            let checker = s.proof.checker.get_or_insert_with(|| {
+                let mut c = Checker::new(places.dictionaries.clone(), self.wake.waker());
+                c.set_own_words(&s.words);
+                c
+            });
+            checker.set_language(tag);
+            checker.poll();
+        }
+        if self.settings.grammar_off {
+            s.proof.grammar = None;
+        } else {
+            let wake = &self.wake;
+            let new = || Grammar::new(wake.waker());
+            let grammar = s.proof.grammar.get_or_insert_with(new);
+            grammar.set_language(tag);
+            grammar.poll();
+        }
+        if !s.proof.is_on() {
+            s.found.clear();
+            s.seek = None;
+            return;
+        }
         self.continue_seek();
     }
 
     /// The mistakes of block number `i`, from what is known now.
-    fn check_block(&mut self, i: usize) -> Mistakes {
+    fn check_block(&mut self, i: usize) -> Found {
         let s = &mut self.spelling;
-        let (Some(checker), Some(b)) = (&mut s.checker, self.page.editor.doc().blocks().get(i))
-        else {
-            return Mistakes::default();
+        let Some(b) = self.page.editor.doc().blocks().get(i) else {
+            return Found::default();
         };
-        let now = (b.rev, checker.generation());
+        let now = (b.rev, s.proof.generation());
         match s.found.get(&b.id) {
             Some((rev, generation, m)) if (*rev, *generation) == now => m.clone(),
             _ => {
-                let m = checker.mistakes(b);
+                let m = s.proof.check(b);
                 s.found.insert(b.id, (now.0, now.1, m.clone()));
                 m
             }
@@ -141,7 +154,7 @@ impl App {
 
     /// Looks up the blocks on screen.
     pub(crate) fn check_shown(&mut self, height: usize) {
-        if self.spelling.checker.is_none() {
+        if !self.spelling.proof.is_on() {
             return;
         }
         if self.spelling.found.len() > 2 * self.page.editor.doc().len() + AHEAD {
@@ -155,23 +168,32 @@ impl App {
         }
     }
 
-    /// The misspelled words known in a block, but not the one being typed.
-    pub(crate) fn misspelled(&self, block: BlockId) -> impl Iterator<Item = (usize, usize)> + '_ {
+    /// The mistakes known in a block and whether each is of spelling, but not on the word being typed.
+    pub(crate) fn mistakes(
+        &self,
+        block: BlockId,
+    ) -> impl Iterator<Item = ((usize, usize), bool)> + '_ {
         let sel = self.page.editor.selection();
         let typing = move |b: usize| sel.is_caret() && sel.head == Pos::new(block, b);
         let found = self.spelling.found.get(&block);
         found
             .into_iter()
-            .flat_map(|(_, _, m)| m.words.iter().copied())
-            .filter(move |(_, b)| !typing(*b))
+            .flat_map(|(_, _, m)| {
+                let words = m.words.iter().map(|w| (*w, true));
+                words.chain(m.remarks.iter().map(|r| ((r.start, r.end), false)))
+            })
+            .filter(move |((_, b), _)| !typing(*b))
     }
 
     pub(crate) fn run_spelling(&mut self, cmd: Command) {
-        let Some(checker) = &self.spelling.checker else {
+        let proof = &self.spelling.proof;
+        if !proof.is_on() {
             self.say(tr("Spelling isn't checked.").to_owned());
             return;
-        };
-        if let Some(why) = trouble(checker) {
+        }
+        // Without a dictionary there is still the grammar.
+        let grammar = proof.has_grammar();
+        if let Some(why) = self.spelling_trouble().filter(|_| !grammar) {
             self.say(why);
             return;
         }
@@ -193,15 +215,26 @@ impl App {
             return;
         };
         let known = self.check_block(i);
-        let on = |(a, b): &&(usize, usize)| *a <= at.offset && end.offset <= *b;
-        let Some(&(start, end)) = known.words.iter().find(on) else {
-            self.say(tr("There is no spelling mistake at the caret.").to_owned());
+        let on = |a: usize, b: usize| a <= at.offset && end.offset <= b;
+        let word = known.words.into_iter().find(|(a, b)| on(*a, *b));
+        let remark = known.remarks.into_iter().find(|r| on(r.start, r.end));
+        let Some((start, end)) = word.or(remark.as_ref().map(|r| (r.start, r.end))) else {
+            let nothing = if grammar {
+                tr("There is no mistake at the caret.")
+            } else {
+                tr("There is no spelling mistake at the caret.")
+            };
+            self.say(nothing.to_owned());
             return;
         };
         let text = &self.page.editor.doc().blocks()[i].text;
-        let word: String = text.chars().skip(start).take(end - start).collect();
+        let text: String = text.chars().skip(start).take(end - start).collect();
         let block = at.block;
-        self.open_corrections(Match { block, start, end }, word);
+        let at = Match { block, start, end };
+        match remark {
+            Some(remark) if word.is_none() => self.open_remark(at, text, remark),
+            _ => self.open_corrections(at, text),
+        }
     }
 
     fn continue_seek(&mut self) {
@@ -225,14 +258,22 @@ impl App {
                 return;
             }
             let from = if seek.done == 0 { seek.offset } else { 0 };
-            if let Some(&(start, end)) = m.words.iter().find(|(a, _)| *a >= from) {
+            if let Some((start, end)) = m.next(from) {
                 let block = self.page.editor.doc().blocks()[i].id;
                 self.page.select_match(Match { block, start, end });
+                if let Some(r) = m.remarks.into_iter().find(|r| r.start == start) {
+                    self.say(r.message);
+                }
                 return;
             }
             seek.done += 1;
         }
-        self.say(tr("No spelling mistakes found.").to_owned());
+        let nothing = if self.spelling.proof.has_grammar() {
+            tr("No mistakes found.")
+        } else {
+            tr("No spelling mistakes found.")
+        };
+        self.say(nothing.to_owned());
     }
 
     /// Adds a word to the user's dictionary, or takes it out.
@@ -245,7 +286,7 @@ impl App {
         };
         match changed {
             Ok(list) => {
-                if let Some(c) = &mut self.spelling.checker {
+                if let Some(c) = &mut self.spelling.proof.checker {
                     c.set_own_words(&list);
                 }
                 self.spelling.words = list;
@@ -256,6 +297,6 @@ impl App {
 
     /// For the status bar: why the document isn't checked, when it should be.
     pub(crate) fn spelling_trouble(&self) -> Option<String> {
-        self.spelling.checker.as_ref().and_then(trouble)
+        self.spelling.proof.checker.as_ref().and_then(trouble)
     }
 }

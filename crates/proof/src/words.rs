@@ -18,19 +18,7 @@ pub fn words(block: &Block) -> Vec<Word> {
     if !block.kind.is_text() {
         return Vec::new();
     }
-    let chars: Vec<char> = block.text.chars().collect();
-    let mut skip = vec![false; chars.len()];
-    let tokens = inline::tokens(block);
-    let source = block
-        .spans
-        .iter()
-        .filter(|s| matches!(s.mark, Mark::Raw | Mark::Code))
-        .map(|s| (s.start, s.end));
-    for (a, b) in source.chain(tokens.iter().map(|f| (f.start, f.end))) {
-        let b = b.min(chars.len());
-        skip[a.min(b)..b].fill(true);
-    }
-    let blank = |c: char| c.is_whitespace() || is_sep(c);
+    let (chars, skip) = skipped(block);
     let mut out = Vec::new();
     let mut at = 0;
     while at < chars.len() {
@@ -46,6 +34,40 @@ pub fn words(block: &Block) -> Vec<Word> {
         at = end;
     }
     out
+}
+
+/// The chars of a block, and which of them are code, formulas, references or other tokens.
+fn skipped(block: &Block) -> (Vec<char>, Vec<bool>) {
+    let chars: Vec<char> = block.text.chars().collect();
+    let mut skip = vec![false; chars.len()];
+    let tokens = inline::tokens(block);
+    let source = block
+        .spans
+        .iter()
+        .filter(|s| matches!(s.mark, Mark::Raw | Mark::Code))
+        .map(|s| (s.start, s.end));
+    for (a, b) in source.chain(tokens.iter().map(|f| (f.start, f.end))) {
+        let b = b.min(chars.len());
+        skip[a.min(b)..b].fill(true);
+    }
+    (chars, skip)
+}
+
+/// The same with addresses skipped too: what is left is sentences.
+pub(crate) fn prose(block: &Block) -> (Vec<char>, Vec<bool>) {
+    let (chars, mut skip) = skipped(block);
+    let mut at = 0;
+    for run in chars.split(|c| blank(*c)) {
+        if is_address(run) {
+            skip[at..at + run.len()].fill(true);
+        }
+        at += run.len() + 1;
+    }
+    (chars, skip)
+}
+
+fn blank(c: char) -> bool {
+    c.is_whitespace() || is_sep(c)
 }
 
 /// The words of `chars[from..to]`, a run without blanks.

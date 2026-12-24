@@ -18,7 +18,7 @@ use feuillet_core::{
     footnotes, math,
 };
 use feuillet_interop::Format;
-use feuillet_proof::Suggestions;
+use feuillet_proof::{Remark, Suggestions};
 use feuillet_store::index::Hits;
 use feuillet_store::library::destinations;
 use feuillet_store::relink::Names;
@@ -204,6 +204,7 @@ impl Prompt {
 pub enum Setting {
     Interface,
     Spelling,
+    Grammar,
     Language,
     Quotes,
     Spaces,
@@ -235,6 +236,8 @@ pub enum Pick {
     Replace(Match, String),
     AddWord(String),
     IgnoreWord(String),
+    /// Doesn't make this remark on this text again.
+    IgnoreRemark(String, String),
     RemoveWord(String),
     Setting(Setting),
     /// The writing assistant's settings.
@@ -289,6 +292,8 @@ pub enum List {
     CalloutKind(BlockId),
     CodeLanguage(BlockId),
     Corrections(Match, String),
+    /// A mistake of grammar, and the text it is on.
+    Remark(Match, String, Remark),
     Settings,
     /// The writing assistant's server.
     Assistant,
@@ -310,7 +315,7 @@ impl List {
             List::History { .. } => Command::History,
             List::CalloutKind(_) => Command::CalloutKind,
             List::CodeLanguage(_) => Command::CodeLanguage,
-            List::Corrections(..) => Command::Corrections,
+            List::Corrections(..) | List::Remark(..) => Command::Corrections,
             List::Settings | List::Assistant => Command::Settings,
             List::Table(_) => Command::TableMenu,
             List::Image(_) => Command::ImageProperties,
@@ -655,6 +660,11 @@ impl App {
         self.open_list(&title, false, List::Corrections(at, word));
     }
 
+    pub(crate) fn open_remark(&mut self, at: Match, text: String, remark: Remark) {
+        let title = format!("{} “{text}”", tr("Corrections of"));
+        self.open_list(&title, false, List::Remark(at, text, remark));
+    }
+
     fn open_history(&mut self) {
         let versions = self
             .session
@@ -726,6 +736,7 @@ impl App {
             }
             List::CodeLanguage(id) => (self.code_languages(*id, query), String::new()),
             List::Corrections(at, word) => self.corrections(*at, word),
+            List::Remark(at, text, remark) => remark_items(*at, text, remark),
             List::Settings => self.settings_items(),
             List::Assistant => self.assistant_items(),
             List::Table(id) => (self.table_items(*id), String::new()),
@@ -947,7 +958,8 @@ impl App {
     }
 
     fn corrections(&mut self, at: Match, word: &str) -> (Vec<Item>, String) {
-        let found = self.spelling.checker.as_mut().map(|c| c.suggestions(word));
+        let found = self.spelling.proof.checker.as_mut();
+        let found = found.map(|c| c.suggestions(word));
         let (words, note) = match found {
             Some(Suggestions::Ready(w)) if w.is_empty() => (w, tr("No corrections found.")),
             Some(Suggestions::Ready(w)) => (w, ""),
@@ -1030,6 +1042,11 @@ impl App {
                 tr("Language of the interface"),
                 interface.to_owned(),
                 Setting::Interface,
+            ),
+            (
+                tr("Check grammar, in documents in English"),
+                on_off(!s.grammar_off).to_owned(),
+                Setting::Grammar,
             ),
         ];
         let mut items: Vec<Item> = rows
@@ -1353,8 +1370,13 @@ impl App {
             }
             Pick::AddWord(w) => self.change_words(&w, true),
             Pick::IgnoreWord(w) => {
-                if let Some(c) = &mut self.spelling.checker {
+                if let Some(c) = &mut self.spelling.proof.checker {
                     c.ignore(&w);
+                }
+            }
+            Pick::IgnoreRemark(message, text) => {
+                if let Some(g) = &mut self.spelling.proof.grammar {
+                    g.ignore(&message, &text);
                 }
             }
             Pick::RemoveWord(w) => {
@@ -1419,6 +1441,7 @@ server, and nothing else of your documents: not their names, their properties or
                 return;
             }
             Setting::Spelling => &mut self.settings.spelling_off,
+            Setting::Grammar => &mut self.settings.grammar_off,
             Setting::Quotes => &mut t.quotes,
             Setting::Spaces => &mut t.spaces,
             Setting::Apostrophes => &mut t.apostrophes,
@@ -1455,6 +1478,7 @@ server, and nothing else of your documents: not their names, their properties or
         self.change_prefs(|p| {
             p.interface = s.interface;
             p.spelling_off = s.spelling_off;
+            p.grammar_off = s.grammar_off;
             p.language = s.language;
             p.typography = s.typography;
             p.focus_mode = s.focus_mode;
@@ -1759,4 +1783,18 @@ fn around(text: &str, at: usize) -> String {
 fn stem_of_folder(path: &Path) -> String {
     path.file_name()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+}
+
+/// What can be done about a mistake of grammar, and what it is.
+fn remark_items(at: Match, text: &str, remark: &Remark) -> (Vec<Item>, String) {
+    let fixes = remark.fixes.iter().map(|f| {
+        let label = if f.is_empty() { tr("Take it out") } else { f };
+        item(label, "", Pick::Replace(at, f.clone()))
+    });
+    let ignore = Pick::IgnoreRemark(remark.message.clone(), text.to_owned());
+    let ignore = item(tr("Ignore until Feuillet closes"), "", ignore);
+    (
+        fixes.chain(std::iter::once(ignore)).collect(),
+        remark.message.clone(),
+    )
 }

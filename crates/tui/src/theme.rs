@@ -105,6 +105,11 @@ pub fn misspelled() -> Style {
     Style::new().underlined().fg(Color::Red)
 }
 
+/// Slanted too: the colour isn't the only thing that tells it from a misspelled word.
+pub fn grammar() -> Style {
+    Style::new().underlined().italic().fg(Color::Magenta)
+}
+
 pub fn status() -> Style {
     Style::new().add_modifier(Modifier::REVERSED)
 }

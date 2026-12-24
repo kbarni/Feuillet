@@ -328,6 +328,13 @@ fn without_a_server_the_command_opens_its_settings() -> Res {
     assert!(seen.recv()?.0.contains("Bearer sk-test"));
     key(&mut h, Key::Escape, Modifiers::NONE);
 
+    // How much the model reasons can be left to it.
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
+    h.get_by_label("The model's default").click();
+    h.run_steps(3);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(prefs().contains("assistant-reasoning=model\n"));
+
     // Forgetting the server turns the assistant off and deletes the key.
     key(&mut h, Key::Comma, Modifiers::COMMAND);
     h.get_by_label("Forget this server and its key").click();

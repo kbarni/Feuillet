@@ -121,6 +121,7 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
     p.focus_mode = true;
     p.system_fonts = true;
     p.typewriter = true;
+    p.assistant.model_reasoning = true;
     p.language = Some("en_GB".to_owned());
     p.use_library(Path::new("/n"));
     p.moved(Path::new("/n/b.md"), Some(Path::new("/n/c.md")));

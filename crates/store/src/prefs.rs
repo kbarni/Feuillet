@@ -72,6 +72,8 @@ pub struct Assistant {
     pub model: String,
     /// The server the user agreed to send whole documents to.
     pub whole_documents: String,
+    /// The model reasons as much as it does by default, instead of what each task needs.
+    pub model_reasoning: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -128,6 +130,9 @@ impl Prefs {
                 }
                 Some(("assistant-server", v)) => p.assistant.address = v.trim().to_owned(),
                 Some(("assistant-model", v)) => p.assistant.model = v.trim().to_owned(),
+                Some(("assistant-reasoning", v)) => {
+                    p.assistant.model_reasoning = v.trim() == "model";
+                }
                 Some(("assistant-whole-documents", v)) => {
                     p.assistant.whole_documents = v.trim().to_owned();
                 }
@@ -181,6 +186,9 @@ impl Prefs {
             .collect();
         if !off.is_empty() {
             text.push_str(&format!("typography-off={}\n", off.join(",")));
+        }
+        if self.assistant.model_reasoning {
+            text.push_str("assistant-reasoning=model\n");
         }
         for (key, v) in [
             ("assistant-server", &self.assistant.address),

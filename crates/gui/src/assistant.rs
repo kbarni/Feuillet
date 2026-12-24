@@ -10,8 +10,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use egui::{Align2, Button, Context, Id, Key as KeyName, Modifiers, RichText, Role, TextEdit, Ui};
 use egui::{EventFilter, KeyboardShortcut, Label, Panel, Vec2, WidgetInfo, text::LayoutJob};
 use feuillet_ai::{
-    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Passage, Rewrite, Server, Task,
-    Trouble, VARIABLE, keyring_trouble,
+    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Passage, Refused, Rewrite, Server,
+    Task, Trouble, VARIABLE, keyring_trouble,
 };
 use feuillet_core::{BlockKind, Mark, NewBlock, text::byte_of};
 use feuillet_store::prefs;
@@ -163,6 +163,8 @@ pub(crate) struct Assistant {
     keys: KeyStore,
     /// The key of the environment variable, used instead of the keyring's.
     environment: Option<Key>,
+    /// What servers refused to be told about reasoning.
+    refused: Refused,
     /// What is being typed in the settings, while they are open.
     draft: Option<Draft>,
 }
@@ -272,6 +274,11 @@ works on is sent to this server, and nothing else of your documents: not their n
             }
         }
         if !values.address.is_empty() {
+            ui.add_space(4.0);
+            ui.strong(tr("Reasoning"));
+            let own = &mut values.model_reasoning;
+            ui.radio_value(own, false, tr("Automatic: none or little for quick tasks"));
+            ui.radio_value(own, true, tr("The model's default"));
             ui.add_space(8.0);
             if ui.button(tr("Forget this server and its key")).clicked() {
                 if let Ok(address) = Address::parse(&values.address) {
@@ -413,7 +420,13 @@ fn spawn<T: Send + 'static>(
 
 impl Run {
     /// Sends the passage.
-    fn start(&mut self, ctx: &Context, assistant: &Assistant, language: String) {
+    fn start(
+        &mut self,
+        ctx: &Context,
+        assistant: &Assistant,
+        model_reasoning: bool,
+        language: String,
+    ) {
         let job = Job {
             task: self.task,
             passage: self.passage.clone(),
@@ -423,6 +436,7 @@ impl Run {
             server: self.server.clone(),
             keys: assistant.keys.clone(),
             environment: assistant.environment.clone(),
+            reasoning: (!model_reasoning).then(|| assistant.refused.clone()),
             cancel: self.cancel.clone(),
         };
         let before = self.passage.before();
@@ -910,7 +924,12 @@ impl App {
                 agreed.whole_documents = run.server.address.origin();
                 self.keep_server(agreed);
                 let language = self.document_language();
-                run.start(&ctx, &self.assistant, language);
+                run.start(
+                    &ctx,
+                    &self.assistant,
+                    self.values.assistant.model_reasoning,
+                    language,
+                );
                 self.view.assistant.run = Some(run);
                 return;
             }
@@ -994,7 +1013,12 @@ impl App {
             run.focus = true;
         } else {
             let language = self.document_language();
-            run.start(ctx, &self.assistant, language);
+            run.start(
+                ctx,
+                &self.assistant,
+                self.values.assistant.model_reasoning,
+                language,
+            );
         }
         self.view.assistant.run = Some(run);
         ctx.request_repaint();

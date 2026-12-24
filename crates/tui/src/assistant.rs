@@ -7,8 +7,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_ai::{
-    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Outcome, Passage, Rewrite, Server,
-    Task, Trouble, VARIABLE, keyring_trouble,
+    Address, Cancel, Conversation, Exchange, Job, Key, KeyStore, Outcome, Passage, Refused,
+    Rewrite, Server, Task, Trouble, VARIABLE, keyring_trouble,
 };
 use feuillet_core::diff::Tag;
 use feuillet_core::i18n::tr;
@@ -27,6 +27,8 @@ pub struct Assistant {
     keys: KeyStore,
     /// The key of the environment variable, used instead of the keyring's.
     environment: Option<Key>,
+    /// What servers refused to be told about reasoning.
+    refused: Refused,
     /// Whether the keyring has a key for the server whose origin is given.
     kept: Option<(String, KeyState)>,
     pub feedback: Option<Feedback>,
@@ -251,7 +253,13 @@ again for this server.",
         }
     }
 
-    fn send(&mut self, assistant: &Assistant, language: String, wake: &Wake) {
+    fn send(
+        &mut self,
+        assistant: &Assistant,
+        model_reasoning: bool,
+        language: String,
+        wake: &Wake,
+    ) {
         let job = Job {
             task: self.task,
             passage: self.passage.clone(),
@@ -261,6 +269,7 @@ again for this server.",
             server: self.server.clone(),
             keys: assistant.keys.clone(),
             environment: assistant.environment.clone(),
+            reasoning: (!model_reasoning).then(|| assistant.refused.clone()),
             cancel: self.cancel.clone(),
         };
         self.selected = 0;
@@ -387,7 +396,12 @@ impl App {
             scroll: 0,
         };
         if !ask {
-            run.send(&self.assistant, self.document_language(), &self.wake);
+            run.send(
+                &self.assistant,
+                self.settings.assistant.model_reasoning,
+                self.document_language(),
+                &self.wake,
+            );
         }
         self.overlay = Some(Overlay::Assistant(Box::new(run)));
     }
@@ -523,7 +537,12 @@ impl App {
             (Choice::Send, _) => {
                 self.settings.assistant.whole_documents = run.server.address.origin();
                 self.keep_settings();
-                run.send(&self.assistant, self.document_language(), &self.wake);
+                run.send(
+                    &self.assistant,
+                    self.settings.assistant.model_reasoning,
+                    self.document_language(),
+                    &self.wake,
+                );
                 self.overlay = Some(Overlay::Assistant(run));
             }
             (Choice::Accept, State::Ready { rewrite, .. }) => {
@@ -596,6 +615,12 @@ impl App {
             items.push(Item::new(tr("API key (optional)"), first, Pick::Nothing));
         }
         if !s.address.is_empty() {
+            let reasoning = if s.model_reasoning {
+                tr("the model's default")
+            } else {
+                tr("automatic: none or little for quick tasks")
+            };
+            items.push(Item::new(tr("Reasoning"), reasoning, Pick::Reasoning));
             let forget = tr("Forget this server and its key");
             items.push(Item::new(forget, "", Pick::ForgetServer));
         }
@@ -634,6 +659,14 @@ impl App {
         self.open_assistant_settings();
         self.select(|p| matches!(p, Pick::Ask(a) if a.0 == *ask));
         Ok(())
+    }
+
+    pub(crate) fn switch_reasoning(&mut self) {
+        let own = &mut self.settings.assistant.model_reasoning;
+        *own = !*own;
+        self.keep_settings();
+        self.open_assistant_settings();
+        self.select(|p| *p == Pick::Reasoning);
     }
 
     pub(crate) fn forget_server(&mut self) {

@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use ureq::tls::{RootCerts, TlsConfig};
 
+use crate::effort::{Effort, Refused};
 use crate::key::Key;
 use crate::server::Server;
 use crate::task::Task;
@@ -93,6 +94,24 @@ struct Body<'a> {
     model: &'a str,
     messages: &'a [Message<'a>],
     stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'static str>,
+}
+
+/// Why a request gave nothing.
+struct Failure {
+    error: Error,
+    /// The server may not accept what the request says about reasoning.
+    reasoning: bool,
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            reasoning: false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -118,7 +137,7 @@ struct Delta {
     content: Option<String>,
 }
 
-/// Sends `text` to the server and waits for its whole answer.
+/// Sends `text` to the server and waits for its whole answer. The model reasons as much as it does by default.
 pub fn ask(
     server: &Server,
     key: Option<&Key>,
@@ -129,24 +148,54 @@ pub fn ask(
 ) -> Result<String, Error> {
     let instructions = task.instructions(language, false);
     let messages = [Message::system(&instructions), Message::user(text)];
-    send(server, key, &messages, cancel)
+    send(server, key, &messages, None, cancel).map_err(|f| f.error)
 }
 
-/// One request with these messages; waits for the whole answer.
-pub(crate) fn send(
+/// Sends these messages and waits for the whole answer. The model is asked to reason as the task needs;
+/// a server that refuses that is asked again with less of it said.
+pub(crate) fn ask_for(
+    task: Task,
     server: &Server,
     key: Option<&Key>,
     messages: &[Message<'_>],
+    refused: Option<&Refused>,
     cancel: &Cancel,
 ) -> Result<String, Error> {
+    let efforts = refused.map_or_else(|| vec![None], |r| r.to_try(task, server));
+    let mut refusals = Vec::new();
+    for effort in efforts {
+        match (effort, send(server, key, messages, effort, cancel)) {
+            (Some(e), Err(f)) if f.reasoning => refusals.push(e),
+            (_, Ok(answer)) => {
+                // Only now is it sure that this was what the server refused.
+                if let Some(refused) = refused {
+                    refusals.into_iter().for_each(|e| refused.add(server, e));
+                }
+                return Ok(answer);
+            }
+            (_, Err(f)) => return Err(f.error),
+        }
+    }
+    Err(Error::NoAnswer)
+}
+
+/// One request with these messages; waits for the whole answer.
+fn send(
+    server: &Server,
+    key: Option<&Key>,
+    messages: &[Message<'_>],
+    effort: Option<Effort>,
+    cancel: &Cancel,
+) -> Result<String, Failure> {
     let body = serde_json::to_string(&Body {
         model: &server.model,
         messages,
         stream: true,
+        reasoning_effort: effort.map(Effort::value),
     })
     .map_err(|_| Error::NoAnswer)?;
     if cancel.is_cancelled() {
-        return Err(Error::Cancelled);
+        return Err(Error::Cancelled.into());
     }
     let mut request = agent(server)
         .post(server.address.endpoint())
@@ -156,7 +205,7 @@ pub(crate) fn send(
     }
     let response = request.send(body).map_err(network)?;
     if cancel.is_cancelled() {
-        return Err(Error::Cancelled);
+        return Err(Error::Cancelled.into());
     }
     let status = response.status().as_u16();
     let whole = response.body().mime_type() == Some("application/json");
@@ -176,7 +225,7 @@ pub(crate) fn send(
             line.clear();
             let n = reader.read_line(&mut line).map_err(broken)?;
             if cancel.is_cancelled() {
-                return Err(Error::Cancelled);
+                return Err(Error::Cancelled.into());
             }
             if n == 0 {
                 break;
@@ -189,7 +238,7 @@ pub(crate) fn send(
             }
         }
     }
-    answer.finish()
+    Ok(answer.finish()?)
 }
 
 fn agent(server: &Server) -> ureq::Agent {
@@ -258,7 +307,7 @@ impl Answer {
     }
 }
 
-fn refusal(status: u16, mut reader: impl Read) -> Error {
+fn refusal(status: u16, mut reader: impl Read) -> Failure {
     let mut text = Vec::new();
     // What could be read of it is enough.
     let _ = reader.read_to_end(&mut text);
@@ -266,13 +315,18 @@ fn refusal(status: u16, mut reader: impl Read) -> Error {
         .ok()
         .and_then(|v| v.get("error").map(said))
         .unwrap_or_default();
-    match status {
+    // Each server has its own words for it: "does not support thinking", "reasoning_effort"…
+    let words = String::from_utf8_lossy(&text).to_lowercase();
+    let named = words.contains("reasoning") || words.contains("think");
+    let reasoning = matches!(status, 400 | 422) && (named || said.is_empty());
+    let error = match status {
         300..=399 => Error::Moved,
         401 | 403 => Error::Key,
         404 => Error::NotFound(said),
         402 | 429 => Error::Busy(said),
         _ => Error::Refused(status, said),
-    }
+    };
+    Failure { error, reasoning }
 }
 
 /// The message of an `error` field, on one short line.

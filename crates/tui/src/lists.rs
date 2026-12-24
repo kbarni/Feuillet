@@ -234,6 +234,8 @@ pub enum Pick {
     /// The writing assistant's settings.
     AssistantSettings,
     ForgetServer,
+    /// Whether the assistant decides how much the model reasons.
+    Reasoning,
     /// The next alignment for a picture.
     Align(BlockId),
     /// Asks for a text.
@@ -1318,6 +1320,7 @@ impl App {
             Pick::Setting(s) => self.change_setting(s),
             Pick::AssistantSettings => self.open_assistant_settings(),
             Pick::ForgetServer => self.forget_server(),
+            Pick::Reasoning => self.switch_reasoning(),
             Pick::Align(b) => {
                 let next = match self.alignment(b) {
                     Some("left") => None,

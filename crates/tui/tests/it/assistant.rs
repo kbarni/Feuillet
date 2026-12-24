@@ -295,7 +295,23 @@ fn without_a_server_the_command_opens_its_settings() -> Res {
 
     b.alt('g');
     b.until(|b| b.shows("Accept"));
-    assert!(seen.recv_timeout(LIMIT)?.0.contains("Bearer sk-test"));
+    let (head, body) = seen.recv_timeout(LIMIT)?;
+    assert!(head.contains("Bearer sk-test") && body.contains("reasoning_effort"));
+    b.key(KeyCode::Esc);
+
+    // How much the model reasons can be left to it.
+    b.command("Settings…");
+    b.key(KeyCode::End);
+    b.key(KeyCode::Enter);
+    b.key(KeyCode::End);
+    b.key(KeyCode::Up);
+    b.key(KeyCode::Enter);
+    assert!(b.shows("the model's default"), "{}", b.screen());
+    b.key(KeyCode::Esc);
+    b.alt('g');
+    b.until(|b| b.shows("Accept"));
+    let (_, body) = seen.recv_timeout(LIMIT)?;
+    assert!(!body.contains("reasoning_effort"), "{body}");
     b.key(KeyCode::Esc);
 
     // Forgetting the server turns the assistant off and deletes the key.

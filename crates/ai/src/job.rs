@@ -4,8 +4,9 @@
 use feuillet_core::NewBlock;
 use feuillet_core::i18n::tr;
 
-use crate::client::{Cancel, Error, Message, ask, send};
+use crate::client::{Cancel, Error, Message, ask_for};
 use crate::conversation::Exchange;
+use crate::effort::Refused;
 use crate::key::{Key, KeyStore, VARIABLE};
 use crate::passage::{Passage, Rewrite};
 use crate::server::{Address, BadAddress, Server};
@@ -25,6 +26,8 @@ pub struct Job {
     pub keys: KeyStore,
     /// The key of the environment variable, used instead of the keyring's.
     pub environment: Option<Key>,
+    /// Asks the model to reason only as much as the task needs; `None` leaves it to the model.
+    pub reasoning: Option<Refused>,
     pub cancel: Cancel,
 }
 
@@ -47,7 +50,7 @@ pub enum Trouble {
 }
 
 impl Job {
-    /// Sends the passage, once, and reads the answer. Waits for the server, and for the user to unlock the
+    /// Sends the passage and reads the answer. Waits for the server, and for the user to unlock the
     /// keyring: run it on a thread of its own.
     pub fn run(self) -> Result<Outcome, Trouble> {
         let key = match self.environment {
@@ -63,26 +66,27 @@ impl Job {
         };
         let (task, passage) = (self.task, self.passage);
         let (server, key, cancel) = (&self.server, key.as_ref(), &self.cancel);
-        let answer = if task.is_free() {
-            let instructions = task.instructions(&self.language, passage.shapes());
-            let mut said = Vec::new();
+        let shapes = task.is_free() && passage.shapes();
+        let instructions = task.instructions(&self.language, shapes);
+        let mut said = Vec::new();
+        if task.is_free() {
             for e in &self.earlier {
                 said.extend([e.question.clone(), e.answer.clone()]);
             }
             said.push(self.request.clone());
             // The text goes with the first thing asked: questions and answers have to take turns.
             said[0] = format!("<text>\n{}\n</text>\n\n{}", passage.text(), said[0]);
-            let mut messages = vec![Message::system(&instructions)];
-            messages.extend(said.iter().enumerate().map(|(i, text)| match i % 2 {
-                0 => Message::user(text),
-                _ => Message::assistant(text),
-            }));
-            send(server, key, &messages, cancel)
         } else {
-            let text = passage.text();
-            ask(server, key, task, text, &self.language, cancel)
+            said.push(passage.text().to_owned());
         }
-        .map_err(Trouble::Server)?;
+        let mut messages = vec![Message::system(&instructions)];
+        messages.extend(said.iter().enumerate().map(|(i, text)| match i % 2 {
+            0 => Message::user(text),
+            _ => Message::assistant(text),
+        }));
+        let reasoning = self.reasoning.as_ref();
+        let answer =
+            ask_for(task, server, key, &messages, reasoning, cancel).map_err(Trouble::Server)?;
         if !task.rewrites() {
             return Ok(Outcome::Comments(passage.comments(&answer), answer));
         }

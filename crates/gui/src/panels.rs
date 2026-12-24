@@ -261,6 +261,12 @@ impl App {
             Some(Action::New) => self.new_document(),
             Some(Action::Rename(p)) => self.ask_name(&p),
             Some(Action::Move(p)) => self.ask_place(&p),
+            Some(Action::Drop { path, folder }) => {
+                if let Err(e) = self.move_to(&path, &folder) {
+                    let name = crate::files::stem(&path);
+                    self.set_notice(format!("{} “{name}”. {e}", tr("Not moved:")));
+                }
+            }
             Some(Action::Trash(p)) => self.ask_trash(&p),
             Some(Action::ToggleFavourite(p)) => self.toggle_favourite(&p),
             Some(Action::Library(root)) => self.open_library(&root),

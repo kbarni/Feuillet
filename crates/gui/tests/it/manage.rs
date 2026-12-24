@@ -372,3 +372,111 @@ fn a_folder_is_renamed_and_goes_to_the_trash_after_asking() -> Res {
     assert!(h.state().path().is_none() && f.prefs().recent.is_empty());
     Ok(())
 }
+
+fn pointer(h: &mut H, to: egui::Pos2) {
+    h.event(Event::PointerMoved(to));
+    h.run_steps(2);
+}
+
+fn button(h: &mut H, pos: egui::Pos2, pressed: bool) {
+    h.event(Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(2);
+}
+
+/// The middle of a row of the sidebar.
+fn row(h: &H, name: &str) -> egui::Pos2 {
+    let rows = h.query_all_by_label(name);
+    let left = |r: &egui::Rect| r.center().x < 300.0;
+    let rects: Vec<egui::Rect> = rows.map(|r| r.rect()).filter(left).collect();
+    rects.last().map_or(egui::Pos2::ZERO, egui::Rect::center)
+}
+
+/// Presses on a row and moves to `to`, without letting go.
+fn drag(h: &mut H, name: &str, to: egui::Pos2) {
+    let from = row(h, name);
+    pointer(h, from);
+    button(h, from, true);
+    pointer(h, from + egui::vec2(8.0, 4.0));
+    pointer(h, to);
+}
+
+#[test]
+fn a_document_is_dragged_to_a_folder_and_back_to_the_library() -> Res {
+    let f = Folder::new(&[
+        ("Projets/a.md", "un\n"),
+        ("Vigne.md", "deux\n"),
+        ("z.md", "[[Projets/a]] et [ici](Vigne.md)\n"),
+    ])?;
+    let mut h = f.open("z.md")?;
+    // Let go of after Escape, or where it is already, it stays.
+    let to = row(&h, "Projets");
+    drag(&mut h, "Vigne", to);
+    assert!(shows(&h, "Move “Vigne” to “Projets”"));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    button(&mut h, to, false);
+    assert!(f.path("Vigne.md").exists());
+    let to = row(&h, "z");
+    drag(&mut h, "Vigne", to);
+    assert!(!shows(&h, "Move “Vigne”"));
+    button(&mut h, to, false);
+    assert!(f.path("Vigne.md").exists());
+
+    // On a document of the folder: into the folder.
+    let to = row(&h, "a");
+    drag(&mut h, "Vigne", to);
+    button(&mut h, to, false);
+    let new = f.path("Projets/Vigne.md");
+    assert!(new.exists() && !f.path("Vigne.md").exists());
+    assert_eq!(h.state().path(), Some(f.path("z.md").as_path()));
+
+    // The question about the links isn't lost to a second move.
+    assert!(shows(&h, "link to its old place"));
+    h.run_steps(4);
+    let below = egui::pos2(row(&h, "z").x, 500.0);
+    drag(&mut h, "a", below);
+    button(&mut h, below, false);
+    assert!(f.path("Projets/a.md").exists());
+    assert!(shows(&h, "Answer the question about the links first."));
+    h.get_by_label("OK").click();
+    h.run_steps(4);
+    h.get_by_label("Update the links").click();
+    h.run_steps(4);
+    assert!(fs::read_to_string(f.path("z.md"))?.contains("(Projets/Vigne.md)"));
+
+    // Below the rows: to the library's own folder.
+    drag(&mut h, "Vigne", below);
+    button(&mut h, below, false);
+    assert!(f.path("Vigne.md").exists() && !new.exists());
+    Ok(())
+}
+
+#[test]
+fn a_folder_is_dragged_into_another_which_unfolds_but_not_into_itself() -> Res {
+    let f = Folder::new(&[("A/x.md", "x\n"), ("B/C/y.md", "y\n"), ("z.md", "z\n")])?;
+    let mut h = f.open("z.md")?;
+    let to = row(&h, "C");
+    drag(&mut h, "B", to);
+    button(&mut h, to, false);
+    assert!(f.path("B/C/y.md").exists());
+
+    // B folds with a click, and unfolds under what is held over it.
+    let b = row(&h, "B");
+    button(&mut h, b, true);
+    button(&mut h, b, false);
+    assert_eq!(h.query_all_by_label("y").count(), 0);
+    drag(&mut h, "A", b);
+    for _ in 0..200 {
+        h.run_steps(1);
+    }
+    assert!(h.query_all_by_label("y").count() > 0);
+    let to = row(&h, "C");
+    pointer(&mut h, to);
+    button(&mut h, to, false);
+    assert!(f.path("B/C/A/x.md").exists() && !f.path("A").exists());
+    Ok(())
+}

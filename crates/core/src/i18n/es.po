@@ -2242,3 +2242,6 @@ msgstr "Idioma de la interfaz"
 
 msgid "{weekday} {day} {month}"
 msgstr "{weekday} {day} de {month}"
+
+msgid "Answer the question about the links first."
+msgstr "Responda primero a la pregunta sobre los enlaces."

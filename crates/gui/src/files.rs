@@ -50,7 +50,7 @@ impl Relink {
 }
 
 /// The name shown: without `.md` for a document.
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     let name = if path.is_dir() {
         path.file_name()
     } else {
@@ -124,6 +124,10 @@ impl App {
     }
 
     fn relocate(&mut self, old: &Path, to: To<'_>) -> Result<PathBuf, String> {
+        if self.relink.is_some() {
+            // Another move would lose the question, and the links with it.
+            return Err(tr("Answer the question about the links first.").to_owned());
+        }
         let open = self.path().filter(|p| p.starts_with(old));
         let open = open.map(Path::to_path_buf);
         if open.is_some() {

@@ -2242,3 +2242,6 @@ msgstr "Sprache der Oberfläche"
 
 msgid "{weekday} {day} {month}"
 msgstr "{weekday}, {day}. {month}"
+
+msgid "Answer the question about the links first."
+msgstr "Beantworten Sie zuerst die Frage zu den Links."

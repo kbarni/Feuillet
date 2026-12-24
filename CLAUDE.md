@@ -172,7 +172,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   with a catalogue for each in `crates/core/src/i18n/*.po`. A new text needs its translation in every one (a test of `core`
   says which are missing); one kept in a table or a constant is wrapped in `mark`. External changes that don't
   overlap local edits are merged by blocks (`core::merge`, used by `store::session`); otherwise the prompt shows the
-  differences. Not built: dragging documents in the sidebar. The left sidebar has four tabs, one
+  differences. Documents and folders are also dragged to another folder in the sidebar (`gui/src/dragging.rs`). The left sidebar has four tabs, one
   at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its
   drawing `gui/src/panels.rs`, its state kept by `store::ui_state`; `F9` hides it. New permanent panels go there. **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `core::keymap` with its shortcut and every library document;

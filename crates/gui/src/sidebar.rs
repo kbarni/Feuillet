@@ -8,6 +8,7 @@ use egui::{Id, Key, Modifiers, RichText, Ui};
 use feuillet_store::Entry;
 
 use crate::commands::EguiCommand as _;
+use crate::dragging;
 use crate::i18n::tr;
 use crate::palette::folder_name;
 
@@ -24,6 +25,11 @@ pub enum Action {
     New,
     Rename(PathBuf),
     Move(PathBuf),
+    /// Dropped on a folder.
+    Drop {
+        path: PathBuf,
+        folder: PathBuf,
+    },
     Trash(PathBuf),
     ToggleFavourite(PathBuf),
     /// Another library folder, used before.
@@ -87,6 +93,8 @@ pub struct Library {
     focused_doc: Option<PathBuf>,
     /// Its folder, when it is one.
     focused_folder: Option<PathBuf>,
+    /// The folded folder something is dragged over.
+    unfolding: dragging::Waiting,
 }
 
 impl Library {
@@ -101,6 +109,7 @@ impl Library {
             focused: None,
             focused_doc: None,
             focused_folder: None,
+            unfolding: dragging::Waiting::default(),
         }
     }
 
@@ -157,6 +166,8 @@ impl Library {
         shelf: &Shelf<'_>,
     ) -> Option<Action> {
         let mut action = None;
+        // All of the panel: what is dropped above or below the rows goes to the library's own folder.
+        let panel = ui.available_rect_before_wrap();
         ui.horizontal(|ui| {
             let title = RichText::new(folder_name(&self.root)).strong();
             let r = ui
@@ -261,7 +272,12 @@ impl Library {
             let view = ui.available_height();
             area = area.vertical_scroll_offset((t as f32 * step - view / 2.0).max(0.0));
         }
-        area.show_viewport(ui, |ui, view| {
+        let list = ui.available_rect_before_wrap();
+        let shown = area.show_viewport(ui, |ui, view| {
+            let content_top = ui.max_rect().top();
+            if let Some((_, at)) = dragging::dragged(ui) {
+                dragging::scroll_at_edges(ui, at);
+            }
             ui.set_height((rows.len() as f32 * step - ui.spacing().item_spacing.y).max(0.0));
             let first = ((view.top() / step).floor().max(0.0) as usize).saturating_sub(MARGIN);
             let last = ((view.bottom() / step).ceil().max(0.0) as usize + MARGIN).min(rows.len());
@@ -307,6 +323,10 @@ impl Library {
                                 ui.ctx().accesskit_node_builder(r.id, |n| {
                                     n.set_expanded(!folded);
                                 });
+                                let r = match row {
+                                    Row::Tree(i) => dragging::source(ui, r, &self.entries[i].path),
+                                    _ => r,
+                                };
                                 if let Row::Tree(i) = row {
                                     let folder = &self.entries[i].path;
                                     if r.has_focus() {
@@ -349,6 +369,7 @@ impl Library {
                                 );
                                 let open = row == Row::Tree(i) && is_open(i);
                                 let r = whole_row(ui, open, RichText::new(&e.name));
+                                let r = dragging::source(ui, r, &e.path);
                                 if r.clicked() {
                                     action = Some(Action::Open(e.path.clone()));
                                 }
@@ -381,7 +402,58 @@ impl Library {
                     });
                 }
             });
+            content_top
         });
+        if let Some((path, at)) = dragging::dragged(ui) {
+            let top = shown.inner;
+            let under = (list.contains(at) && at.y >= top)
+                .then(|| rows.get(((at.y - top) / step) as usize))
+                .flatten();
+            let folder = match under {
+                Some(Row::Tree(i)) if self.entries[*i].is_dir => {
+                    Some(self.entries[*i].path.as_path())
+                }
+                Some(Row::Tree(i)) => self.entries[*i].path.parent(),
+                Some(Row::Section(Section::All)) => Some(self.root.as_path()),
+                // The favourites and the recent documents are no folders.
+                Some(Row::Section(_) | Row::Short(_)) => None,
+                None => panel.contains(at).then_some(self.root.as_path()),
+            };
+            let folder = folder.filter(|f| dragging::can_go(&path, f));
+            let folded = folder.filter(|f| self.folded.contains(*f));
+            if self.unfolding.over(ui, folded) {
+                toggle = folded.map(Path::to_path_buf);
+            }
+            // The folder's rows, down to the last thing in it; the whole list for the library's.
+            let around = |f: &Path| {
+                if f == self.root {
+                    return list;
+                }
+                let inside =
+                    |r: &Row| matches!(r, Row::Tree(i) if self.entries[*i].path.starts_with(f));
+                let first = rows.iter().position(inside).unwrap_or(0);
+                let last = rows.iter().rposition(inside).unwrap_or(first);
+                let y = |n: usize| top + n as f32 * step;
+                let rect = egui::Rect::from_x_y_ranges(list.x_range(), y(first)..=y(last) + height);
+                rect.intersect(list)
+            };
+            let name = path.file_stem().unwrap_or(path.as_os_str());
+            let name = match self.entries.iter().find(|e| e.path == path) {
+                Some(e) => e.name.clone(),
+                None => name.to_string_lossy().into_owned(),
+            };
+            let to = folder.map(|f| (folder_name(f), around(f)));
+            let to = to.as_ref().map(|(name, rect)| (name.as_str(), *rect));
+            dragging::draw(ui, at, &name, to);
+            if dragging::dropped(ui)
+                && let Some(folder) = folder
+            {
+                action = Some(Action::Drop {
+                    folder: folder.to_path_buf(),
+                    path,
+                });
+            }
+        }
         self.focused = focused;
         self.focused_doc = focused_doc;
         self.focused_folder = focused_folder;

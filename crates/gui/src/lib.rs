@@ -4,6 +4,7 @@ pub mod app;
 pub mod assistant;
 pub mod backlinks;
 pub mod commands;
+mod dragging;
 pub mod editor;
 pub mod files;
 pub mod fonts;

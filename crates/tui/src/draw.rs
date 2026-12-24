@@ -112,6 +112,8 @@ impl App {
         if area.width < 4 || area.height < 2 {
             return;
         }
+        let lines = usize::from(area.height);
+        self.page.pictures.set_window(lines, self.cell);
         let rows = self.status_height(area);
         let status = take_bottom(&mut area, rows);
         self.draw_status(f, status);

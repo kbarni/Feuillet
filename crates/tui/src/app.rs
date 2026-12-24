@@ -62,6 +62,8 @@ pub struct Settings {
     pub focus_mode: bool,
     /// The line being written stays in the middle.
     pub typewriter: bool,
+    /// Pictures have no frame in their place.
+    pub frames_off: bool,
     /// The writing assistant's server.
     pub assistant: prefs::Assistant,
 }
@@ -100,6 +102,8 @@ pub struct App {
     pub(crate) session: Option<Session>,
     has_doc: bool,
     pub(crate) library: Option<PathBuf>,
+    /// How many times higher than wide a cell of the terminal is; zero when it doesn't say.
+    pub cell: f32,
     pub(crate) side: Side,
     /// Which tab the sidebar shows, and whether it is open.
     pub(crate) tabs: Sidebar,
@@ -151,6 +155,7 @@ impl App {
                 typography: p.typography,
                 focus_mode: p.focus_mode,
                 typewriter: p.typewriter,
+                frames_off: p.frames_off,
                 assistant: p.assistant.clone(),
             });
         let mut app = Self {
@@ -159,6 +164,7 @@ impl App {
             session: None,
             has_doc: false,
             library: None,
+            cell: 0.0,
             side: Side::default(),
             tabs: Sidebar::default(),
             panel: Panel::default(),
@@ -334,10 +340,24 @@ impl App {
         let woken = self.wake.take();
         self.update_links(Some(now));
         self.update_spelling();
+        let framed = self.update_pictures(now);
         let listed = self.update_lists();
         let answered = self.update_assistant();
         self.ask_about_file();
-        woken || listed || answered || before != state(self)
+        woken || framed || listed || answered || before != state(self)
+    }
+
+    /// Keeps the frames of the pictures on the document. Returns whether one changed.
+    fn update_pictures(&mut self, now: f64) -> bool {
+        let page = &mut self.page;
+        let before = page.pictures.rev();
+        page.pictures.turn_off(self.settings.frames_off);
+        let path = self.session.as_ref().map(Session::path);
+        let dir = path.and_then(Path::parent);
+        let (doc, library) = (page.editor.doc(), self.library.as_deref());
+        page.pictures
+            .update(doc, dir, library, now, self.wake.waker());
+        page.pictures.rev() != before
     }
 
     /// Asks what to do when the document can't be saved because of its file, once for each time.

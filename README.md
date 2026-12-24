@@ -62,7 +62,7 @@ cargo run --release -p feuillet-gui -- docs/sample
 | Program | What it is |
 |---|---|
 | `feuillet` | The desktop app |
-| `feuillet-tui` | The same editor in a terminal, also over SSH |
+| `feuillet-tui` | The same editor in a terminal, also over SSH; pictures are shown as frames in their proportions |
 | `feuillet-cli` | Reads, edits and exports documents from scripts, and serves a library to AI agents over MCP; read-only for them unless you start it with `--allow-write` |
 
 ```sh

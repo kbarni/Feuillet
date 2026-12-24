@@ -16,6 +16,7 @@ mod links;
 mod lists;
 mod page;
 mod panel;
+mod pictures;
 mod source;
 mod spelling;
 mod theme;

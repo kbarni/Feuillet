@@ -205,7 +205,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   owns the terminal; the rest takes key events and draws into a buffer. `page.rs` is the page, `panel.rs` the sidebar's tabs (its Folder tab in `files.rs`), `layout.rs` lays
   a block out in cells, `lists.rs` holds everything that opens over the page, `keys.rs` the terminal's own keys
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
-  pictures as their name and formulas as LaTeX, and pastes only text (read as Markdown). `source.rs` is the
+  pictures as a frame in their proportions (`pictures.rs`, which reads only their size; a setting turns it off) with
+  their name, and formulas as LaTeX, and pastes only text (read as Markdown). `source.rs` is the
   Markdown source (`Alt+S`), a read-only `Page` of its own. Not built there: dragging blocks, editing
   properties as YAML, syntax colours in code, the preview of formulas.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents

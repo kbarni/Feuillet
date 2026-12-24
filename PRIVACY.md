@@ -56,6 +56,9 @@ computer (an absolute path, or one that leads out of these folders) is not looke
 *Show it this time*, and that lasts until you close the document. Decoded images are kept in memory only.
 *Open* and *Show in folder* in an image's properties hand its file or folder to your system's default program.
 
+The terminal version draws a frame in the place of an image. It reads only the size of the images in these same
+folders, and looks for changes of their files every few seconds; you can turn the frames off in its settings.
+
 Spelling is checked inside Feuillet, with the Hunspell dictionaries installed on your computer and those you put
 in the `dictionaries` folder inside the config folder. Feuillet reads them and never changes or downloads them.
 The words of your documents are looked up in memory only. The words you add are kept in `dictionary.txt` until
@@ -82,7 +85,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme, the language of the interface if you chose one, whether the system's fonts are used, whether focus and typewriter modes are on, whether spelling and grammar are checked and in which language, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, whether the model decides how much it reasons, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Preferences | Your settings (the theme, the language of the interface if you chose one, whether the system's fonts are used, whether focus and typewriter modes are on, whether spelling and grammar are checked and in which language, whether the terminal version draws frames for pictures, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, whether the model decides how much it reasons, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |

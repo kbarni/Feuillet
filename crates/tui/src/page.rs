@@ -22,6 +22,7 @@ use feuillet_store::{Index, index::Doc};
 
 use crate::complete::Popup;
 use crate::layout::{Line, Place, Seg, Shared, lay_out};
+use crate::pictures::Pictures;
 
 /// The page is never wider than this: long lines are hard to read.
 const MAX_WIDTH: usize = 90;
@@ -105,6 +106,9 @@ pub struct Page {
     env: u64,
     index: Option<Arc<Index>>,
     path: Option<PathBuf>,
+    pub pictures: Pictures,
+    /// The state of the pictures the blocks were laid out for.
+    pictured: u64,
     pub popup: Option<Popup>,
     pub request: Option<Request>,
     /// Something to tell the user.
@@ -159,6 +163,8 @@ impl Page {
             env: 0,
             index: None,
             path: None,
+            pictures: Pictures::default(),
+            pictured: 0,
             popup: None,
             request: None,
             notice: None,
@@ -267,6 +273,10 @@ impl Page {
                 self.env += 1;
             }
         }
+        if self.pictured != self.pictures.rev() {
+            self.pictured = self.pictures.rev();
+            self.env += 1;
+        }
         let doc = self.editor.doc();
         if self.cache.len() > 2 * doc.len() + 100 {
             self.cache.retain(|id, _| doc.get(*id).is_some());
@@ -289,6 +299,7 @@ impl Page {
         let page = Shared {
             numbers: &self.numbers,
             missing: &missing,
+            pictures: &self.pictures,
         };
         let sel = self.editor.selection();
         let mut rows: Vec<Row> = Vec::with_capacity(self.rows.len());

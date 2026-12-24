@@ -2257,3 +2257,6 @@ msgstr "Revisar la gramática, en los documentos en inglés"
 
 msgid "Take it out"
 msgstr "Quitar este texto"
+
+msgid "Frames in the proportions of the pictures"
+msgstr "Marcos con las proporciones de las imágenes"

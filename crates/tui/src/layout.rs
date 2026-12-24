@@ -13,6 +13,7 @@ use feuillet_core::{Block, BlockKind, Family, Mark, code};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
+use crate::pictures::{Frame, Pictures};
 use crate::theme::Look;
 
 /// Columns a tab takes in source.
@@ -295,6 +296,8 @@ pub struct Shared<'a> {
     pub numbers: &'a Numbers,
     /// Whether a link is known to lead nowhere.
     pub missing: &'a dyn Fn(&Wiki) -> bool,
+    /// The frames of the pictures.
+    pub pictures: &'a Pictures,
 }
 
 /// The name of a callout's kind: "Warning".
@@ -346,7 +349,8 @@ pub fn lay_out(b: &Block, place: &Place, page: &Shared<'_>) -> Vec<Line> {
             if place.hint {
                 hint(&mut lines, 1, tr("Type / for headings, lists, tables…"));
             }
-            lines
+            // A picture embedded alone in a paragraph.
+            framed(page.pictures.frame(b, place.width), lines, place.width)
         }
         BlockKind::Heading(level) => {
             let look = match level {
@@ -422,7 +426,9 @@ pub fn lay_out(b: &Block, place: &Place, page: &Shared<'_>) -> Vec<Line> {
         }
         BlockKind::Raw => source(b, tr("Markdown source").to_owned(), Look::WEAK, place),
         BlockKind::Image { url, .. } => {
-            let mut name = "▣ ".to_owned();
+            let frame = page.pictures.frame(b, place.width);
+            // Without a frame, a sign says it is a picture.
+            let mut name = if frame.is_some() { "" } else { "▣ " }.to_owned();
             if let Some(p) = page.numbers.caption_prefix(b, true) {
                 name.push_str(&p);
             }
@@ -434,14 +440,67 @@ pub fn lay_out(b: &Block, place: &Place, page: &Shared<'_>) -> Vec<Line> {
             } else {
                 url
             };
-            lines.push(Line {
-                segs: vec![],
-                deco: vec![deco(2, file, Look::WEAK)],
-            });
-            lines
+            // The name is in the frame, unless it is too long for it.
+            let named = |f: &Frame| width(&f.name) + 4 <= f.width;
+            if !frame.as_ref().is_some_and(named) {
+                lines.push(Line {
+                    segs: vec![],
+                    deco: vec![deco(2, file, Look::WEAK)],
+                });
+            }
+            framed(frame, lines, place.width)
         }
         BlockKind::Table(t) => table_lines(b, t, place, page),
     }
+}
+
+/// `lines` under the frame of a picture, which has the name of its file in the middle.
+fn framed(frame: Option<Frame>, mut lines: Vec<Line>, room: usize) -> Vec<Line> {
+    let Some(f) = frame else { return lines };
+    // The caption is in the middle under it.
+    for l in &mut lines {
+        let texts = l.segs.iter().map(|s| s.x + s.width() + 1);
+        let decos = l.deco.iter().map(|d| d.x + width(&d.text));
+        let wide = texts.chain(decos).max().unwrap_or(0);
+        let middle = (f.x + f.width / 2).saturating_sub(wide / 2);
+        let shift = middle.min(room.saturating_sub(wide));
+        l.segs.iter_mut().for_each(|s| s.x += shift);
+        l.deco.iter_mut().for_each(|d| d.x += shift);
+    }
+    let inside = f.width.saturating_sub(2);
+    let name = shortened(&f.name, inside.saturating_sub(2));
+    let left = (inside - width(&name)) / 2;
+    let right = inside - width(&name) - left;
+    let border = |left: &str, right: &str| format!("{left}{}{right}", "─".repeat(inside));
+    let row = |i: usize| match i {
+        0 => border("┌", "┐"),
+        i if i + 1 == f.height => border("└", "┘"),
+        i if i == f.height / 2 => format!("│{}{name}{}│", " ".repeat(left), " ".repeat(right)),
+        _ => format!("│{}│", " ".repeat(inside)),
+    };
+    let rows = (0..f.height).map(|i| Line {
+        segs: vec![],
+        deco: vec![deco(f.x, row(i), Look::WEAK)],
+    });
+    rows.chain(lines).collect()
+}
+
+/// The start of a text in at most `room` columns, with an ellipsis if some of it is left out.
+fn shortened(text: &str, room: usize) -> String {
+    if width(text) <= room {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for g in text.graphemes(true) {
+        if width(&out) + width(g) + 1 > room {
+            break;
+        }
+        out.push_str(g);
+    }
+    if room > 0 {
+        out.push('…');
+    }
+    out
 }
 
 fn one(seg: Seg) -> Line {
@@ -639,6 +698,7 @@ mod tests {
         let page = Shared {
             numbers: &numbers,
             missing: &|_| false,
+            pictures: &Pictures::default(),
         };
         let lines = lay_out(&doc.blocks()[0], &place, &page);
         (doc, lines)

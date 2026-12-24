@@ -18,9 +18,12 @@ feuillet-proof.workspace = true
 arboard.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 crossterm.workspace = true
+# Only the sizes of pictures are read; both are in the build already, for the exports.
+image.workspace = true
 nucleo-matcher.workspace = true
 open.workspace = true
 ratatui.workspace = true
+resvg.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 

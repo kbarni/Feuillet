@@ -4,6 +4,7 @@ mod assistant;
 mod library;
 mod page;
 mod panel;
+mod pictures;
 mod spelling;
 mod writing;
 

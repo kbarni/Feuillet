@@ -119,6 +119,7 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
     p.theme = Theme::Dark;
     p.spelling_off = true;
     p.grammar_off = true;
+    p.frames_off = true;
     p.focus_mode = true;
     p.system_fonts = true;
     p.typewriter = true;

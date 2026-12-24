@@ -205,6 +205,7 @@ pub enum Setting {
     Interface,
     Spelling,
     Grammar,
+    Frames,
     Language,
     Quotes,
     Spaces,
@@ -1048,6 +1049,11 @@ impl App {
                 on_off(!s.grammar_off).to_owned(),
                 Setting::Grammar,
             ),
+            (
+                tr("Frames in the proportions of the pictures"),
+                on_off(!s.frames_off).to_owned(),
+                Setting::Frames,
+            ),
         ];
         let mut items: Vec<Item> = rows
             .into_iter()
@@ -1442,6 +1448,7 @@ server, and nothing else of your documents: not their names, their properties or
             }
             Setting::Spelling => &mut self.settings.spelling_off,
             Setting::Grammar => &mut self.settings.grammar_off,
+            Setting::Frames => &mut self.settings.frames_off,
             Setting::Quotes => &mut t.quotes,
             Setting::Spaces => &mut t.spaces,
             Setting::Apostrophes => &mut t.apostrophes,
@@ -1479,6 +1486,7 @@ server, and nothing else of your documents: not their names, their properties or
             p.interface = s.interface;
             p.spelling_off = s.spelling_off;
             p.grammar_off = s.grammar_off;
+            p.frames_off = s.frames_off;
             p.language = s.language;
             p.typography = s.typography;
             p.focus_mode = s.focus_mode;

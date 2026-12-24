@@ -16,7 +16,7 @@ use crossterm::event::{
     Event, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
-use crossterm::terminal::{SetTitle, supports_keyboard_enhancement};
+use crossterm::terminal::{SetTitle, supports_keyboard_enhancement, window_size};
 use feuillet_core::i18n::use_language;
 use feuillet_proof::system_language;
 use feuillet_store::{History, Prefs};
@@ -122,6 +122,7 @@ fn run(app: &mut App) -> io::Result<()> {
     let end = end_signals()?;
     // Gives the terminal back on a panic too.
     let mut terminal = ratatui::try_init()?;
+    quiet_threads();
     app.enhanced = matches!(supports_keyboard_enhancement(), Ok(true));
     let modes = execute!(stdout(), EnableBracketedPaste, EnableMouseCapture);
     let modes = modes.and_then(|()| {
@@ -147,6 +148,37 @@ fn run(app: &mut App) -> io::Result<()> {
         eprintln!("feuillet-tui: the last changes to {name} could not be saved");
     }
     done
+}
+
+/// The checks and readers that run in threads catch their panics, or only their own result is lost: the
+/// screen must stay as it is, without the message drawn over the page.
+fn quiet_threads() {
+    let ours = std::thread::current().id();
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() == ours {
+            hook(info);
+        }
+    }));
+}
+
+/// How many times higher than wide the terminal's cells are; zero when it doesn't say.
+fn cell_shape() -> f32 {
+    let Ok(s) = window_size() else { return 0.0 };
+    if [s.width, s.height, s.columns, s.rows].contains(&0) {
+        return 0.0;
+    }
+    let (w, h) = (
+        f32::from(s.width) / f32::from(s.columns),
+        f32::from(s.height) / f32::from(s.rows),
+    );
+    // Some terminals give sizes that can't be true.
+    let shape = h / w;
+    if (1.0..=4.0).contains(&shape) {
+        shape
+    } else {
+        0.0
+    }
 }
 
 fn restore_terminal(enhanced: bool) {
@@ -193,6 +225,7 @@ fn work(
     while !app.wants_to_quit() && !end.load(Ordering::Relaxed) {
         changed |= app.tick(clock());
         if changed {
+            app.cell = cell_shape();
             terminal.draw(|f| app.draw(f))?;
             // Words found on screen are checked in a thread: it wakes the app.
             let new = title_of(app);

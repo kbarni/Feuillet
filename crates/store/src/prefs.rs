@@ -93,6 +93,8 @@ pub struct Prefs {
     pub spelling_off: bool,
     /// Grammar isn't checked.
     pub grammar_off: bool,
+    /// In the terminal, pictures have no frame in their place.
+    pub frames_off: bool,
     /// The language of documents that don't say theirs (`fr`, `en_US`); `None` is the system's.
     pub language: Option<String>,
     /// What typing French changes.
@@ -131,6 +133,7 @@ impl Prefs {
                 Some(("typewriter", v)) => p.typewriter = v.trim() == "on",
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
                 Some(("grammar", v)) => p.grammar_off = v.trim() == "off",
+                Some(("picture-frames", v)) => p.frames_off = v.trim() == "off",
                 Some(("typography-off", v)) => {
                     for (name, on) in typography_rules(&mut p.typography) {
                         *on = !v.split(',').any(|w| w.trim() == name);
@@ -188,6 +191,9 @@ impl Prefs {
         }
         if self.grammar_off {
             text.push_str("grammar=off\n");
+        }
+        if self.frames_off {
+            text.push_str("picture-frames=off\n");
         }
         if let Some(l) = self.language.as_ref().filter(|l| !l.contains(['\n', '\r'])) {
             text.push_str(&format!("language={l}\n"));

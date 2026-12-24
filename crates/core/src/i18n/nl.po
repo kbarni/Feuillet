@@ -2257,3 +2257,6 @@ msgstr "Grammatica controleren, in documenten in het Engels"
 
 msgid "Take it out"
 msgstr "Deze tekst weghalen"
+
+msgid "Frames in the proportions of the pictures"
+msgstr "Kaders in de verhoudingen van de afbeeldingen"

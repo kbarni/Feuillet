@@ -77,12 +77,10 @@ impl Links {
         }
     }
 
-    /// A document has another name: the places to go back to follow.
+    /// A document or a folder has another path: the places to go back to follow.
     pub fn moved(&mut self, old: &Path, new: &Path) {
         for v in self.back.iter_mut().chain(&mut self.forward) {
-            if v.path == old {
-                v.path = new.to_path_buf();
-            }
+            v.path = feuillet_store::moved_path(&v.path, old, new);
         }
     }
 }

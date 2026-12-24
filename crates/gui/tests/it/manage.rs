@@ -26,7 +26,9 @@ impl Folder {
         };
         fs::create_dir(f.dir.path().join("Notes"))?;
         for (name, text) in files {
-            fs::write(f.path(name), text)?;
+            let path = f.path(name);
+            fs::create_dir_all(path.parent().unwrap_or(&path))?;
+            fs::write(path, text)?;
         }
         Ok(f)
     }
@@ -275,5 +277,98 @@ fn the_count_is_of_what_a_reader_sees() -> Res {
     assert!(shows(&h, "5 words") && shows(&h, &format!("{shown} characters")));
     key(&mut h, Key::A, Modifiers::COMMAND);
     assert!(shows(&h, "5 of 5 words") && shows(&h, &format!("{shown} of {shown} characters")));
+    Ok(())
+}
+
+/// Runs a command by its name in the palette.
+fn palette(h: &mut H, name: &str) {
+    key(h, Key::P, Modifiers::COMMAND);
+    type_str(h, name);
+    key(h, Key::Enter, Modifiers::NONE);
+}
+
+#[test]
+fn a_document_moves_to_a_folder_chosen_or_typed_with_its_pictures_and_links() -> Res {
+    let f = Folder::new(&[
+        ("Vigne.md", "![Plan](attachments/plan.png)\n"),
+        ("attachments/plan.png", "png"),
+        ("Autre.md", "[ici](Vigne.md)\n"),
+        ("Été/x.md", "x\n"),
+    ])?;
+    let mut h = f.open("Vigne.md")?;
+    palette(&mut h, "Move the document or folder to another");
+    // Choosing the command chooses no folder.
+    assert!(f.path("Vigne.md").exists() && shows(&h, "Move “Vigne” to"));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(f.path("Vigne.md").exists() && !shows(&h, "Move “Vigne” to"));
+
+    palette(&mut h, "Move the document or folder to another");
+    type_str(&mut h, "ete");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let new = f.path("Été/Vigne.md");
+    assert_eq!(h.state().path(), Some(new.as_path()));
+    assert!(!f.path("Vigne.md").exists());
+    let picture = "![Plan](../attachments/plan.png)\n";
+    assert_eq!(fs::read_to_string(&new)?, picture);
+    assert!(shows(&h, "link to its old place"));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let other = fs::read_to_string(f.path("Autre.md"))?;
+    assert_eq!(other, "[ici](Été/Vigne.md)\n");
+
+    // The open document takes in its new addresses, and doesn't write the old ones back.
+    let saved = |h: &H| feuillet_md::write(h.state().view.editor.doc()) == picture;
+    wait(&mut h, saved)?;
+    assert_eq!(fs::read_to_string(&new)?, picture);
+
+    // A folder that isn't there yet.
+    wait(&mut h, |h| h.state().is_indexed())?;
+    palette(&mut h, "Move the document or folder to another");
+    type_str(&mut h, "Projets/2027");
+    assert!(shows(&h, "New folder “Projets/2027”"));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let new = f.path("Projets/2027/Vigne.md");
+    assert_eq!(h.state().path(), Some(new.as_path()));
+    assert!(fs::read_to_string(&new)?.contains("(../../attachments/plan.png)"));
+    Ok(())
+}
+
+#[test]
+fn a_folder_is_renamed_and_goes_to_the_trash_after_asking() -> Res {
+    let f = Folder::new(&[("Projets/a.md", "un\n"), ("z.md", "[[Projets/a]]\n")])?;
+    let mut h = f.open("Projets/a.md")?;
+    // To the folder's row, above its document.
+    key(&mut h, Key::E, Modifiers::COMMAND | Modifiers::SHIFT);
+    key(&mut h, Key::ArrowUp, Modifiers::NONE);
+    key(&mut h, Key::F2, Modifiers::NONE);
+    type_str(&mut h, "Vignes 1.2");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let new = f.path("Vignes 1.2/a.md");
+    assert_eq!(h.state().path(), Some(new.as_path()));
+    assert_eq!(f.prefs().recent, std::slice::from_ref(&new));
+    assert!(shows(&h, "link to it by its old name"));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(fs::read_to_string(f.path("z.md"))?, "[[a]]\n");
+    type_str(&mut h, "Oh ");
+
+    // From the palette too, the row that had the keyboard is meant.
+    let row = |h: &mut H| {
+        key(h, Key::E, Modifiers::COMMAND | Modifiers::SHIFT);
+        key(h, Key::ArrowUp, Modifiers::NONE);
+    };
+    row(&mut h);
+    palette(&mut h, "Move the document or folder to the trash");
+    assert!(shows(&h, "Documents in it: 1"));
+    // Enter alone keeps it.
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(new.exists() && !shows(&h, "Documents in it"));
+    row(&mut h);
+    key(&mut h, Key::Delete, Modifiers::NONE);
+    assert!(new.exists());
+    h.get_by_label("Move it to the trash").click();
+    h.run_steps(4);
+    assert!(!f.path("Vignes 1.2").exists());
+    let gone = f.dir.path().join("trash/Vignes 1.2/a.md");
+    assert_eq!(fs::read_to_string(gone)?.trim_end(), "Oh un");
+    assert!(h.state().path().is_none() && f.prefs().recent.is_empty());
     Ok(())
 }

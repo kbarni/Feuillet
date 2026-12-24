@@ -13,6 +13,7 @@ pub mod hits;
 pub mod i18n;
 mod interop;
 pub mod links;
+mod mover;
 pub mod outline;
 pub mod palette;
 pub mod panels;

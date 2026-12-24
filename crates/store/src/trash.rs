@@ -4,7 +4,7 @@
 use std::io;
 use std::path::Path;
 
-/// Moves a file to the system's trash (the Recycle Bin on Windows).
+/// Moves a file, or a folder with all it holds, to the system's trash (the Recycle Bin on Windows).
 pub fn move_to_trash(path: &Path) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     if Path::new("/.flatpak-info").exists() {
@@ -20,7 +20,8 @@ fn portal(path: &Path) -> io::Result<()> {
     use zbus::zvariant::Fd;
     let file = std::fs::OpenOptions::new()
         .read(true)
-        .write(true)
+        // A folder can only be opened to be read.
+        .write(!path.is_dir())
         .open(path)?;
     let ask = || -> zbus::Result<u32> {
         let bus = zbus::blocking::Connection::session()?;

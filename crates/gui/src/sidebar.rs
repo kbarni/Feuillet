@@ -23,6 +23,7 @@ pub enum Action {
     Open(PathBuf),
     New,
     Rename(PathBuf),
+    Move(PathBuf),
     Trash(PathBuf),
     ToggleFavourite(PathBuf),
     /// Another library folder, used before.
@@ -115,6 +116,11 @@ impl Library {
 
     pub fn focus(&mut self) {
         self.focus_pending = true;
+    }
+
+    /// The document or the folder of the row with the keyboard focus.
+    pub fn focused_row(&self) -> Option<&Path> {
+        self.focused().or(self.focused_folder())
     }
 
     /// The document of the row with the keyboard focus.
@@ -305,6 +311,9 @@ impl Library {
                                     let folder = &self.entries[i].path;
                                     if r.has_focus() {
                                         focused_folder = Some(folder.clone());
+                                        if trash_key(ui) {
+                                            action = Some(Action::Trash(folder.clone()));
+                                        }
                                     }
                                     r.context_menu(|ui| {
                                         let keys = crate::commands::Command::SearchLibrary
@@ -313,6 +322,9 @@ impl Library {
                                         let item = egui::Button::new(tr("Search in this folder"));
                                         if ui.add(item.shortcut_text(keys)).clicked() {
                                             action = Some(Action::SearchIn(folder.clone()));
+                                        }
+                                        if let Some(a) = file_menu(ui, folder) {
+                                            action = Some(a);
                                         }
                                     });
                                 }
@@ -348,10 +360,7 @@ impl Library {
                                 });
                                 if r.has_focus() {
                                     focused_doc = Some(e.path.clone());
-                                    if ui.input_mut(|i| {
-                                        i.consume_key(Modifiers::NONE, Key::Delete)
-                                            || i.consume_key(Modifiers::MAC_CMD, Key::Backspace)
-                                    }) {
+                                    if trash_key(ui) {
                                         action = Some(Action::Trash(e.path.clone()));
                                     }
                                 }
@@ -407,20 +416,37 @@ pub(crate) fn whole_row(ui: &mut Ui, on: bool, text: RichText) -> egui::Response
 /// What can be done with a document, on its row's menu (right click).
 fn document_menu(ui: &mut Ui, path: &Path, favourite: bool) -> Option<Action> {
     let mut action = None;
-    let path = || path.to_path_buf();
     let star = if favourite {
         tr("Remove from favourites")
     } else {
         tr("Add to favourites")
     };
     if ui.button(star).clicked() {
-        action = Some(Action::ToggleFavourite(path()));
+        action = Some(Action::ToggleFavourite(path.to_path_buf()));
     }
+    file_menu(ui, path).or(action)
+}
+
+/// The key that moves the row with the focus to the trash.
+fn trash_key(ui: &Ui) -> bool {
+    ui.input_mut(|i| {
+        i.consume_key(Modifiers::NONE, Key::Delete)
+            || i.consume_key(Modifiers::MAC_CMD, Key::Backspace)
+    })
+}
+
+/// What can be done with a document as with a folder.
+fn file_menu(ui: &mut Ui, path: &Path) -> Option<Action> {
+    let mut action = None;
+    let path = || path.to_path_buf();
     if ui
         .add(egui::Button::new(tr("Rename…")).shortcut_text("F2"))
         .clicked()
     {
         action = Some(Action::Rename(path()));
+    }
+    if ui.button(tr("Move to another folder…")).clicked() {
+        action = Some(Action::Move(path()));
     }
     let key = ui.ctx().format_shortcut(&if cfg!(target_os = "macos") {
         egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Backspace)

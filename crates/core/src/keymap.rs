@@ -154,8 +154,10 @@ pub enum Command {
     NewDocument,
     FocusLibrary,
     ChooseLibrary,
-    /// These three act on the sidebar's row with the focus, or on the open document.
+    /// These act on the sidebar's row with the focus (a document or, but for the last, a folder), or on the
+    /// open document.
     RenameDocument,
+    MoveDocument,
     TrashDocument,
     ToggleFavourite,
     Settings,
@@ -182,7 +184,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 111] = [
+pub const ALL: [Command; 112] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -219,6 +221,7 @@ pub const ALL: [Command; 111] = [
     Command::FocusLibrary,
     Command::ChooseLibrary,
     Command::RenameDocument,
+    Command::MoveDocument,
     Command::TrashDocument,
     Command::ToggleFavourite,
     Command::Settings,
@@ -408,8 +411,9 @@ impl Command {
             Command::SourceView => tr("Show the Markdown source or go back"),
             Command::WordGoal => tr("Set a word goal…"),
             Command::ChooseLibrary => tr("Open another library folder…"),
-            Command::RenameDocument => tr("Rename the document…"),
-            Command::TrashDocument => tr("Move the document to the trash"),
+            Command::RenameDocument => tr("Rename the document or folder…"),
+            Command::MoveDocument => tr("Move the document or folder to another folder…"),
+            Command::TrashDocument => tr("Move the document or folder to the trash"),
             Command::ToggleFavourite => tr("Add the document to favourites or remove it"),
             Command::ToggleOutline => tr("Show the outline"),
             Command::ToggleProperties => tr("Show the properties"),
@@ -524,7 +528,9 @@ impl Command {
             Command::WordGoal => return None,
             Command::ChooseLibrary => ctrl('O'),
             Command::RenameDocument => plain(Key::F(2)),
-            Command::TrashDocument | Command::ToggleFavourite => return None,
+            Command::MoveDocument | Command::TrashDocument | Command::ToggleFavourite => {
+                return None;
+            }
             Command::ToggleOutline => ctrl_shift('O'),
             Command::ToggleProperties => ctrl_shift('I'),
             Command::ToggleSidebar => plain(Key::F(9)),
@@ -588,6 +594,7 @@ impl Command {
                 | Command::FocusLibrary
                 | Command::ChooseLibrary
                 | Command::RenameDocument
+                | Command::MoveDocument
                 | Command::TrashDocument
                 | Command::ToggleFavourite
                 | Command::Settings

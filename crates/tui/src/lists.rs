@@ -20,6 +20,7 @@ use feuillet_core::{
 use feuillet_interop::Format;
 use feuillet_proof::Suggestions;
 use feuillet_store::index::Hits;
+use feuillet_store::library::destinations;
 use feuillet_store::relink::Names;
 use feuillet_store::{History, Version, attachments};
 
@@ -101,6 +102,8 @@ pub enum Answer {
     Relink(Vec<(PathBuf, Names)>),
     DeleteHistory,
     Overwrite(PathBuf, Format),
+    /// A folder.
+    Trash(PathBuf),
 }
 
 #[derive(Debug)]
@@ -218,6 +221,8 @@ pub enum Pick {
     Act(Act),
     Open(PathBuf),
     Library(PathBuf),
+    /// Moves the first into the second, a folder.
+    Move(PathBuf, PathBuf),
     Target(Target),
     Heading(BlockId),
     /// Folds the links to the document, or shows them.
@@ -288,6 +293,11 @@ pub enum List {
     Assistant,
     Table(BlockId),
     Image(BlockId),
+    /// Where to move a document or a folder, among the library's folders.
+    Move {
+        path: PathBuf,
+        folders: Vec<PathBuf>,
+    },
 }
 
 impl List {
@@ -303,6 +313,7 @@ impl List {
             List::Settings | List::Assistant => Command::Settings,
             List::Table(_) => Command::TableMenu,
             List::Image(_) => Command::ImageProperties,
+            List::Move { .. } => Command::MoveDocument,
         }
     }
 }
@@ -515,8 +526,13 @@ impl App {
                 let at = at.map_or_else(String::new, |p| p.display().to_string());
                 self.ask(tr("Library folder"), at, tr("Tab completes"), Ask::Library);
             }
-            Command::RenameDocument | Command::TrashDocument | Command::ToggleFavourite => {
-                let Some(path) = self.chosen_document() else {
+            Command::RenameDocument
+            | Command::MoveDocument
+            | Command::TrashDocument
+            | Command::ToggleFavourite => {
+                let row = self.chosen_row();
+                let row = row.filter(|p| cmd != Command::ToggleFavourite || !p.is_dir());
+                let Some(path) = row else {
                     self.say(tr("Choose a document first."));
                     return;
                 };
@@ -524,7 +540,8 @@ impl App {
                     Command::RenameDocument => {
                         self.ask(tr("New name"), stem(&path), "", Ask::Rename(path));
                     }
-                    Command::TrashDocument => self.trash_document(&path, now),
+                    Command::MoveDocument => self.ask_place(&path),
+                    Command::TrashDocument => self.ask_trash(&path, now),
                     _ => self.change_prefs(|p| p.toggle_favourite(&path)),
                 }
             }
@@ -712,6 +729,16 @@ impl App {
             List::Assistant => self.assistant_items(),
             List::Table(id) => (self.table_items(*id), String::new()),
             List::Image(id) => (self.image_items(*id), String::new()),
+            List::Move { path, folders } => {
+                let root = self.library.as_deref().unwrap_or(Path::new(""));
+                let found = destinations(root, folders, path, query);
+                let items = found.into_iter().map(|d| {
+                    let detail = if d.new { tr("new folder") } else { "" };
+                    item(d.label, detail, Pick::Move(path.clone(), d.path))
+                });
+                let hint = tr("Type a folder's name, or a new one");
+                (items.collect(), hint.to_owned())
+            }
         };
         // Some notes only say why a list is empty.
         let explains = matches!(c.list, List::Palette);
@@ -1288,6 +1315,11 @@ impl App {
                     self.say(format!("{} {}: {e}", tr("Can't open"), root.display()));
                 }
             }
+            Pick::Move(path, dir) => {
+                if let Err(e) = self.move_to(&path, &dir, now) {
+                    self.say(format!("{} “{}”. {e}", tr("Not moved:"), stem(&path)));
+                }
+            }
             Pick::Target(t) => self.open_target(&t, now),
             Pick::Heading(b) => {
                 self.leave_place();
@@ -1466,6 +1498,7 @@ server, and nothing else of your documents: not their names, their properties or
                     _ => self.say(tr("The earlier versions are deleted.")),
                 }
             }
+            Answer::Trash(path) => self.trash_document(&path, now),
             Answer::Overwrite(path, format) => self.export_to(&path, format),
         }
     }

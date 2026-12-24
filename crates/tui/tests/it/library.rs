@@ -262,3 +262,53 @@ fn changes_made_elsewhere_are_merged_or_compared() -> Res {
     assert!(b.shows("Struck out: only on disk"));
     Ok(())
 }
+
+#[test]
+fn a_document_moves_to_a_new_folder_with_its_pictures_and_links() -> Res {
+    let mut b = Bench::new(&[
+        ("a.md", "![](attachments/p.png)\n"),
+        ("attachments/p.png", "png"),
+        ("b.md", "[ici](a.md)\n"),
+    ])?;
+    b.until(|b| b.app.is_indexed());
+    b.command("to another folder");
+    assert!(b.path("a.md").exists());
+    b.type_text("Projets");
+    assert!(b.shows("new folder"), "{}", b.screen());
+    b.key(KeyCode::Enter);
+    assert_eq!(b.open(), Some(b.path("Projets/a.md").as_path()));
+    assert!(!b.path("a.md").exists());
+    assert_eq!(b.file("Projets/a.md"), "![](../attachments/p.png)\n");
+    assert!(b.shows("Update the links"), "{}", b.screen());
+    b.key(KeyCode::Enter);
+    assert_eq!(b.file("b.md"), "[ici](Projets/a.md)\n");
+    b.wait(5.0);
+    assert_eq!(b.text(), "![](../attachments/p.png)\n");
+    Ok(())
+}
+
+#[test]
+fn a_folder_is_renamed_then_trashed_after_asking() -> Res {
+    let mut b = Bench::new(&[("A/a.md", "un\n"), ("b.md", "deux\n")])?;
+    let inside = b.path("A/a.md");
+    b.app.open(&inside, b.now);
+    b.app.trash = |p| std::fs::remove_dir_all(p);
+    b.alt('e');
+    b.key(KeyCode::Home);
+    b.key(KeyCode::F(2));
+    b.ctrl('u');
+    b.type_text("B\n");
+    assert_eq!(b.open(), Some(b.path("B/a.md").as_path()), "{}", b.screen());
+    // The folder's row still has the keyboard.
+    b.key(KeyCode::Delete);
+    assert!(b.shows("Documents in it: 1"), "{}", b.screen());
+    // Enter alone keeps it.
+    b.key(KeyCode::Enter);
+    assert!(b.path("B/a.md").exists());
+    b.key(KeyCode::Delete);
+    b.key(KeyCode::Up);
+    b.key(KeyCode::Enter);
+    assert!(!b.path("B").exists(), "{}", b.screen());
+    assert!(b.open().is_none() && b.path("b.md").exists());
+    Ok(())
+}

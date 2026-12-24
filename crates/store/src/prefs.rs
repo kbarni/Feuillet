@@ -1,6 +1,7 @@
 //! Preferences, in the config folder (PRIVACY.md): settings, the library folders, recently opened
 //! documents and favourites. A plain `key=value` text file, so it can be read and edited by hand.
 
+use crate::moves::moved_path;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -245,17 +246,17 @@ impl Prefs {
         }
     }
 
-    /// A document has another path, or (`None`) is gone.
+    /// A document, or a folder with all it holds, has another path, or (`None`) is gone.
     pub fn moved(&mut self, old: &Path, new: Option<&Path>) {
         for list in [&mut self.recent, &mut self.favourites] {
             match new {
                 Some(n) => {
-                    list.retain(|p| p != n);
-                    for p in list.iter_mut().filter(|p| *p == old) {
-                        *p = n.to_path_buf();
+                    list.retain(|p| !p.starts_with(n) || p.starts_with(old));
+                    for p in list.iter_mut() {
+                        *p = moved_path(p, old, n);
                     }
                 }
-                None => list.retain(|p| p != old),
+                None => list.retain(|p| !p.starts_with(old)),
             }
         }
     }

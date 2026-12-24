@@ -61,6 +61,14 @@ impl App {
             dir.as_deref()
                 .and_then(|d| feuillet_interop::load_from(d)(dest))
                 .or_else(|| pictures.load(dest))
+                // A bibliography or a citation style elsewhere in the library.
+                .or_else(|| {
+                    let dest = dest.replace('%', "%25");
+                    let library = library.as_deref();
+                    let file =
+                        feuillet_store::attachments::locate(dir.as_deref()?, library, &dest)?;
+                    std::fs::read(file).ok()
+                })
         };
         let result = feuillet_interop::export(self.view.editor.doc(), format, &load)
             .map_err(|e| e.to_string())

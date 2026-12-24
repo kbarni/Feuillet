@@ -121,6 +121,13 @@ impl Search {
         self.focus_pending = true;
     }
 
+    /// A folder has another path.
+    pub fn moved(&mut self, old: &Path, new: &Path) {
+        if let Some(f) = &mut self.folder {
+            *f = feuillet_store::moved_path(f, old, new);
+        }
+    }
+
     /// Searches only in this folder, or everywhere again.
     pub fn set_folder(&mut self, folder: Option<PathBuf>) {
         self.folder = folder;

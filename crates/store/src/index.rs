@@ -23,6 +23,7 @@ use feuillet_core::inline::{self, Token, Wiki};
 use feuillet_core::props::{self, Value};
 
 use crate::library::{is_document, is_valid_name, scan};
+use crate::relink;
 
 /// Larger files are listed by name only.
 const MAX_SIZE: u64 = 16 * 1024 * 1024;
@@ -46,6 +47,10 @@ pub struct Doc {
     pub title: Option<String>,
     pub anchors: Vec<Anchor>,
     pub links: Vec<Link>,
+    /// The addresses of its links and pictures that may be files, as written.
+    pub addresses: Vec<String>,
+    /// The files its properties name (`bibliography:`, `csl:`), as written.
+    pub files: Vec<String>,
     /// The text of each block.
     pub blocks: Vec<String>,
 }
@@ -95,12 +100,14 @@ impl Doc {
             title,
             anchors: anchors::anchors(doc),
             links,
+            addresses: relink::addresses(doc),
+            files: relink::files(doc.front_matter.as_deref()),
             blocks: doc.blocks().iter().map(|b| b.text.clone()).collect(),
             ..Doc::unread(path)
         }
     }
 
-    fn read(path: &Path) -> Doc {
+    pub(crate) fn read(path: &Path) -> Doc {
         let small = fs::metadata(path).is_ok_and(|m| m.len() <= MAX_SIZE);
         let text = small.then(|| fs::read_to_string(path).ok()).flatten();
         // A file that breaks the parser must not end the index of all the others.

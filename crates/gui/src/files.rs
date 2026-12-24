@@ -1,13 +1,12 @@
-//! Managing the library's files: choosing the folder, favourites, renaming a document (and the links to
-//! it) and moving one to the trash.
+//! Managing the library's files: choosing the folder, favourites, renaming and moving documents and folders (and
+//! the links to them), and moving them to the trash.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use egui::{Key, Panel, RichText, Ui};
+use feuillet_store::moves::{self, To, relocate};
 use feuillet_store::relink::{self, Names};
 use feuillet_store::session::Status;
-use feuillet_store::{OpenFile, Saved};
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -20,7 +19,7 @@ pub(crate) fn no_trash(_: &Path) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
-/// The new name of a document, being typed.
+/// The new name of a document or a folder, being typed.
 #[derive(Debug)]
 pub(crate) struct Renaming {
     path: PathBuf,
@@ -29,9 +28,10 @@ pub(crate) struct Renaming {
     focus: bool,
 }
 
-/// Documents whose links have the old name of a renamed one.
+/// Documents whose links lead to where something was before it was renamed or moved.
 #[derive(Debug)]
 pub(crate) struct Relink {
+    moved: bool,
     docs: Vec<(PathBuf, Names)>,
 }
 
@@ -39,15 +39,24 @@ impl Relink {
     pub(crate) fn question(&self) -> String {
         format!(
             "{} ({}).",
-            tr("Documents link to it by its old name"),
+            if self.moved {
+                tr("Other documents link to its old place")
+            } else {
+                tr("Documents link to it by its old name")
+            },
             self.docs.len()
         )
     }
 }
 
+/// The name shown: without `.md` for a document.
 fn stem(path: &Path) -> String {
-    path.file_stem()
-        .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+    let name = if path.is_dir() {
+        path.file_name()
+    } else {
+        path.file_stem()
+    };
+    name.map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }
 
 impl App {
@@ -94,7 +103,7 @@ impl App {
         self.change_prefs(|p| p.toggle_favourite(path));
     }
 
-    /// Asks for a new name for a document.
+    /// Asks for a new name for a document or a folder.
     pub(crate) fn ask_name(&mut self, path: &Path) {
         self.renaming = Some(Renaming {
             path: path.to_path_buf(),
@@ -104,36 +113,44 @@ impl App {
         });
     }
 
-    /// Renames a document in its folder, with its versions. Then offers to change the links to it.
+    /// Renames a document or a folder in its place. Then offers to change the links to it.
     pub fn rename_document(&mut self, old: &Path, name: &str) -> Result<PathBuf, String> {
-        let is_open = self.path() == Some(old);
-        if is_open {
+        self.relocate(old, To::Name(name))
+    }
+
+    /// Moves a document or a folder to the folder `dir`. Then offers to change the links to it.
+    pub fn move_to(&mut self, old: &Path, dir: &Path) -> Result<PathBuf, String> {
+        self.relocate(old, To::Folder(dir))
+    }
+
+    fn relocate(&mut self, old: &Path, to: To<'_>) -> Result<PathBuf, String> {
+        let open = self.path().filter(|p| p.starts_with(old));
+        let open = open.map(Path::to_path_buf);
+        if open.is_some() {
             self.flush(0.0);
         }
-        let versions = self.history().map(|h| h.folder(old));
-        let new = feuillet_store::rename(old, name).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => tr("Another document has this name.").to_owned(),
-            std::io::ErrorKind::InvalidFilename => {
-                tr("A document can't have this name.").to_owned()
-            }
-            _ => e.to_string(),
-        })?;
+        let index = self.links.index.clone();
+        let moved = relocate(old, to, index.as_deref(), self.history());
+        let moved = moved.map_err(|e| moves::trouble(&e, old, to))?;
+        let new = moved.path;
         if new == old {
             return Ok(new);
         }
-        if is_open {
-            self.document_moved(&new);
+        if let Some(open) = open {
+            self.document_moved(&feuillet_store::moved_path(&open, old, &new));
         }
         self.set_notice_opt(None);
-        if let (Some(h), Some(from)) = (self.history(), versions)
-            && let Err(e) = h.moved(&from, &new)
-        {
-            let what = tr("The earlier versions didn't follow the new name");
+        if let Some(e) = moved.history_error {
+            let what = tr("The earlier versions didn't follow");
             self.set_notice(format!("{what}: {e}"));
         }
         self.change_prefs(|p| p.moved(old, Some(&new)));
-        let docs = self.links.moved(old, &new);
-        self.relink = (!docs.is_empty()).then_some(Relink { docs });
+        self.links.moved(old, &new);
+        self.change_links(moved.own);
+        self.relink = (!moved.others.is_empty()).then_some(Relink {
+            moved: matches!(to, To::Folder(_)),
+            docs: moved.others,
+        });
         self.refresh_library();
         self.links.refresh();
         Ok(new)
@@ -145,44 +162,50 @@ impl App {
             return;
         };
         self.flush(0.0);
-        let mut left = Vec::new();
-        for (path, names) in relink.docs {
-            if !self.relink_document(&path, &names) {
-                left.push(stem(&path));
-            }
-        }
+        self.change_links(relink.docs);
         self.links.refresh();
+    }
+
+    /// Changes links in documents. The open one's own session sees the change and loads it.
+    fn change_links(&mut self, docs: Vec<(PathBuf, Names)>) {
+        let left: Vec<String> = docs
+            .iter()
+            .filter(|(path, names)| !relink::apply(path, names, self.history()))
+            .map(|(path, _)| stem(path))
+            .collect();
         if !left.is_empty() {
-            let what = tr("The links in these documents could not be changed:");
+            let what = tr("The links and pictures in these documents could not be changed:");
             self.set_notice(format!("{what} {}.", left.join(", ")));
         }
     }
 
-    fn relink_document(&self, path: &Path, names: &Names) -> bool {
-        let Ok((mut file, text)) = OpenFile::open(path) else {
-            return false;
-        };
-        let Some(new) = relink::relink(&text, names) else {
-            return false;
-        };
-        if let Some(h) = self.history()
-            && h.take(path, &text, SystemTime::now()).is_err()
-        {
-            return false;
+    /// Moves a document to the trash, or asks first for a folder.
+    pub(crate) fn ask_trash(&mut self, path: &Path) {
+        if path.is_dir() {
+            let text = moves::trash_question(path, self.links.index.as_deref());
+            self.trashing = Some((path.to_path_buf(), text));
+        } else {
+            self.trash_document(path);
         }
-        // The open document's own session sees the change and loads it.
-        matches!(file.save(&new), Ok(Saved::Written | Saved::Unchanged))
     }
 
-    /// Moves a document to the trash. Its versions stay.
+    /// The answer to the question about a folder.
+    pub(crate) fn answer_trash(&mut self, yes: bool) {
+        if let Some((path, _)) = self.trashing.take().filter(|_| yes) {
+            self.trash_document(&path);
+        }
+    }
+
+    /// Moves a document, or a folder with all it holds, to the trash. The versions stay.
     pub fn trash_document(&mut self, path: &Path) {
-        if self.path() == Some(path) && !self.leave_document() {
+        let open = self.path().is_some_and(|p| p.starts_with(path));
+        if open && !self.leave_document() {
             return;
         }
         let name = stem(path);
         match (self.trash)(path) {
             Ok(()) => {
-                if self.path() == Some(path) {
+                if open {
                     self.forget_document();
                 }
                 self.change_prefs(|p| p.moved(path, None));

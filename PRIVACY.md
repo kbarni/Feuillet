@@ -38,7 +38,7 @@ Images the document shows are copied into the exported file (except LaTeX), as t
 with any metadata they contain: images in the document's folder and in your library, images on the web, and an
 image anywhere else only after you asked to see it (below). An image that can't be read appears as its
 description. A bibliography and a citation style the document names (`bibliography:`, `csl:`) are read from the
-document's folder only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing. The open
+document's folder and your library only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 
@@ -66,7 +66,8 @@ Keep in mind:
 - Pasted images keep any metadata they contain, such as camera details or GPS location in a photo.
 - If your folder is synced (Nextcloud, Git, a cloud drive), the sync tool copies your documents and
   attachments. Feuillet's own data, described below, stays outside your folders and is not synced with them.
-- Deleting a document in Feuillet moves it to your system's trash. It stays there until you empty the trash.
+- Deleting a document in Feuillet moves it to your system's trash. It stays there until you empty the trash. A
+  folder goes there with everything in it, also files that aren't documents, after Feuillet has asked you.
   Where there is no trash (some network drives), Feuillet says so and leaves the document in place.
 - Renaming a document changes its file name. If other documents link to it, Feuillet asks before changing the
   name in those links; nothing else in those documents changes, and a version of each is kept first.
@@ -119,7 +120,7 @@ An identical version is never kept twice in a row. Versions are thinned out when
 for a day, then the last one of each hour for a week, of each day for three months, and of each week after
 that. One document's versions take 50 MB at most; the oldest are deleted first. There is no other time limit: the
 history of a document stays until you delete it, also after the document itself is deleted. It follows a
-document renamed in Feuillet; one moved or renamed by another program starts a new history.
+document renamed or moved in Feuillet, alone or with its folder; one moved or renamed by another program starts a new history.
 
 Inside `history`, each document has a folder with a coded name (computed from its path). The file `path.txt`
 in it says which document it belongs to.

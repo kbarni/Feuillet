@@ -84,13 +84,12 @@ impl Library {
         })
     }
 
-    /// The bytes of a file a document in `dir` refers to: a picture in the library, or a bibliography or
-    /// citation style in the document's folder. Links that lead out of the library are refused.
+    /// The bytes of a file of the library a document in `dir` refers to: a picture, a bibliography or a
+    /// citation style. Links that lead out of the library are refused.
     fn linked_file(&self, dir: &Path, dest: &str) -> Option<Vec<u8>> {
-        let picture = attachments::is_picture(Path::new(dest));
         // `dest` has no escapes left, so a `%` in it is part of the name.
         let escaped = dest.replace('%', "%25");
-        let path = attachments::locate(dir, picture.then_some(self.root.as_path()), &escaped)?;
+        let path = attachments::locate(dir, Some(&self.root), &escaped)?;
         let real: PathBuf = path.canonicalize().ok()?;
         let meta = fs::metadata(&real).ok()?;
         if !self.is_visible(&real) || !meta.is_file() || meta.len() > MAX_FILE {

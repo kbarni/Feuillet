@@ -19,6 +19,7 @@ use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView, Line, changed_lines, legend, show_lines};
 use crate::i18n::tr;
 use crate::links::Links;
+use crate::mover::Mover;
 use crate::outline::Outline;
 use crate::palette::{Doc, Item, Palette};
 use crate::panels::Side;
@@ -97,6 +98,11 @@ pub struct App {
     pub(crate) goal: Option<GoalEdit>,
     /// Links to change after a renaming, if the user wants.
     pub(crate) relink: Option<Relink>,
+    /// The folder the user may want in the trash, and the question about it.
+    pub(crate) trashing: Option<(PathBuf, String)>,
+    pub(crate) mover: Option<Mover>,
+    /// The sidebar's row that had the keyboard when the palette opened: its commands act on it.
+    palette_row: Option<PathBuf>,
     /// Moves files to the trash; refuses until the app sets the system's one.
     pub trash: Trash,
     frame_ms: f32,
@@ -138,6 +144,9 @@ impl App {
             renaming: None,
             goal: None,
             relink: None,
+            trashing: None,
+            mover: None,
+            palette_row: None,
             trash: no_trash,
             frame_ms: 0.0,
             faces: None,
@@ -396,6 +405,7 @@ impl App {
         self.assistant_escape(ui);
         // Escape outside the editor (sidebar, banners) gives the editor focus back.
         if !self.palette.is_open()
+            && self.mover.is_none()
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
             && ui.memory(|m| m.focused().is_none())
         {
@@ -462,6 +472,7 @@ impl App {
         self.show_assistant(ui, &tokens);
         self.show_settings(ui);
         self.show_palette(ui, now);
+        self.show_mover(ui);
         // The status bar is drawn before the editor, so show a changed count on the next frame.
         let counts = (self.view.count(), self.view.selected_count());
         if counts != self.counts {
@@ -561,22 +572,30 @@ impl App {
             return;
         }
         match cmd {
-            Command::Palette => self.palette.open(),
+            Command::Palette => {
+                self.palette_row = self.focused_row();
+                self.palette.open();
+            }
             Command::Settings => self.settings.open(),
             Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
             Command::SourceView => self.toggle_source(),
             Command::WordGoal => self.ask_goal(),
             Command::NewDocument => self.new_document(),
             Command::ChooseLibrary => self.choose_library(),
-            Command::RenameDocument | Command::TrashDocument | Command::ToggleFavourite => {
+            Command::RenameDocument
+            | Command::MoveDocument
+            | Command::TrashDocument
+            | Command::ToggleFavourite => {
                 // The sidebar's row with the keyboard focus, or the open document.
-                let row = self.library.as_ref().and_then(Library::focused);
-                let Some(path) = row.map(Path::to_path_buf).or_else(|| self.document_path()) else {
+                let row = self.focused_row().or_else(|| self.palette_row.take());
+                let row = row.filter(|p| cmd != Command::ToggleFavourite || !p.is_dir());
+                let Some(path) = row.or_else(|| self.document_path()) else {
                     return;
                 };
                 match cmd {
                     Command::RenameDocument => self.ask_name(&path),
-                    Command::TrashDocument => self.trash_document(&path),
+                    Command::MoveDocument => self.ask_place(&path),
+                    Command::TrashDocument => self.ask_trash(&path),
                     _ => self.toggle_favourite(&path),
                 }
             }
@@ -603,6 +622,15 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    pub(crate) fn has_notice(&self) -> bool {
+        self.notice.is_some()
+    }
+
+    fn focused_row(&self) -> Option<PathBuf> {
+        let row = self.library.as_ref().and_then(Library::focused_row);
+        row.map(Path::to_path_buf)
     }
 
     fn show_palette(&mut self, ui: &Ui, now: f64) {
@@ -671,7 +699,10 @@ impl App {
                     self.view.run_command(ui.ctx(), cmd, now);
                 }
             }
-            None if !self.palette.is_open() => self.view.focus(),
+            None if !self.palette.is_open() => {
+                self.palette_row = None;
+                self.view.focus();
+            }
             None => {}
         }
     }
@@ -767,6 +798,10 @@ impl App {
                 &["Save it again here"],
             ),
             (_, Some(n)) => (n.clone(), &["OK"]),
+            // The first button has the focus: it changes nothing.
+            (_, None) if let Some((_, text)) = &self.trashing => {
+                (text.clone(), &["Keep the folder", "Move it to the trash"])
+            }
             (_, None) if let Some(text) = relink => (text, &["Update the links", "Leave them"]),
             (_, None) if let Some(text) = offer => (text, &["Create it", "Cancel"]),
             _ => return,
@@ -809,6 +844,8 @@ impl App {
             ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view, now),
             ("Update the links", _) => self.answer_relink(true),
             ("Leave them", _) => self.answer_relink(false),
+            ("Move it to the trash", _) => self.answer_trash(true),
+            ("Keep the folder", _) => self.answer_trash(false),
             ("Create it", _) => self.answer_offer(true),
             ("Cancel", _) => self.answer_offer(false),
             _ => self.notice = None,

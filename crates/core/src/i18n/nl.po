@@ -1,0 +1,2244 @@
+# Feuillet in Dutch. The English text is the key: change only the msgstr lines.
+msgid ""
+msgstr "Language: nl\nContent-Type: text/plain; charset=UTF-8\n"
+
+msgid "Correct grammar and spelling"
+msgstr "Grammatica en spelling corrigeren"
+
+msgid "Reformulate"
+msgstr "Herformuleren"
+
+msgid "Develop this idea"
+msgstr "Dit idee uitwerken"
+
+msgid "Translate"
+msgstr "Vertalen"
+
+msgid "Give feedback on the document"
+msgstr "Feedback geven op het document"
+
+msgid "Ask for a change"
+msgstr "Om een wijziging vragen"
+
+msgid "Ask a question"
+msgstr "Een vraag stellen"
+
+msgid "Not encrypted: others on the network could read the text and the key."
+msgstr "Niet versleuteld: anderen op het netwerk kunnen de tekst en de sleutel lezen."
+
+msgid "A server's address starts with https:// or http://."
+msgstr "Het adres van een server begint met https:// of http://."
+
+msgid "Leave the user name and password out of the address."
+msgstr "Laat gebruikersnaam en wachtwoord weg uit het adres."
+
+msgid "Leave out what follows ? or # in the address."
+msgstr "Laat weg wat in het adres na ? of # komt."
+
+msgid "The system's keyring can't be used"
+msgstr "De sleutelbos van het systeem is niet bruikbaar"
+
+msgid "The key can also be given in the environment variable"
+msgstr "De sleutel kan ook in deze omgevingsvariabele staan:"
+
+msgid "the answer doesn't fit this text, so it can't be used; try again, or with less text"
+msgstr "het antwoord past niet bij deze tekst en is niet bruikbaar; probeer het opnieuw, of met minder tekst"
+
+msgid "Nothing was sent"
+msgstr "Er is niets verzonden"
+
+msgid "Cancelled."
+msgstr "Geannuleerd."
+
+msgid "the server can't be reached"
+msgstr "de server is niet bereikbaar"
+
+msgid "the server didn't answer in time"
+msgstr "de server heeft niet op tijd geantwoord"
+
+msgid "the server refuses the key, or needs one"
+msgstr "de server weigert de sleutel, of vraagt er een"
+
+msgid "no such model, or not the address of an API"
+msgstr "dit model bestaat niet, of het adres is niet dat van een API"
+
+msgid "too many requests, or no credit left"
+msgstr "te veel verzoeken, of geen tegoed meer"
+
+msgid "the server sends to another address, which Feuillet doesn't follow"
+msgstr "de server verwijst naar een ander adres, dat Feuillet niet volgt"
+
+msgid "the server reports error"
+msgstr "de server meldt fout"
+
+msgid "the answer stops before its end, so it can't be used; try with less text"
+msgstr "het antwoord stopt voor het einde en is niet bruikbaar; probeer het met minder tekst"
+
+msgid "this isn't an answer Feuillet can read"
+msgstr "Feuillet kan dit antwoord niet lezen"
+
+msgid "Accept"
+msgstr "Accepteren"
+
+msgid "Accept all"
+msgstr "Alles accepteren"
+
+msgid "of"
+msgstr "van"
+
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+msgid "Redo"
+msgstr "Opnieuw"
+
+msgid "Select all"
+msgstr "Alles selecteren"
+
+msgid "Bold"
+msgstr "Vet"
+
+msgid "Italic"
+msgstr "Cursief"
+
+msgid "Underline"
+msgstr "Onderstreept"
+
+msgid "Strikethrough"
+msgstr "Doorgehaald"
+
+msgid "Inline code"
+msgstr "Code in de tekst"
+
+msgid "Highlight"
+msgstr "Gemarkeerd"
+
+msgid "Link…"
+msgstr "Link…"
+
+msgid "Turn into text"
+msgstr "Omzetten in tekst"
+
+msgid "Turn into heading 1"
+msgstr "Omzetten in kop 1"
+
+msgid "Turn into heading 2"
+msgstr "Omzetten in kop 2"
+
+msgid "Turn into heading 3"
+msgstr "Omzetten in kop 3"
+
+msgid "Turn into bulleted list"
+msgstr "Omzetten in lijst met opsommingstekens"
+
+msgid "Turn into numbered list"
+msgstr "Omzetten in genummerde lijst"
+
+msgid "Turn into checklist"
+msgstr "Omzetten in checklist"
+
+msgid "Turn into quote"
+msgstr "Omzetten in citaat"
+
+msgid "Insert divider"
+msgstr "Scheidingslijn invoegen"
+
+msgid "Put in a callout"
+msgstr "In een kader zetten"
+
+msgid "Put in a toggle"
+msgstr "In een uitklapblok zetten"
+
+msgid "Take out of the callout"
+msgstr "Uit het kader halen"
+
+msgid "Fold or unfold the toggle"
+msgstr "Blok in- of uitklappen"
+
+msgid "Change the kind of callout…"
+msgstr "Soort kader wijzigen…"
+
+msgid "Make the callout a toggle or not"
+msgstr "Kader inklapbaar maken of niet"
+
+msgid "Turn into code block"
+msgstr "Omzetten in codeblok"
+
+msgid "Change the language of the code…"
+msgstr "Taal van de code wijzigen…"
+
+msgid "Copy the code block"
+msgstr "Codeblok kopiëren"
+
+msgid "Insert footnote"
+msgstr "Voetnoot invoegen"
+
+msgid "Edit the footnote"
+msgstr "Voetnoot bewerken"
+
+msgid "Go to the footnote or back to the text"
+msgstr "Naar de voetnoot of terug naar de tekst"
+
+msgid "Delete unused footnotes"
+msgstr "Ongebruikte voetnoten verwijderen"
+
+msgid "Inline formula"
+msgstr "Formule in de tekst"
+
+msgid "Insert formula"
+msgstr "Formule invoegen"
+
+msgid "Equation label…"
+msgstr "Label van de vergelijking…"
+
+msgid "Insert image…"
+msgstr "Afbeelding invoegen…"
+
+msgid "Image properties…"
+msgstr "Eigenschappen van de afbeelding…"
+
+msgid "Insert table"
+msgstr "Tabel invoegen"
+
+msgid "Table options…"
+msgstr "Tabelopties…"
+
+msgid "Go to next cell"
+msgstr "Naar de volgende cel"
+
+msgid "Go to previous cell"
+msgstr "Naar de vorige cel"
+
+msgid "Insert row above"
+msgstr "Rij erboven invoegen"
+
+msgid "Insert row below"
+msgstr "Rij eronder invoegen"
+
+msgid "Insert column left"
+msgstr "Kolom links invoegen"
+
+msgid "Insert column right"
+msgstr "Kolom rechts invoegen"
+
+msgid "Delete row"
+msgstr "Rij verwijderen"
+
+msgid "Delete column"
+msgstr "Kolom verwijderen"
+
+msgid "Move row up"
+msgstr "Rij omhoog verplaatsen"
+
+msgid "Move row down"
+msgstr "Rij omlaag verplaatsen"
+
+msgid "Move column left"
+msgstr "Kolom naar links verplaatsen"
+
+msgid "Move column right"
+msgstr "Kolom naar rechts verplaatsen"
+
+msgid "Sort table by this column, ascending"
+msgstr "Tabel op deze kolom sorteren, oplopend"
+
+msgid "Sort table by this column, descending"
+msgstr "Tabel op deze kolom sorteren, aflopend"
+
+msgid "Default column alignment"
+msgstr "Standaarduitlijning van de kolom"
+
+msgid "Align column left"
+msgstr "Kolom links uitlijnen"
+
+msgid "Center column"
+msgstr "Kolom centreren"
+
+msgid "Align column right"
+msgstr "Kolom rechts uitlijnen"
+
+msgid "Check or uncheck"
+msgstr "Aan- of uitvinken"
+
+msgid "Indent"
+msgstr "Inspringing vergroten"
+
+msgid "Outdent"
+msgstr "Inspringing verkleinen"
+
+msgid "Line break"
+msgstr "Regeleinde"
+
+msgid "Paste as plain text"
+msgstr "Plakken als platte tekst"
+
+msgid "Move block up"
+msgstr "Blok omhoog verplaatsen"
+
+msgid "Move block down"
+msgstr "Blok omlaag verplaatsen"
+
+msgid "Move section up"
+msgstr "Sectie omhoog verplaatsen"
+
+msgid "Move section down"
+msgstr "Sectie omlaag verplaatsen"
+
+msgid "Duplicate block"
+msgstr "Blok dupliceren"
+
+msgid "Delete block"
+msgstr "Blok verwijderen"
+
+msgid "Find in document"
+msgstr "Zoeken in het document"
+
+msgid "Find and replace"
+msgstr "Zoeken en vervangen"
+
+msgid "Next match"
+msgstr "Volgend resultaat"
+
+msgid "Previous match"
+msgstr "Vorig resultaat"
+
+msgid "Correct the spelling of this word…"
+msgstr "Spelling van dit woord corrigeren…"
+
+msgid "Next spelling mistake"
+msgstr "Volgende spelfout"
+
+msgid "Correct grammar and spelling (writing assistant)"
+msgstr "Grammatica en spelling corrigeren (schrijfassistent)"
+
+msgid "Reformulate (writing assistant)"
+msgstr "Herformuleren (schrijfassistent)"
+
+msgid "Develop this idea (writing assistant)"
+msgstr "Dit idee uitwerken (schrijfassistent)"
+
+msgid "Translate… (writing assistant)"
+msgstr "Vertalen… (schrijfassistent)"
+
+msgid "Ask for a change… (writing assistant)"
+msgstr "Om een wijziging vragen… (schrijfassistent)"
+
+msgid "Ask a question… (writing assistant)"
+msgstr "Een vraag stellen… (schrijfassistent)"
+
+msgid "Give feedback on the document (writing assistant)"
+msgstr "Feedback geven op het document (schrijfassistent)"
+
+msgid "Follow link"
+msgstr "Link volgen"
+
+msgid "Copy link to this block"
+msgstr "Link naar dit blok kopiëren"
+
+msgid "Search in folder"
+msgstr "Zoeken in de map"
+
+msgid "Show the documents that link here"
+msgstr "Documenten tonen die hierheen verwijzen"
+
+msgid "Go back"
+msgstr "Terug"
+
+msgid "Go forward"
+msgstr "Vooruit"
+
+msgid "Search commands and documents"
+msgstr "Opdrachten en documenten zoeken"
+
+msgid "New document"
+msgstr "Nieuw document"
+
+msgid "Show the folder's documents"
+msgstr "Documenten van de map tonen"
+
+msgid "Settings…"
+msgstr "Instellingen…"
+
+msgid "Focus mode: only the current block stands out"
+msgstr "Focusmodus: alleen het huidige blok valt op"
+
+msgid "Typewriter mode: the current line stays in the middle"
+msgstr "Typemachinemodus: de huidige regel blijft in het midden"
+
+msgid "Show the Markdown source or go back"
+msgstr "Markdown-bron tonen of teruggaan"
+
+msgid "Set a word goal…"
+msgstr "Woorddoel instellen…"
+
+msgid "Open another library folder…"
+msgstr "Een andere bibliotheekmap openen…"
+
+msgid "Rename the document or folder…"
+msgstr "Document of map hernoemen…"
+
+msgid "Move the document or folder to another folder…"
+msgstr "Document of map naar een andere map verplaatsen…"
+
+msgid "Move the document or folder to the trash"
+msgstr "Document of map naar de prullenbak verplaatsen"
+
+msgid "Add the document to favourites or remove it"
+msgstr "Document aan de favorieten toevoegen of eruit halen"
+
+msgid "Show the outline"
+msgstr "Overzicht tonen"
+
+msgid "Show the properties"
+msgstr "Eigenschappen tonen"
+
+msgid "Show or hide the sidebar"
+msgstr "Zijbalk tonen of verbergen"
+
+msgid "Version history"
+msgstr "Versiegeschiedenis"
+
+msgid "Delete this document's history…"
+msgstr "Geschiedenis van dit document verwijderen…"
+
+msgid "Export as Word document (.docx)…"
+msgstr "Exporteren als Word-document (.docx)…"
+
+msgid "Export as PDF…"
+msgstr "Exporteren als PDF…"
+
+msgid "Export as OpenDocument text (.odt)…"
+msgstr "Exporteren als OpenDocument-tekst (.odt)…"
+
+msgid "Export as e-book (.epub)…"
+msgstr "Exporteren als e-book (.epub)…"
+
+msgid "Export as web page (.html)…"
+msgstr "Exporteren als webpagina (.html)…"
+
+msgid "Export as LaTeX (.tex)…"
+msgstr "Exporteren als LaTeX (.tex)…"
+
+msgid "Import a document (.docx, .odt, .html)…"
+msgstr "Document importeren (.docx, .odt, .html)…"
+
+msgid "Folder"
+msgstr "Map"
+
+msgid "Outline"
+msgstr "Overzicht"
+
+msgid "Search"
+msgstr "Zoeken"
+
+msgid "Properties"
+msgstr "Eigenschappen"
+
+msgid "Can't open"
+msgstr "Kan dit niet openen:"
+
+msgid "Choose a library folder first."
+msgstr "Kies eerst een bibliotheekmap."
+
+msgid "Untitled"
+msgstr "Naamloos"
+
+msgid "Can't create"
+msgstr "Kan dit niet maken:"
+
+msgid "This version can't be read"
+msgstr "Deze versie is niet leesbaar"
+
+msgid "Not restored, because the present text can't be kept in the history"
+msgstr "Niet hersteld, omdat de huidige tekst niet in de geschiedenis bewaard kan worden"
+
+msgid "Can't delete the history"
+msgstr "De geschiedenis kan niet worden verwijderd"
+
+msgid "The last version couldn't be kept"
+msgstr "De laatste versie kon niet worden bewaard"
+
+msgid "Saved"
+msgstr "Opgeslagen"
+
+msgid "Editing…"
+msgstr "Bezig met bewerken…"
+
+msgid "Not saved: changed on disk"
+msgstr "Niet opgeslagen: gewijzigd op de schijf"
+
+msgid "Not saved: file moved or deleted"
+msgstr "Niet opgeslagen: bestand verplaatst of verwijderd"
+
+msgid "Not saved"
+msgstr "Niet opgeslagen"
+
+msgid "Sample document, not saved"
+msgstr "Voorbeelddocument, niet opgeslagen"
+
+msgid "Merged with the changes of another program"
+msgstr "Samengevoegd met de wijzigingen van een ander programma"
+
+msgid "words"
+msgstr "woorden"
+
+msgid "characters"
+msgstr "tekens"
+
+msgid "Spaces included"
+msgstr "Inclusief spaties"
+
+msgid "painted"
+msgstr "getekend"
+
+msgid "laid out"
+msgstr "opgemaakt"
+
+msgid "frame"
+msgstr "beeld"
+
+msgid "This document was changed by another program while you were editing it."
+msgstr "Een ander programma heeft dit document gewijzigd terwijl je het bewerkte."
+
+msgid "This document was moved or deleted by another program."
+msgstr "Een ander programma heeft dit document verplaatst of verwijderd."
+
+msgid "− only on disk"
+msgstr "− alleen op de schijf"
+
+msgid "+ only in your version"
+msgstr "+ alleen in jouw versie"
+
+msgid "Show more changes"
+msgstr "Meer wijzigingen tonen"
+
+msgid "Open a document from the library, or create one."
+msgstr "Open een document uit de bibliotheek, of maak er een."
+
+msgid "Feuillet keeps your documents as Markdown files in a folder of your choice."
+msgstr "Feuillet bewaart je documenten als Markdown-bestanden in een map naar keuze."
+
+msgid "Choose the folder…"
+msgstr "Map kiezen…"
+
+msgid "Use the folder"
+msgstr "Map gebruiken"
+
+msgid "The properties of this file can't be edited here."
+msgstr "De eigenschappen van dit bestand kunnen hier niet worden bewerkt."
+
+msgid "A property name is one line, without a colon or #."
+msgstr "De naam van een eigenschap is één regel, zonder dubbele punt of #."
+
+msgid "A property with this name already exists."
+msgstr "Er is al een eigenschap met deze naam."
+
+msgid "This property no longer exists."
+msgstr "Deze eigenschap bestaat niet meer."
+
+msgid "A line of three dashes or dots would end the properties early."
+msgstr "Een regel van drie streepjes of punten zou de eigenschappen te vroeg afsluiten."
+
+msgid "A word goal is a number, such as 1500."
+msgstr "Een woorddoel is een getal, zoals 1500."
+
+msgid "Off until you give a server here. When you run one of the assistant's commands, the text it works on is sent to this server, and nothing else of your documents: not their names, their properties or the addresses of their links."
+msgstr "Uitgeschakeld tot je hier een server opgeeft. Als je een opdracht van de assistent uitvoert, wordt de betrokken tekst naar deze server verzonden, en verder niets van je documenten: niet hun namen, hun eigenschappen of de adressen van hun links."
+
+msgid "Server address"
+msgstr "Serveradres"
+
+msgid "Any server with an OpenAI-compatible API, on this computer or online."
+msgstr "Elke server met een OpenAI-compatibele API, op deze computer of online."
+
+msgid "Model"
+msgstr "Model"
+
+msgid "Its name on the server"
+msgstr "De naam op de server"
+
+msgid "API key (optional)"
+msgstr "API-sleutel (optioneel)"
+
+msgid "Give the server's address first: a key is kept for one server."
+msgstr "Geef eerst het serveradres op: een sleutel wordt voor één server bewaard."
+
+msgid "The key is read from the variable"
+msgstr "De sleutel wordt gelezen uit de variabele"
+
+msgid "Reasoning"
+msgstr "Redeneren"
+
+msgid "Automatic: none or little for quick tasks"
+msgstr "Automatisch: weinig of niet bij snelle taken"
+
+msgid "The model's default"
+msgstr "De standaard van het model"
+
+msgid "Forget this server and its key"
+msgstr "Deze server en de sleutel vergeten"
+
+msgid "Keep the key"
+msgstr "Sleutel bewaren"
+
+msgid "Looking in the system's keyring…"
+msgstr "Sleutelbos van het systeem wordt gelezen…"
+
+msgid "The system's keyring holds a key for"
+msgstr "De sleutelbos van het systeem bevat een sleutel voor"
+
+msgid "No key is kept for"
+msgstr "Er is geen sleutel bewaard voor"
+
+msgid "Ask differently"
+msgstr "Anders vragen"
+
+msgid "Another language"
+msgstr "Andere taal"
+
+msgid "About the whole document. What do you want to know?"
+msgstr "Over het hele document. Wat wil je weten?"
+
+msgid "About the selected text. What do you want to know?"
+msgstr "Over de geselecteerde tekst. Wat wil je weten?"
+
+msgid "Translate this text to which language?"
+msgstr "Naar welke taal moet deze tekst worden vertaald?"
+
+msgid "What should be written here?"
+msgstr "Wat moet hier worden geschreven?"
+
+msgid "What should be changed in this text?"
+msgstr "Wat moet er in deze tekst veranderen?"
+
+msgid "Sent to"
+msgstr "Wordt verzonden naar"
+
+msgid "Shift+Enter: new line."
+msgstr "Shift+Enter: nieuwe regel."
+
+msgid "Ask"
+msgstr "Vragen"
+
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgid "Send the text of the whole document to"
+msgstr "De tekst van het hele document verzenden naar"
+
+msgid "Its name, its properties and the addresses of its links are not sent. You won't be asked again for this server."
+msgstr "De naam, de eigenschappen en de adressen van de links worden niet verzonden. Voor deze server wordt het niet opnieuw gevraagd."
+
+msgid "Send it"
+msgstr "Verzenden"
+
+msgid "Waiting for the answer of"
+msgstr "Wachten op het antwoord van"
+
+msgid "Close"
+msgstr "Sluiten"
+
+msgid "Settings"
+msgstr "Instellingen"
+
+msgid "nothing to correct."
+msgstr "niets te corrigeren."
+
+msgid "no change proposed."
+msgstr "geen wijziging voorgesteld."
+
+msgid "Answer of"
+msgstr "Antwoord van"
+
+msgid "− removed"
+msgstr "− verwijderd"
+
+msgid "+ added"
+msgstr "+ toegevoegd"
+
+msgid "Select none"
+msgstr "Niets selecteren"
+
+msgid "This text has changed since: the answer can only be copied."
+msgstr "Deze tekst is intussen veranderd: het antwoord kan alleen worden gekopieerd."
+
+msgid "Copy the answer"
+msgstr "Antwoord kopiëren"
+
+msgid "Reject"
+msgstr "Weigeren"
+
+msgid "Tables, code, formulas and pictures are not sent."
+msgstr "Tabellen, code, formules en afbeeldingen worden niet verzonden."
+
+msgid "removed"
+msgstr "verwijderd"
+
+msgid "added"
+msgstr "toegevoegd"
+
+msgid "Feedback of"
+msgstr "Feedback van"
+
+msgid "Answers of"
+msgstr "Antwoorden van"
+
+msgid "It is not part of the document: it is gone when you close it."
+msgstr "Dit hoort niet bij het document: het verdwijnt als je het sluit."
+
+msgid "Copy it"
+msgstr "Kopiëren"
+
+msgid "Ask something more…"
+msgstr "Nog iets vragen…"
+
+msgid "There is no text here for the assistant to work on."
+msgstr "Er is hier geen tekst waar de assistent mee kan werken."
+
+msgid "Reading the library…"
+msgstr "Bibliotheek wordt gelezen…"
+
+msgid "No document links here yet. Type [[ in another document to link to this one."
+msgstr "Nog geen document verwijst hierheen. Typ [[ in een ander document om naar dit document te verwijzen."
+
+msgid "Links need a document in a library folder."
+msgstr "Links hebben een document in een bibliotheekmap nodig."
+
+msgid "Note"
+msgstr "Notitie"
+
+msgid "Info"
+msgstr "Info"
+
+msgid "Tip"
+msgstr "Tip"
+
+msgid "Warning"
+msgstr "Waarschuwing"
+
+msgid "Danger"
+msgstr "Gevaar"
+
+msgid "Success"
+msgstr "Succes"
+
+msgid "Question"
+msgstr "Vraag"
+
+msgid "Quote"
+msgstr "Citaat"
+
+msgid "Example"
+msgstr "Voorbeeld"
+
+msgid "Abstract"
+msgstr "Samenvatting"
+
+msgid "Toggle"
+msgstr "Uitklapblok"
+
+msgid "Callout"
+msgstr "Kader"
+
+msgid "Unfold"
+msgstr "Uitklappen"
+
+msgid "Fold"
+msgstr "Inklappen"
+
+msgid "This callout doesn't fold. To change that, use the command"
+msgstr "Dit kader kan niet worden ingeklapt. Gebruik om dat te veranderen de opdracht"
+
+msgid "The caret isn't in a callout."
+msgstr "De cursor staat niet in een kader."
+
+msgid "Kind of callout"
+msgstr "Soort kader"
+
+msgid "The caret isn't in a code block."
+msgstr "De cursor staat niet in een codeblok."
+
+msgid "Language of the code"
+msgstr "Taal van de code"
+
+msgid "Plain text"
+msgstr "Platte tekst"
+
+msgid "Copy"
+msgstr "Kopiëren"
+
+msgid "Code"
+msgstr "Code"
+
+msgid "Create"
+msgstr "Maken:"
+
+msgid "new document"
+msgstr "nieuw document"
+
+msgid "Heading"
+msgstr "Kop"
+
+msgid "Find"
+msgstr "Zoeken"
+
+msgid "No match"
+msgstr "Geen resultaat"
+
+msgid "matches"
+msgstr "resultaten"
+
+msgid "Replace with"
+msgstr "Vervangen door"
+
+msgid "Replace"
+msgstr "Vervangen"
+
+msgid "Replace all"
+msgstr "Alles vervangen"
+
+msgid "Previous"
+msgstr "Vorige"
+
+msgid "Next"
+msgstr "Volgende"
+
+msgid "Match case and accents"
+msgstr "Hoofdletters en accenten onderscheiden"
+
+msgid "Whole words"
+msgstr "Hele woorden"
+
+msgid "Replace…"
+msgstr "Vervangen…"
+
+msgid "Close (Esc)"
+msgstr "Sluiten (Esc)"
+
+msgid "Footnote"
+msgstr "Voetnoot"
+
+msgid "not used"
+msgstr "niet gebruikt"
+
+msgid "A footnote can't go here."
+msgstr "Hier kan geen voetnoot staan."
+
+msgid "The caret isn't on a footnote reference."
+msgstr "De cursor staat niet op een voetnootverwijzing."
+
+msgid "The caret isn't on a footnote."
+msgstr "De cursor staat niet op een voetnoot."
+
+msgid "Nothing in the text refers to this note."
+msgstr "Niets in de tekst verwijst naar deze noot."
+
+msgid "Every footnote is used."
+msgstr "Alle voetnoten worden gebruikt."
+
+msgid "Unused footnotes deleted:"
+msgstr "Ongebruikte voetnoten verwijderd:"
+
+msgid "Empty footnote: click to write it"
+msgstr "Lege voetnoot: klik om hem te schrijven"
+
+msgid "Back to the text"
+msgstr "Terug naar de tekst"
+
+msgid "Write the note"
+msgstr "Noot schrijven"
+
+msgid "The note goes on."
+msgstr "De noot gaat verder."
+
+msgid "Done"
+msgstr "Klaar"
+
+msgid "Go to the note"
+msgstr "Naar de noot"
+
+msgid "Put the caret in a display formula to label it."
+msgstr "Zet de cursor in een formule op een eigen regel om die een label te geven."
+
+msgid "Formula preview"
+msgstr "Voorbeeld van de formule"
+
+msgid "Equation label"
+msgstr "Label van de vergelijking"
+
+msgid "Apply"
+msgstr "Toepassen"
+
+msgid "Remove label"
+msgstr "Label verwijderen"
+
+msgid "Use letters, digits, - and _, without spaces."
+msgstr "Gebruik letters, cijfers, - en _, zonder spaties."
+
+msgid "Another block has this label."
+msgstr "Een ander blok heeft dit label."
+
+msgid "Numbers the equation; refer to it with @ and its label."
+msgstr "Nummert de vergelijking; verwijs ernaar met @ en het label."
+
+msgid "Formula"
+msgstr "Formule"
+
+msgid "Move or change this block"
+msgstr "Dit blok verplaatsen of wijzigen"
+
+msgid "Turn into"
+msgstr "Omzetten in"
+
+msgid "Insert an image"
+msgstr "Afbeelding invoegen"
+
+msgid "Images"
+msgstr "Afbeeldingen"
+
+msgid "Write a caption"
+msgstr "Bijschrift schrijven"
+
+msgid "Image without a caption"
+msgstr "Afbeelding zonder bijschrift"
+
+msgid "Loading the image…"
+msgstr "Afbeelding wordt geladen…"
+
+msgid "Image not found:"
+msgstr "Afbeelding niet gevonden:"
+
+msgid "This image can't be shown:"
+msgstr "Deze afbeelding kan niet worden getoond:"
+
+msgid "Image on the web, not loaded:"
+msgstr "Afbeelding op het web, niet geladen:"
+
+msgid "Open in browser"
+msgstr "Openen in browser"
+
+msgid "This image couldn't be loaded from the web:"
+msgstr "Deze afbeelding kon niet van het web worden geladen:"
+
+msgid "Try again"
+msgstr "Opnieuw proberen"
+
+msgid "Image outside the document's folder, not loaded:"
+msgstr "Afbeelding buiten de map van het document, niet geladen:"
+
+msgid "Show it this time"
+msgstr "Deze keer tonen"
+
+msgid "This document has no file yet, so the image can't be found:"
+msgstr "Dit document heeft nog geen bestand, dus de afbeelding kan niet worden gevonden:"
+
+msgid "Put the caret in an image's caption first."
+msgstr "Zet de cursor eerst in het bijschrift van een afbeelding."
+
+msgid "A label is one word: letters, digits, - _ : and dots."
+msgstr "Een label is één woord: letters, cijfers, - _ : en punten."
+
+msgid "Another block already has this label."
+msgstr "Een ander blok heeft dit label al."
+
+msgid "Caption"
+msgstr "Bijschrift"
+
+msgid "Shown under the image"
+msgstr "Staat onder de afbeelding"
+
+msgid "Width"
+msgstr "Breedte"
+
+msgid "Natural size, or 60%, 8cm…"
+msgstr "Natuurlijke grootte, of 60%, 8cm…"
+
+msgid "Natural"
+msgstr "Natuurlijk"
+
+msgid "Alignment"
+msgstr "Uitlijning"
+
+msgid "Left"
+msgstr "Links"
+
+msgid "Centre"
+msgstr "Midden"
+
+msgid "Right"
+msgstr "Rechts"
+
+msgid "Label"
+msgstr "Label"
+
+msgid "A word, to refer to it as @fig:word"
+msgstr "Een woord, om ernaar te verwijzen met @fig:woord"
+
+msgid "File"
+msgstr "Bestand"
+
+msgid "Open"
+msgstr "Openen"
+
+msgid "Show in folder"
+msgstr "Tonen in map"
+
+msgid "Image properties"
+msgstr "Eigenschappen van de afbeelding"
+
+msgid "Images are kept next to the document, and this one has no file yet."
+msgstr "Afbeeldingen worden naast het document bewaard, en dit document heeft nog geen bestand."
+
+msgid "Not added:"
+msgstr "Niet toegevoegd:"
+
+msgid "the image can't be read"
+msgstr "de afbeelding is niet leesbaar"
+
+msgid "Nothing in this document has the label"
+msgstr "Niets in dit document heeft het label"
+
+msgid "Put the caret on a link to follow it."
+msgstr "Zet de cursor op een link om die te volgen."
+
+msgid "Only a document with a file can be linked to; this one has none."
+msgstr "Er kan alleen naar een document met een bestand worden verwezen; dit heeft er geen."
+
+msgid "Links lead to headings, paragraphs and list items with text, not to this block."
+msgstr "Links leiden naar koppen, alinea’s en lijstitems met tekst, niet naar dit blok."
+
+msgid "click"
+msgstr "klik"
+
+msgid "This link's target doesn't exist."
+msgstr "Het doel van deze link bestaat niet."
+
+msgid "target missing"
+msgstr "doel ontbreekt"
+
+msgid "The formula is too large"
+msgstr "De formule is te groot"
+
+msgid "The formula can't be drawn"
+msgstr "De formule kan niet worden getekend"
+
+msgid "Macros aren't supported"
+msgstr "Macro’s worden niet ondersteund"
+
+msgid "This bracket is never closed"
+msgstr "Dit haakje wordt nooit gesloten"
+
+msgid "This } closes nothing"
+msgstr "Deze } sluit niets"
+
+msgid "\\left without \\right"
+msgstr "\\left zonder \\right"
+
+msgid "\\right without \\left"
+msgstr "\\right zonder \\left"
+
+msgid "Two superscripts in a row"
+msgstr "Twee superscripten achter elkaar"
+
+msgid "Two subscripts in a row"
+msgstr "Twee subscripten achter elkaar"
+
+msgid "Too long, or nested too deep"
+msgstr "Te lang, of te diep genest"
+
+msgid "Formula, in LaTeX"
+msgstr "Formule, in LaTeX"
+
+msgid "Document"
+msgstr "Document"
+
+msgid "Not pasted:"
+msgstr "Niet geplakt:"
+
+msgid "Link address"
+msgstr "Adres van de link"
+
+msgid "Paste or type a link"
+msgstr "Plak of typ een link"
+
+msgid "Remove link"
+msgstr "Link verwijderen"
+
+msgid "Formatting"
+msgstr "Opmaak"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Assistant"
+msgstr "Assistent"
+
+msgid "Divider"
+msgstr "Scheidingslijn"
+
+msgid "Markdown source"
+msgstr "Markdown-bron"
+
+msgid "Type to filter"
+msgstr "Typ om te filteren"
+
+msgid "Nothing found."
+msgstr "Niets gevonden."
+
+msgid "Spelling isn't checked."
+msgstr "De spelling wordt niet gecontroleerd."
+
+msgid "No spelling mistakes found."
+msgstr "Geen spelfouten gevonden."
+
+msgid "There is no spelling mistake at the caret."
+msgstr "Er staat geen spelfout bij de cursor."
+
+msgid "Looking for corrections…"
+msgstr "Correcties zoeken…"
+
+msgid "No correction found"
+msgstr "Geen correctie gevonden"
+
+msgid "Add to the dictionary"
+msgstr "Aan het woordenboek toevoegen"
+
+msgid "Ignore until Feuillet closes"
+msgstr "Negeren tot Feuillet wordt gesloten"
+
+msgid "This works in a table: put the caret in one of its cells first."
+msgstr "Dit werkt in een tabel: zet de cursor eerst in een van de cellen."
+
+msgid "Edit the caption and label"
+msgstr "Bijschrift en label bewerken"
+
+msgid "The table is gone."
+msgstr "De tabel is er niet meer."
+
+msgid "A caption can't end with a backslash or with attributes in braces: the file would not read back the same."
+msgstr "Een bijschrift kan niet eindigen met een backslash of met attributen tussen accolades: het bestand zou anders worden teruggelezen."
+
+msgid "A label is tbl: and a name of letters, digits, - _ : or a point."
+msgstr "Een label is tbl: en een naam met letters, cijfers, - _ : of een punt."
+
+msgid "The caption was not changed."
+msgstr "Het bijschrift is niet gewijzigd."
+
+msgid "Other documents link to its old place"
+msgstr "Andere documenten verwijzen naar de oude plek"
+
+msgid "Documents link to it by its old name"
+msgstr "Documenten verwijzen naar de oude naam"
+
+msgid "Choose the library folder"
+msgstr "Bibliotheekmap kiezen"
+
+msgid "This folder can't be found:"
+msgstr "Deze map is niet te vinden:"
+
+msgid "The earlier versions didn't follow"
+msgstr "De eerdere versies zijn niet meegegaan"
+
+msgid "The links and pictures in these documents could not be changed:"
+msgstr "De links en afbeeldingen in deze documenten konden niet worden gewijzigd:"
+
+msgid "is in the trash."
+msgstr "zit in de prullenbak."
+
+msgid "Not moved to the trash:"
+msgstr "Niet naar de prullenbak verplaatst:"
+
+msgid "The open document has changes that aren't saved."
+msgstr "Het geopende document heeft wijzigingen die niet zijn opgeslagen."
+
+msgid "New name"
+msgstr "Nieuwe naam"
+
+msgid "Rename"
+msgstr "Hernoemen"
+
+msgid "Words to write"
+msgstr "Te schrijven woorden"
+
+msgid "Empty: no goal"
+msgstr "Leeg: geen doel"
+
+msgid "Set the goal"
+msgstr "Doel instellen"
+
+msgid "Word goal"
+msgstr "Woorddoel"
+
+msgid "Delete every earlier version of this document? This can't be undone. The document itself stays as it is."
+msgstr "Alle eerdere versies van dit document verwijderen? Dit kan niet ongedaan worden gemaakt. Het document zelf blijft zoals het is."
+
+msgid "Keep the history"
+msgstr "Geschiedenis bewaren"
+
+msgid "Delete the history"
+msgstr "Geschiedenis verwijderen"
+
+msgid "Looking for earlier versions…"
+msgstr "Eerdere versies zoeken…"
+
+msgid "No earlier versions yet. Feuillet keeps one every few minutes while you edit."
+msgstr "Nog geen eerdere versies. Feuillet bewaart er om de paar minuten een terwijl je schrijft."
+
+msgid "No history is kept for this document."
+msgstr "Voor dit document wordt geen geschiedenis bewaard."
+
+msgid "Restore this version"
+msgstr "Deze versie herstellen"
+
+msgid "The present text is kept in the history first."
+msgstr "De huidige tekst wordt eerst in de geschiedenis bewaard."
+
+msgid "Delete the history…"
+msgstr "Geschiedenis verwijderen…"
+
+msgid "Comparing…"
+msgstr "Vergelijken…"
+
+msgid "This version is the same as the document now."
+msgstr "Deze versie is gelijk aan het huidige document."
+
+msgid "− removed since then"
+msgstr "− sindsdien verwijderd"
+
+msgid "+ added since then"
+msgstr "+ sindsdien toegevoegd"
+
+msgid "Show unchanged lines"
+msgstr "Ongewijzigde regels tonen"
+
+msgid "Removed"
+msgstr "Verwijderd"
+
+msgid "Added"
+msgstr "Toegevoegd"
+
+msgid "Unchanged"
+msgstr "Ongewijzigd"
+
+msgid "Changed"
+msgstr "Gewijzigd"
+
+msgid "first version"
+msgstr "eerste versie"
+
+msgid "no words changed"
+msgstr "geen woorden gewijzigd"
+
+msgid "can't be read"
+msgstr "niet leesbaar"
+
+msgid "Today"
+msgstr "Vandaag"
+
+msgid "Yesterday"
+msgstr "Gisteren"
+
+msgid "Monday"
+msgstr "Maandag"
+
+msgid "Tuesday"
+msgstr "Dinsdag"
+
+msgid "Wednesday"
+msgstr "Woensdag"
+
+msgid "Thursday"
+msgstr "Donderdag"
+
+msgid "Friday"
+msgstr "Vrijdag"
+
+msgid "Saturday"
+msgstr "Zaterdag"
+
+msgid "Sunday"
+msgstr "Zondag"
+
+msgid "January"
+msgstr "januari"
+
+msgid "February"
+msgstr "februari"
+
+msgid "March"
+msgstr "maart"
+
+msgid "April"
+msgstr "april"
+
+msgid "May"
+msgstr "mei"
+
+msgid "June"
+msgstr "juni"
+
+msgid "July"
+msgstr "juli"
+
+msgid "August"
+msgstr "augustus"
+
+msgid "September"
+msgstr "september"
+
+msgid "October"
+msgstr "oktober"
+
+msgid "November"
+msgstr "november"
+
+msgid "December"
+msgstr "december"
+
+msgid "Export as Word document"
+msgstr "Exporteren als Word-document"
+
+msgid "Word document"
+msgstr "Word-document"
+
+msgid "Export as PDF"
+msgstr "Exporteren als PDF"
+
+msgid "PDF document"
+msgstr "PDF-document"
+
+msgid "Export as OpenDocument text"
+msgstr "Exporteren als OpenDocument-tekst"
+
+msgid "OpenDocument text"
+msgstr "OpenDocument-tekst"
+
+msgid "Export as web page"
+msgstr "Exporteren als webpagina"
+
+msgid "Web page"
+msgstr "Webpagina"
+
+msgid "Export as LaTeX"
+msgstr "Exporteren als LaTeX"
+
+msgid "LaTeX document"
+msgstr "LaTeX-document"
+
+msgid "Export as e-book"
+msgstr "Exporteren als e-book"
+
+msgid "EPUB e-book"
+msgstr "EPUB-e-book"
+
+msgid "Exported to"
+msgstr "Geëxporteerd naar"
+
+msgid "Can't export to"
+msgstr "Kan niet exporteren naar"
+
+msgid "Import a document"
+msgstr "Document importeren"
+
+msgid "Word, OpenDocument or web page"
+msgstr "Word, OpenDocument of webpagina"
+
+msgid "Can't import"
+msgstr "Kan dit niet importeren:"
+
+msgid "this kind of file can't be imported"
+msgstr "dit soort bestand kan niet worden geïmporteerd"
+
+msgid "Imported"
+msgstr "Geïmporteerd"
+
+msgid "Imported as"
+msgstr "Geïmporteerd als"
+
+msgid "Not imported:"
+msgstr "Niet geïmporteerd:"
+
+msgid "There is no document named"
+msgstr "Er is geen document met de naam"
+
+msgid "This link leads to a file that isn't a document."
+msgstr "Deze link leidt naar een bestand dat geen document is."
+
+msgid "Links to other documents need a library folder."
+msgstr "Links naar andere documenten hebben een bibliotheekmap nodig."
+
+msgid "The document has no heading or block named"
+msgstr "Het document heeft geen kop of blok met de naam"
+
+msgid "A document can't have this name:"
+msgstr "Een document kan deze naam niet hebben:"
+
+msgid "Only what is in the library folder can be moved."
+msgstr "Alleen wat in de bibliotheekmap staat, kan worden verplaatst."
+
+msgid "New folder"
+msgstr "Nieuwe map"
+
+msgid "Move"
+msgstr "Verplaatsen:"
+
+msgid "to"
+msgstr "naar"
+
+msgid "Type a folder's name, or a new one"
+msgstr "Typ de naam van een bestaande of nieuwe map"
+
+msgid "There is no other folder yet: type a name to make one."
+msgstr "Er is nog geen andere map: typ een naam om er een te maken."
+
+msgid "No folder can have this name."
+msgstr "Geen enkele map kan deze naam hebben."
+
+msgid "No headings yet. Type # and a space to start one."
+msgstr "Nog geen koppen. Typ # en een spatie om er een te beginnen."
+
+msgid "(untitled heading)"
+msgstr "(lege kop)"
+
+msgid "Library:"
+msgstr "Bibliotheek:"
+
+msgid "Type a command or a document name"
+msgstr "Typ een opdracht of de naam van een document"
+
+msgid "No folder is open."
+msgstr "Er is geen map open."
+
+msgid "No document is open."
+msgstr "Er is geen document open."
+
+msgid "Linked from"
+msgstr "Links vanuit"
+
+msgid "Properties as YAML"
+msgstr "Eigenschappen als YAML"
+
+msgid "No properties yet."
+msgstr "Nog geen eigenschappen."
+
+msgid "Remove"
+msgstr "Verwijderen"
+
+msgid "comma, separated"
+msgstr "waarden, gescheiden, door komma’s"
+
+msgid "(edit as YAML)"
+msgstr "(als YAML bewerken)"
+
+msgid "New property"
+msgstr "Nieuwe eigenschap"
+
+msgid "Add"
+msgstr "Toevoegen"
+
+msgid "Edit as YAML"
+msgstr "Als YAML bewerken"
+
+msgid "Search in this folder"
+msgstr "Zoeken in deze map"
+
+msgid "Search in all documents"
+msgstr "Zoeken in alle documenten"
+
+msgid "Only in"
+msgstr "Alleen in"
+
+msgid "Search everywhere"
+msgstr "Overal zoeken"
+
+msgid "Searching…"
+msgstr "Zoeken…"
+
+msgid "documents"
+msgstr "documenten"
+
+msgid "showing the first"
+msgstr "getoond worden de eerste"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "Page"
+msgstr "Pagina"
+
+msgid "Spelling"
+msgstr "Spelling"
+
+msgid "Typography"
+msgstr "Typografie"
+
+msgid "Writing assistant"
+msgstr "Schrijfassistent"
+
+msgid "Theme"
+msgstr "Thema"
+
+msgid "Same as the system"
+msgstr "Zoals het systeem"
+
+msgid "Light"
+msgstr "Licht"
+
+msgid "Dark"
+msgstr "Donker"
+
+msgid "Sepia"
+msgstr "Sepia"
+
+msgid "Mist"
+msgstr "Mist"
+
+msgid "Midnight"
+msgstr "Middernacht"
+
+msgid "Cocoa"
+msgstr "Cacao"
+
+msgid "Fonts"
+msgstr "Lettertypen"
+
+msgid "Feuillet's: Inter, and Source Serif for the page"
+msgstr "Die van Feuillet: Inter, en Source Serif voor de pagina"
+
+msgid "The system's"
+msgstr "Die van het systeem"
+
+msgid "While writing"
+msgstr "Tijdens het schrijven"
+
+msgid "The other blocks are drawn in a quieter colour."
+msgstr "De andere blokken krijgen een rustigere kleur."
+
+msgid "The page scrolls under the line as you write. A click doesn't move it."
+msgstr "De pagina schuift onder de regel door terwijl je schrijft. Een klik verplaatst haar niet."
+
+msgid "While typing in French"
+msgstr "Tijdens het typen in het Frans"
+
+msgid "Quotes: \"mot\" becomes « mot »"
+msgstr "Aanhalingstekens: \"mot\" wordt « mot »"
+
+msgid "No-break spaces before : ; ! ? and inside « »"
+msgstr "Vaste spaties voor : ; ! ? en binnen « »"
+
+msgid "Apostrophes: l'arbre becomes l’arbre"
+msgstr "Apostroffen: l'arbre wordt l’arbre"
+
+msgid "Three dots become …"
+msgstr "Drie punten worden …"
+
+msgid "Dashes: -- becomes –, --- becomes —"
+msgstr "Streepjes: -- wordt –, --- wordt —"
+
+msgid "Check spelling"
+msgstr "Spelling controleren"
+
+msgid "Language of documents that don't say theirs"
+msgstr "Taal van documenten die de hunne niet vermelden"
+
+msgid "Words you added"
+msgstr "Woorden die je hebt toegevoegd"
+
+msgid "None yet."
+msgstr "Nog geen."
+
+msgid "Favourites"
+msgstr "Favorieten"
+
+msgid "Recent"
+msgstr "Recent"
+
+msgid "All documents"
+msgstr "Alle documenten"
+
+msgid "No documents yet."
+msgstr "Nog geen documenten."
+
+msgid "Remove from favourites"
+msgstr "Uit de favorieten halen"
+
+msgid "Add to favourites"
+msgstr "Aan de favorieten toevoegen"
+
+msgid "Rename…"
+msgstr "Hernoemen…"
+
+msgid "Move to another folder…"
+msgstr "Naar een andere map verplaatsen…"
+
+msgid "Move to the trash"
+msgstr "Naar de prullenbak verplaatsen"
+
+msgid "The Markdown of this document's file, to read and copy."
+msgstr "De Markdown van het bestand van dit document, om te lezen en te kopiëren."
+
+msgid "Back to the page"
+msgstr "Terug naar de pagina"
+
+msgid "Can't read your dictionary"
+msgstr "Je woordenboek is niet leesbaar"
+
+msgid "Your dictionary wasn't changed"
+msgstr "Je woordenboek is niet gewijzigd"
+
+msgid "No spelling dictionary for"
+msgstr "Geen spellingwoordenboek voor"
+
+msgid "Spelling isn't checked"
+msgstr "De spelling wordt niet gecontroleerd"
+
+msgid "Formulas this format can't take are left as their source"
+msgstr "Formules die dit formaat niet aankan, blijven als bron staan"
+
+msgid "Images that can't be found or loaded are shown as their description"
+msgstr "Afbeeldingen die niet gevonden of geladen kunnen worden, verschijnen als hun beschrijving"
+
+msgid "Citations are left as written: the document names no bibliography file"
+msgstr "Verwijzingen blijven zoals ze geschreven zijn: het document noemt geen bibliografiebestand"
+
+msgid "Can't read the bibliography"
+msgstr "De bibliografie is niet leesbaar"
+
+msgid "Unknown citation style"
+msgstr "Onbekende citeerstijl"
+
+msgid "the default style (APA) is used."
+msgstr "de standaardstijl (APA) wordt gebruikt."
+
+msgid "Not in the bibliography, left as written:"
+msgstr "Niet in de bibliografie, gelaten zoals geschreven:"
+
+msgid "References to nothing in the document, left as written:"
+msgstr "Verwijzingen naar niets in het document, gelaten zoals geschreven:"
+
+msgid "images"
+msgstr "afbeeldingen"
+
+msgid "equations, kept as text"
+msgstr "vergelijkingen, als tekst bewaard"
+
+msgid "other objects"
+msgstr "andere objecten"
+
+msgid "Move to the trash the folder"
+msgstr "Naar de prullenbak verplaatsen: map"
+
+msgid "Documents in it:"
+msgstr "Documenten erin:"
+
+msgid "other files:"
+msgstr "andere bestanden:"
+
+msgid "Documents elsewhere that link to it or use its files:"
+msgstr "Documenten elders die ernaar verwijzen of de bestanden ervan gebruiken:"
+
+msgid "Something here has this name already."
+msgstr "Er is hier al iets met deze naam."
+
+msgid "Another document has this name."
+msgstr "Een ander document heeft deze naam."
+
+msgid "Something with this name is already in that folder."
+msgstr "Er is in die map al iets met deze naam."
+
+msgid "A folder can't have this name."
+msgstr "Een map kan deze naam niet hebben."
+
+msgid "A document can't have this name."
+msgstr "Een document kan deze naam niet hebben."
+
+msgid "A folder can't go into itself."
+msgstr "Een map kan niet in zichzelf worden geplaatst."
+
+msgid "Your preferences weren't saved"
+msgstr "Je voorkeuren zijn niet opgeslagen"
+
+msgid "Keep my version"
+msgstr "Mijn versie behouden"
+
+msgid "Load the version on disk"
+msgstr "Versie op de schijf laden"
+
+msgid "The file of this document was moved or deleted."
+msgstr "Het bestand van dit document is verplaatst of verwijderd."
+
+msgid "Save it again in the same place"
+msgstr "Opnieuw opslaan op dezelfde plek"
+
+msgid "Decide later"
+msgstr "Later beslissen"
+
+msgid "Open a document first."
+msgstr "Open eerst een document."
+
+msgid "The open document has changes that can't be saved. They are lost if you quit."
+msgstr "Het geopende document heeft wijzigingen die niet kunnen worden opgeslagen. Ze gaan verloren als je afsluit."
+
+msgid "Quit without saving"
+msgstr "Afsluiten zonder opslaan"
+
+msgid "Stay"
+msgstr "Blijven"
+
+msgid "Copied."
+msgstr "Gekopieerd."
+
+msgid "Only web and mail links open from here:"
+msgstr "Alleen web- en e-maillinks openen vanaf hier:"
+
+msgid "Ask something more"
+msgstr "Nog iets vragen"
+
+msgid "New feedback"
+msgstr "Nieuwe feedback"
+
+msgid "Forget it"
+msgstr "Vergeten"
+
+msgid "↑ ↓ choose a suggestion, Space takes it or leaves it, A all or none."
+msgstr "↑ ↓ kies een suggestie, Spatie neemt hem of laat hem, A alles of niets."
+
+msgid "Escape cancels."
+msgstr "Esc annuleert."
+
+msgid "Nothing to correct."
+msgstr "Niets te corrigeren."
+
+msgid "No change proposed."
+msgstr "Geen wijziging voorgesteld."
+
+msgid "Type the name of a language."
+msgstr "Typ de naam van een taal."
+
+msgid "Type what you want to ask."
+msgstr "Typ je vraag."
+
+msgid "The feedback is there until you close the document: the same command shows it again."
+msgstr "De feedback blijft tot je het document sluit: dezelfde opdracht toont haar opnieuw."
+
+msgid "No suggestion is selected: Space selects one."
+msgstr "Er is geen suggestie geselecteerd: Spatie selecteert er een."
+
+msgid "off"
+msgstr "uit"
+
+msgid "read from the variable"
+msgstr "gelezen uit de variabele"
+
+msgid "Key"
+msgstr "Sleutel"
+
+msgid "in the system's keyring"
+msgstr "in de sleutelbos van het systeem"
+
+msgid "looking in the system's keyring…"
+msgstr "sleutelbos van het systeem wordt gelezen…"
+
+msgid "the system's keyring can't be used"
+msgstr "de sleutelbos van het systeem is niet bruikbaar"
+
+msgid "none"
+msgstr "geen"
+
+msgid "give the server's address first"
+msgstr "geef eerst het serveradres op"
+
+msgid "the model's default"
+msgstr "de standaard van het model"
+
+msgid "automatic: none or little for quick tasks"
+msgstr "automatisch: weinig of niet bij snelle taken"
+
+msgid "Off without a server. Only the text a command works on is sent."
+msgstr "Uitgeschakeld zonder server. Alleen de tekst waar een opdracht mee werkt, wordt verzonden."
+
+msgid "A key is letters, digits and signs, without spaces."
+msgstr "Een sleutel bestaat uit letters, cijfers en tekens, zonder spaties."
+
+msgid "commands"
+msgstr "opdrachten"
+
+msgid "no file: not saved"
+msgstr "geen bestand: niet opgeslagen"
+
+msgid "saved"
+msgstr "opgeslagen"
+
+msgid "editing…"
+msgstr "bezig met bewerken…"
+
+msgid "NOT SAVED: changed by another program (Ctrl+S)"
+msgstr "NIET OPGESLAGEN: gewijzigd door een ander programma (Ctrl+S)"
+
+msgid "NOT SAVED: the file is gone (Ctrl+S)"
+msgstr "NIET OPGESLAGEN: het bestand is weg (Ctrl+S)"
+
+msgid "NOT SAVED"
+msgstr "NIET OPGESLAGEN"
+
+msgid "merged with the changes of another program"
+msgstr "samengevoegd met de wijzigingen van een ander programma"
+
+msgid "Markdown source, Esc: back to the page"
+msgstr "Markdown-bron, Esc: terug naar de pagina"
+
+msgid "sidebar"
+msgstr "zijbalk"
+
+msgid "found"
+msgstr "gevonden"
+
+msgid "Find:"
+msgstr "Zoeken:"
+
+msgid "Replace:"
+msgstr "Vervangen:"
+
+msgid "Enter replaces, Alt+A replaces all"
+msgstr "Enter vervangt, Alt+A vervangt alles"
+
+msgid "No document is open"
+msgstr "Er is geen document open"
+
+msgid "No documents yet"
+msgstr "Nog geen documenten"
+
+msgid "go to the library"
+msgstr "naar de bibliotheek"
+
+msgid "choose the library folder"
+msgstr "bibliotheekmap kiezen"
+
+msgid "all commands"
+msgstr "alle opdrachten"
+
+msgid "It is not part of the document, and is kept nowhere."
+msgstr "Dit hoort niet bij het document en wordt nergens bewaard."
+
+msgid "This isn't a folder."
+msgstr "Dit is geen map."
+
+msgid "Update the links"
+msgstr "Links bijwerken"
+
+msgid "Leave them"
+msgstr "Zo laten"
+
+msgid "Move it to the trash"
+msgstr "Naar de prullenbak verplaatsen"
+
+msgid "Keep the folder"
+msgstr "Map behouden"
+
+msgid "This kind of file can't be imported."
+msgstr "Dit soort bestand kan niet worden geïmporteerd."
+
+msgid "exact"
+msgstr "exact"
+
+msgid "whole word"
+msgstr "heel woord"
+
+msgid "Replaced:"
+msgstr "Vervangen:"
+
+msgid "Cut"
+msgstr "Knippen"
+
+msgid "Paste"
+msgstr "Plakken"
+
+msgid "Save now"
+msgstr "Nu opslaan"
+
+msgid "Quit"
+msgstr "Afsluiten"
+
+msgid "Enter"
+msgstr "Enter"
+
+msgid "Tab"
+msgstr "Tab"
+
+msgid "Type / for headings, lists, tables…"
+msgstr "Typ / voor koppen, lijsten, tabellen…"
+
+msgid "code"
+msgstr "code"
+
+msgid "formula (LaTeX)"
+msgstr "formule (LaTeX)"
+
+msgid "no picture file"
+msgstr "geen afbeeldingsbestand"
+
+msgid "There is no place to go to."
+msgstr "Er is geen plek om naartoe te gaan."
+
+msgid "Create it"
+msgstr "Maken"
+
+msgid "on"
+msgstr "aan"
+
+msgid "A caption can't end with a backslash or with attributes in braces."
+msgstr "Een bijschrift kan niet eindigen met een backslash of met attributen tussen accolades."
+
+msgid "Commands and documents"
+msgstr "Opdrachten en documenten"
+
+msgid "Search in"
+msgstr "Zoeken in"
+
+msgid "Delete every earlier version of this document? This can't be undone."
+msgstr "Alle eerdere versies van dit document verwijderen? Dit kan niet ongedaan worden gemaakt."
+
+msgid "Delete them"
+msgstr "Verwijderen"
+
+msgid "Library folder"
+msgstr "Bibliotheekmap"
+
+msgid "Tab completes"
+msgstr "Tab vult aan"
+
+msgid "Choose a document first."
+msgstr "Kies eerst een document."
+
+msgid "A .docx, .odt or .html file. Tab completes"
+msgstr "Een .docx-, .odt- of .html-bestand. Tab vult aan"
+
+msgid "Import"
+msgstr "Importeren"
+
+msgid "Empty: no link"
+msgstr "Leeg: geen link"
+
+msgid "Address of the link"
+msgstr "Adres van de link"
+
+msgid "Numbers the formula; empty: no label"
+msgstr "Nummert de formule; leeg: geen label"
+
+msgid "Label of the formula"
+msgstr "Label van de formule"
+
+msgid "The caret isn't in a formula."
+msgstr "De cursor staat niet in een formule."
+
+msgid "Table"
+msgstr "Tabel"
+
+msgid "The caret isn't in a table."
+msgstr "De cursor staat niet in een tabel."
+
+msgid "Image"
+msgstr "Afbeelding"
+
+msgid "The caret isn't on an image."
+msgstr "De cursor staat niet op een afbeelding."
+
+msgid "Export to"
+msgstr "Exporteren naar"
+
+msgid "Copied next to the document. Tab completes"
+msgstr "Wordt naast het document gekopieerd. Tab vult aan"
+
+msgid "Image file"
+msgstr "Afbeeldingsbestand"
+
+msgid "Corrections of"
+msgstr "Correcties van"
+
+msgid "The history can't be read"
+msgstr "De geschiedenis is niet leesbaar"
+
+msgid "Earlier versions"
+msgstr "Eerdere versies"
+
+msgid "No earlier versions yet."
+msgstr "Nog geen eerdere versies."
+
+msgid "Enter restores the version. PgUp/PgDn scroll the changes"
+msgstr "Enter herstelt de versie. PgUp/PgDn bladeren door de wijzigingen"
+
+msgid "new folder"
+msgstr "nieuwe map"
+
+msgid "library"
+msgstr "bibliotheek"
+
+msgid "Type what to look for in every document."
+msgstr "Typ wat in alle documenten moet worden gezocht."
+
+msgid "Matches:"
+msgstr "Resultaten:"
+
+msgid "documents:"
+msgstr "documenten:"
+
+msgid "The same as the document now."
+msgstr "Gelijk aan het huidige document."
+
+msgid "Struck out: only on disk. Underlined: only in your version. PgUp and PgDn scroll."
+msgstr "Doorgehaald: alleen op de schijf. Onderstreept: alleen in jouw versie. PgUp en PgDn bladeren."
+
+msgid "(can't be edited here)"
+msgstr "(kan hier niet worden bewerkt)"
+
+msgid "Add a property…"
+msgstr "Eigenschap toevoegen…"
+
+msgid "as typed"
+msgstr "zoals getypt"
+
+msgid "No corrections found."
+msgstr "Geen correcties gevonden."
+
+msgid "the system's"
+msgstr "die van het systeem"
+
+msgid "French: “ ” become « »"
+msgstr "Frans: “ ” worden « »"
+
+msgid "French: no-break spaces before : ; ! ?"
+msgstr "Frans: vaste spaties voor : ; ! ?"
+
+msgid "French: ' becomes ’"
+msgstr "Frans: ' wordt ’"
+
+msgid "French: ... becomes …"
+msgstr "Frans: ... wordt …"
+
+msgid "French: -- and --- become dashes"
+msgstr "Frans: -- en --- worden gedachtestreepjes"
+
+msgid "Writing assistant…"
+msgstr "Schrijfassistent…"
+
+msgid "Remove from the dictionary:"
+msgstr "Uit het woordenboek verwijderen:"
+
+msgid "The colours are the terminal's own."
+msgstr "De kleuren zijn die van de terminal."
+
+msgid "File or address"
+msgstr "Bestand of adres"
+
+msgid "Not moved:"
+msgstr "Niet verplaatst:"
+
+msgid "Separated by commas"
+msgstr "Gescheiden door komma’s"
+
+msgid "This value isn't one line of text; it can't be edited here."
+msgstr "Deze waarde is niet één regel tekst; ze kan hier niet worden bewerkt."
+
+msgid "Name of the property"
+msgstr "Naam van de eigenschap"
+
+msgid "Caption of the table"
+msgstr "Bijschrift van de tabel"
+
+msgid "File or address of the image"
+msgstr "Bestand of adres van de afbeelding"
+
+msgid "Width of the image"
+msgstr "Breedte van de afbeelding"
+
+msgid "Key of the server"
+msgstr "Sleutel van de server"
+
+msgid "50%, 8cm… Empty: its own size"
+msgstr "50%, 8cm… Leeg: de eigen grootte"
+
+msgid "Any server with an OpenAI-compatible API, on this computer or online, such as http://localhost:11434/v1. When you run one of the assistant's commands, the text it works on is sent to this server, and nothing else of your documents: not their names, their properties or the addresses of their links."
+msgstr "Elke server met een OpenAI-compatibele API, op deze computer of online, zoals http://localhost:11434/v1. Als je een opdracht van de assistent uitvoert, wordt de betrokken tekst naar deze server verzonden, en verder niets van je documenten: niet hun namen, hun eigenschappen of de adressen van hun links."
+
+msgid "Kept in the system's keyring, and sent to this server only."
+msgstr "Wordt in de sleutelbos van het systeem bewaard en alleen naar deze server verzonden."
+
+msgid "fr, en_US… Empty: the system's"
+msgstr "fr, en_US… Leeg: die van het systeem"
+
+msgid "Language"
+msgstr "Taal"
+
+msgid "Restored. Undo goes back to the text before."
+msgstr "Hersteld. Ongedaan maken brengt de vorige tekst terug."
+
+msgid "The earlier versions are deleted."
+msgstr "De eerdere versies zijn verwijderd."
+
+msgid "Type the name of the file."
+msgstr "Typ de naam van het bestand."
+
+msgid "This is the document itself."
+msgstr "Dit is het document zelf."
+
+msgid "This is a folder."
+msgstr "Dit is een map."
+
+msgid "exists already."
+msgstr "bestaat al."
+
+msgid "Replace it"
+msgstr "Vervangen"
+
+msgid "An image needs a file or an address."
+msgstr "Een afbeelding heeft een bestand of een adres nodig."
+
+msgid "A width is a number with %, cm, mm, in, pt or px."
+msgstr "Een breedte is een getal met %, cm, mm, in, pt of px."
+
+msgid "A language is written like fr or en_US."
+msgstr "Een taal schrijf je als fr of en_US."
+
+msgid "This document has no file yet."
+msgstr "Dit document heeft nog geen bestand."
+
+msgid "This file isn't a picture."
+msgstr "Dit bestand is geen afbeelding."
+
+msgid "The caret isn't in a toggle."
+msgstr "De cursor staat niet in een uitklapblok."
+
+msgid "No headings yet"
+msgstr "Nog geen koppen"
+
+msgid "The source is only to read and copy. Escape goes back to the page."
+msgstr "De bron is alleen om te lezen en te kopiëren. Esc gaat terug naar de pagina."
+
+msgid "Text"
+msgstr "Tekst"
+
+msgid "Heading 1"
+msgstr "Kop 1"
+
+msgid "Heading 2"
+msgstr "Kop 2"
+
+msgid "Heading 3"
+msgstr "Kop 3"
+
+msgid "Bulleted list"
+msgstr "Lijst met opsommingstekens"
+
+msgid "Numbered list"
+msgstr "Genummerde lijst"
+
+msgid "Checklist"
+msgstr "Checklist"
+
+msgid "Code block"
+msgstr "Codeblok"
+
+msgid "Row"
+msgstr "Rij"
+
+msgid "Insert above"
+msgstr "Erboven invoegen"
+
+msgid "Insert below"
+msgstr "Eronder invoegen"
+
+msgid "Move up"
+msgstr "Omhoog"
+
+msgid "Move down"
+msgstr "Omlaag"
+
+msgid "Delete"
+msgstr "Verwijderen"
+
+msgid "Column"
+msgstr "Kolom"
+
+msgid "Insert left"
+msgstr "Links invoegen"
+
+msgid "Insert right"
+msgstr "Rechts invoegen"
+
+msgid "Move left"
+msgstr "Naar links"
+
+msgid "Move right"
+msgstr "Naar rechts"
+
+msgid "Align"
+msgstr "Uitlijnen"
+
+msgid "Default"
+msgstr "Standaard"
+
+msgid "Center"
+msgstr "Midden"
+
+msgid "Sort"
+msgstr "Sorteren"
+
+msgid "Ascending"
+msgstr "Oplopend"
+
+msgid "Descending"
+msgstr "Aflopend"
+
+msgid "Unknown command:"
+msgstr "Onbekende opdracht:"
+
+msgid "Unknown environment:"
+msgstr "Onbekende omgeving:"
+
+msgid "Nothing after"
+msgstr "Niets na"
+
+msgid "Missing:"
+msgstr "Ontbreekt:"
+
+msgid "Ends nothing:"
+msgstr "Sluit niets af:"
+
+msgid "No delimiter after"
+msgstr "Geen scheidingsteken na"
+
+msgid "Can't be used here:"
+msgstr "Hier niet bruikbaar:"
+
+msgid "Translate…"
+msgstr "Vertalen…"
+
+msgid "Ask for a change…"
+msgstr "Om een wijziging vragen…"
+
+msgid "Ask a question…"
+msgstr "Een vraag stellen…"
+
+msgid "Show the differences"
+msgstr "Verschillen tonen"
+
+msgid "Use the version on disk"
+msgstr "Versie op de schijf gebruiken"
+
+msgid "Save it again here"
+msgstr "Hier opnieuw opslaan"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Feuillet uses the Hunspell dictionaries of your system. Install the one for this language (such as the package hunspell-fr), or put its .aff and .dic files in the folder “dictionaries” next to Feuillet's preferences, then start Feuillet again."
+msgstr "Feuillet gebruikt de Hunspell-woordenboeken van je systeem. Installeer dat voor deze taal (zoals het pakket hunspell-nl), of zet de .aff- en .dic-bestanden in de map ‘dictionaries’ naast de voorkeuren van Feuillet, en start Feuillet daarna opnieuw."
+
+msgid "This applies to documents in French: those with the property lang: fr, and those without a language when the one chosen under Spelling is French. Undo right after a change gives back what you typed. Code, formulas and links are left alone."
+msgstr "Dit geldt voor documenten in het Frans: die met de eigenschap lang: fr, en die zonder taal als onder Spelling Frans is gekozen. Ongedaan maken direct na een vervanging geeft terug wat je hebt getypt. Code, formules en links blijven ongemoeid."
+
+msgid "Language of the interface"
+msgstr "Taal van de interface"
+
+msgid "{weekday} {day} {month}"
+msgstr "{weekday} {day} {month}"

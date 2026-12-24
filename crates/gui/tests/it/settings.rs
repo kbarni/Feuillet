@@ -3,6 +3,7 @@
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
+use feuillet_core::i18n::Language;
 use feuillet_gui::app::App;
 use feuillet_gui::fonts;
 use feuillet_gui::theme::Colours;
@@ -169,5 +170,34 @@ fn going_from_one_dark_theme_to_another_changes_the_text_already_laid_out() -> R
         let expected = Colours::of(theme, egui::Theme::Dark).text;
         assert_eq!(painted(&h, "deux"), Some(expected), "{theme:?}");
     }
+    Ok(())
+}
+
+/// The language is the whole process's, so this test runs again in a process of its own.
+#[test]
+fn the_language_chosen_applies_at_once_and_is_kept() -> Res {
+    const ALONE: &str = "FEUILLET_TEST_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "settings::the_language_chosen_applies_at_once_and_is_kept";
+        let run = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", name])
+            .env(ALONE, "1")
+            .output()?;
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.md"), "un\n")?;
+    let mut h = open(dir.path());
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
+    h.get_by_label("Language of the interface").focus();
+    h.run_steps(3);
+    key(&mut h, Key::Space, Modifiers::NONE);
+    h.get_by_label("Français").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Langue de l’interface").is_some());
+    let kept = Prefs::load(&dir.path().join("prefs.txt")).interface;
+    assert_eq!(kept, Some(Language::French));
     Ok(())
 }

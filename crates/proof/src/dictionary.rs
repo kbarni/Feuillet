@@ -55,8 +55,16 @@ pub fn system_folders() -> Vec<PathBuf> {
     out
 }
 
-/// The language of the user's session (`fr-FR`), when the environment says it.
+/// The language of the user's session (`fr-FR`): what the environment says, else, on Windows and macOS, the
+/// system's own setting (apps started from the desktop have no such variable there).
 pub fn system_language() -> Option<String> {
+    session_language().or_else(|| {
+        let elsewhere = cfg!(any(windows, target_os = "macos"));
+        elsewhere.then(sys_locale::get_locale).flatten()
+    })
+}
+
+fn session_language() -> Option<String> {
     let set = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))?;

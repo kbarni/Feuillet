@@ -28,7 +28,7 @@ use crate::theme;
 
 /// The sidebar is beside the page when there are this many columns.
 const WIDE: u16 = 96;
-const SIDE_WIDTH: u16 = 28;
+const SIDE_WIDTH: u16 = 29;
 
 /// Writes on one line of `area`, cut at its edge.
 fn put(buf: &mut Buffer, area: Rect, x: usize, y: usize, text: &str, style: Style) {

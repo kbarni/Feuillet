@@ -7,6 +7,7 @@ mod diff;
 mod editing;
 mod figure;
 mod formatting;
+mod i18n;
 mod kinds;
 mod math;
 mod merge;

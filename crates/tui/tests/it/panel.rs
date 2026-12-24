@@ -1,6 +1,7 @@
 //! The sidebar's tabs: the folder, the outline with the links below, the properties.
 
 use super::*;
+use feuillet_core::i18n::Language;
 
 const DOC: &str = "# Un\n\ntexte\n\n## Deux\n\nfin\n";
 
@@ -177,5 +178,47 @@ fn a_hidden_sidebar_says_how_to_have_it_back_and_comes_with_a_click() -> Res {
         );
         assert_eq!(b.text(), DOC);
     }
+    Ok(())
+}
+
+/// The language is the whole process's, so this test runs again in a process of its own.
+#[test]
+fn the_interface_changes_language_from_the_settings() -> Res {
+    const ALONE: &str = "FEUILLET_TEST_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "panel::the_interface_changes_language_from_the_settings";
+        let run = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", name])
+            .env(ALONE, "1")
+            .output()?;
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return Ok(());
+    }
+    let mut b = Bench::sized(&[("a.md", "un\n")], 110, 24)?;
+    let to_language = |b: &mut Bench| (0..9).for_each(|_| b.key(KeyCode::Down));
+    b.command("Settings…");
+    to_language(&mut b);
+    // From the system's language to English, then to each of the others.
+    b.key(KeyCode::Enter);
+    for language in Language::ALL.into_iter().skip(1) {
+        b.key(KeyCode::Enter);
+        let settings = language.translation("Settings").ok_or("no translation")?;
+        assert!(b.shows(settings), "{language:?}: {}", b.screen());
+        assert!(b.shows(language.name()), "{language:?}: {}", b.screen());
+        b.key(KeyCode::Esc);
+        // Every tab's name has room at the top of the sidebar.
+        for tab in ["Folder", "Outline", "Properties"] {
+            let tab = language.translation(tab).ok_or("no translation")?;
+            let first = b.screen().lines().next().unwrap_or_default().to_owned();
+            let side = first.split('│').next().unwrap_or_default();
+            assert!(side.contains(tab), "{language:?}: {tab} is cut in {side:?}");
+        }
+        b.command(language.translation("Settings…").ok_or("no translation")?);
+        to_language(&mut b);
+    }
+    // After the last one, the system's again.
+    b.key(KeyCode::Enter);
+    assert!(b.shows("Settings"), "{}", b.screen());
     Ok(())
 }

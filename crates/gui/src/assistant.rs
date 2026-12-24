@@ -20,7 +20,7 @@ use feuillet_store::session::Page as _;
 use crate::app::App;
 use crate::commands::Command;
 use crate::history::{Line, legend, show_lines};
-use crate::i18n::tr;
+use crate::i18n::{mark, tr};
 use crate::theme::{self, Tokens};
 
 const WIDTH: f32 = 560.0;
@@ -29,12 +29,15 @@ const PAGE: usize = 200;
 
 /// The commands of the toolbar's menu, with their short names.
 pub(crate) const ON_SELECTION: [(Command, &str); 6] = [
-    (Command::AssistantCorrect, "Correct grammar and spelling"),
-    (Command::AssistantReformulate, "Reformulate"),
-    (Command::AssistantDevelop, "Develop this idea"),
-    (Command::AssistantTranslate, "Translate…"),
-    (Command::AssistantChange, "Ask for a change…"),
-    (Command::AssistantQuestion, "Ask a question…"),
+    (
+        Command::AssistantCorrect,
+        mark("Correct grammar and spelling"),
+    ),
+    (Command::AssistantReformulate, mark("Reformulate")),
+    (Command::AssistantDevelop, mark("Develop this idea")),
+    (Command::AssistantTranslate, mark("Translate…")),
+    (Command::AssistantChange, mark("Ask for a change…")),
+    (Command::AssistantQuestion, mark("Ask a question…")),
 ];
 
 /// The assistant at work on one document. It is the page's, so it stops when another document opens.

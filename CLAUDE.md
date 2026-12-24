@@ -168,7 +168,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
   renamed (`F2`), moved to another folder (`gui/src/mover.rs`) or to the trash, with their versions and the links to them
   (`store::moves`, `store::relink`), from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
   `gui/src/settings.rs`) has five sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`; the fonts: Inter with Source Serif 4 for the page, bundled, or the system's, `gui/src/fonts.rs`), Page (focus and typewriter modes), Spelling, Typography and Writing assistant; new
-  settings go there. External changes that don't
+  settings go there. The interface is in English, French, German, Spanish, Italian, Dutch and Portuguese: `core::i18n`,
+  with a catalogue for each in `crates/core/src/i18n/*.po`. A new text needs its translation in every one (a test of `core`
+  says which are missing); one kept in a table or a constant is wrapped in `mark`. External changes that don't
   overlap local edits are merged by blocks (`core::merge`, used by `store::session`); otherwise the prompt shows the
   differences. Not built: dragging documents in the sidebar. The left sidebar has four tabs, one
   at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its
@@ -235,7 +237,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `cargo test -p feuillet-gui` drives the widget headless with `egui_kittest`;
   `cargo run -p feuillet-md --example fmt -- FILE.md` prints a file as Feuillet would save it;
   `FEUILLET_SHOT=/path/shot.png cargo test -p feuillet-gui screenshot` saves a screenshot (needs a GPU
-  adapter; `FEUILLET_SHOT_THEME=midnight` chooses the theme, `FEUILLET_SHOT_MD` the document; `docs/screenshot.png` is
+  adapter; `FEUILLET_SHOT_THEME=midnight` chooses the theme, `FEUILLET_SHOT_LANGUAGE=fr` the interface's language, `FEUILLET_SHOT_MD` the document; `docs/screenshot.png` is
   `docs/sample` in the light theme). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
   typing, Enter and scrolling.
 - **Docs to keep current:** `notes/rust-block-editor-idea.md` (design), `PRIVACY.md` (what the app stores and sends;

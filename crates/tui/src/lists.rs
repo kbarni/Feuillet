@@ -9,7 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use feuillet_ai::Task;
 use feuillet_core::diff::{self, Hunk, Tag};
 use feuillet_core::find::Match;
-use feuillet_core::i18n::tr;
+use feuillet_core::i18n::{Language, tr, use_language};
 use feuillet_core::keymap::Command;
 use feuillet_core::numbering::label_of;
 use feuillet_core::props::{self, PropError, Value};
@@ -202,6 +202,7 @@ impl Prompt {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
+    Interface,
     Spelling,
     Language,
     Quotes,
@@ -978,6 +979,7 @@ impl App {
             let system = self.spelling.system.as_deref().unwrap_or("en");
             format!("{} ({system})", tr("the system's"))
         });
+        let interface = s.interface.map_or(tr("the system's"), Language::name);
         let rows = [
             (
                 tr("Check spelling"),
@@ -1023,6 +1025,11 @@ impl App {
                 Command::TypewriterMode.name(),
                 on_off(s.typewriter).to_owned(),
                 Setting::Typewriter,
+            ),
+            (
+                tr("Language of the interface"),
+                interface.to_owned(),
+                Setting::Interface,
             ),
         ];
         let mut items: Vec<Item> = rows
@@ -1407,6 +1414,10 @@ server, and nothing else of your documents: not their names, their properties or
     fn change_setting(&mut self, s: Setting) {
         let t = &mut self.settings.typography;
         let rule = match s {
+            Setting::Interface => {
+                self.next_language();
+                return;
+            }
             Setting::Spelling => &mut self.settings.spelling_off,
             Setting::Quotes => &mut t.quotes,
             Setting::Spaces => &mut t.spaces,
@@ -1428,9 +1439,21 @@ server, and nothing else of your documents: not their names, their properties or
         self.fill_list();
     }
 
+    /// Puts the interface in the language after the one in use: the system's, then each of those there are.
+    fn next_language(&mut self) {
+        let mut all = std::iter::once(None).chain(Language::ALL.map(Some));
+        all.find(|l| *l == self.settings.interface);
+        self.settings.interface = all.next().flatten();
+        use_language(self.settings.interface, self.spelling.system.as_deref());
+        self.keep_settings();
+        self.open_list(tr("Settings"), false, List::Settings);
+        self.select(|p| *p == Pick::Setting(Setting::Interface));
+    }
+
     pub(crate) fn keep_settings(&mut self) {
         let s = self.settings.clone();
         self.change_prefs(|p| {
+            p.interface = s.interface;
             p.spelling_off = s.spelling_off;
             p.language = s.language;
             p.typography = s.typography;

@@ -7,7 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+use feuillet_core::i18n::use_language;
 use feuillet_gui::{app::App, sample};
+use feuillet_proof::system_language;
 use feuillet_store::Prefs;
 
 /// The app icon, 256 px (`assets/icon-*.png` are the same picture at other sizes).
@@ -33,13 +35,17 @@ fn main() -> eframe::Result {
             _ => start = Start::Path(PathBuf::from(arg)),
         }
     }
+    let prefs_path = Prefs::default_path();
+    let prefs = prefs_path.as_deref().map(Prefs::load).unwrap_or_default();
+    // Before the app is made: it may already have something to say.
+    use_language(prefs.interface, system_language().as_deref());
     let app = match start {
         Start::Sample(n) => App::new(sample::document(n)),
         Start::Path(p) => match std::fs::canonicalize(&p) {
-            Ok(p) => library_app(Some(p)),
+            Ok(p) => library_app(Some(p), prefs_path, prefs),
             Err(e) => return usage(&format!("{}: {e}", p.display())),
         },
-        Start::Last => library_app(None),
+        Start::Last => library_app(None, prefs_path, prefs),
     };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Feuillet")
@@ -76,9 +82,7 @@ fn main() -> eframe::Result {
 }
 
 /// The app on a library: from `path` (a folder or a document), or the remembered one.
-fn library_app(path: Option<PathBuf>) -> App {
-    let prefs_path = Prefs::default_path();
-    let prefs = prefs_path.as_deref().map(Prefs::load).unwrap_or_default();
+fn library_app(path: Option<PathBuf>, prefs_path: Option<PathBuf>, prefs: Prefs) -> App {
     let remembered = prefs.library.clone().filter(|l| l.is_dir());
     let (library, file) = match path {
         Some(p) if p.is_dir() => (Some(p), None),

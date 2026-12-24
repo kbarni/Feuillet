@@ -17,7 +17,7 @@ use crate::files::{Relink, Renaming, Trash, no_trash};
 use crate::fonts::{self, Faces};
 use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView, Line, changed_lines, legend, show_lines};
-use crate::i18n::tr;
+use crate::i18n::{mark, tr};
 use crate::links::Links;
 use crate::mover::Mover;
 use crate::outline::Outline;
@@ -782,28 +782,31 @@ impl App {
         let status = self.session.as_ref().map(|s| s.status(&self.view));
         let offer = self.links.offer();
         let relink = self.relink.as_ref().map(Relink::question);
-        let (text, buttons): (String, &[&str]) = match (&status, &self.notice) {
+        let (text, buttons): (String, Vec<&'static str>) = match (&status, &self.notice) {
             (Some(Status::Conflict), _) => (
                 tr("This document was changed by another program while you were editing it.")
                     .to_owned(),
                 // The first button has the focus, and the user may be typing: it changes nothing.
-                &[
-                    "Show the differences",
-                    "Keep my version",
-                    "Use the version on disk",
+                vec![
+                    mark("Show the differences"),
+                    mark("Keep my version"),
+                    mark("Use the version on disk"),
                 ],
             ),
             (Some(Status::Missing), _) => (
                 tr("This document was moved or deleted by another program.").to_owned(),
-                &["Save it again here"],
+                vec![mark("Save it again here")],
             ),
-            (_, Some(n)) => (n.clone(), &["OK"]),
+            (_, Some(n)) => (n.clone(), vec![mark("OK")]),
             // The first button has the focus: it changes nothing.
-            (_, None) if let Some((_, text)) = &self.trashing => {
-                (text.clone(), &["Keep the folder", "Move it to the trash"])
+            (_, None) if let Some((_, text)) = &self.trashing => (
+                text.clone(),
+                vec![mark("Keep the folder"), mark("Move it to the trash")],
+            ),
+            (_, None) if let Some(text) = relink => {
+                (text, vec![mark("Update the links"), mark("Leave them")])
             }
-            (_, None) if let Some(text) = relink => (text, &["Update the links", "Leave them"]),
-            (_, None) if let Some(text) = offer => (text, &["Create it", "Cancel"]),
+            (_, None) if let Some(text) = offer => (text, vec![mark("Create it"), mark("Cancel")]),
             _ => return,
         };
         let id = ui.make_persistent_id("feuillet-banner");

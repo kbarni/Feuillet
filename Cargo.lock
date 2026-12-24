@@ -2283,6 +2283,7 @@ dependencies = [
  "feuillet-core",
  "feuillet-md",
  "spellbook",
+ "sys-locale",
  "tempfile",
  "unicode-normalization",
 ]

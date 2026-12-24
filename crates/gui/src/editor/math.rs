@@ -22,7 +22,7 @@ use feuillet_math::{Bitmap, ErrorKind, MathError, RenderError};
 
 use super::layout::BlockText;
 use super::parts::{Atom, Map, Part};
-use crate::i18n::tr;
+use crate::i18n::{mark, tr};
 use crate::theme::Tokens;
 
 /// Drawings kept beyond those on the page.
@@ -383,20 +383,20 @@ pub fn message(e: &RenderError) -> String {
         RenderError::TooLarge => tr("The formula is too large").to_owned(),
         RenderError::Layout(_) => tr("The formula can't be drawn").to_owned(),
         RenderError::Math(MathError { kind, .. }) => match kind {
-            ErrorKind::UnknownCommand(c) => with("Unknown command:", c),
-            ErrorKind::UnknownEnvironment(e) => with("Unknown environment:", e),
+            ErrorKind::UnknownCommand(c) => with(mark("Unknown command:"), c),
+            ErrorKind::UnknownEnvironment(e) => with(mark("Unknown environment:"), e),
             ErrorKind::Macro => tr("Macros aren't supported").to_owned(),
-            ErrorKind::MissingArgument(c) => with("Nothing after", c),
+            ErrorKind::MissingArgument(c) => with(mark("Nothing after"), c),
             ErrorKind::UnclosedGroup => tr("This bracket is never closed").to_owned(),
             ErrorKind::UnexpectedClose => tr("This } closes nothing").to_owned(),
-            ErrorKind::UnclosedEnvironment(e) => with("Missing:", &format!("\\end{{{e}}}")),
-            ErrorKind::UnexpectedEnd(e) => with("Ends nothing:", &format!("\\end{{{e}}}")),
-            ErrorKind::MissingDelimiter(c) => with("No delimiter after", c),
+            ErrorKind::UnclosedEnvironment(e) => with(mark("Missing:"), &format!("\\end{{{e}}}")),
+            ErrorKind::UnexpectedEnd(e) => with(mark("Ends nothing:"), &format!("\\end{{{e}}}")),
+            ErrorKind::MissingDelimiter(c) => with(mark("No delimiter after"), c),
             ErrorKind::UnmatchedLeft => tr("\\left without \\right").to_owned(),
             ErrorKind::UnmatchedRight => tr("\\right without \\left").to_owned(),
             ErrorKind::DoubleSuperscript => tr("Two superscripts in a row").to_owned(),
             ErrorKind::DoubleSubscript => tr("Two subscripts in a row").to_owned(),
-            ErrorKind::UnexpectedChar(c) => with("Can't be used here:", &c.to_string()),
+            ErrorKind::UnexpectedChar(c) => with(mark("Can't be used here:"), &c.to_string()),
             ErrorKind::TooComplex => tr("Too long, or nested too deep").to_owned(),
         },
     }

@@ -21,7 +21,7 @@ use super::EditorView;
 use super::layout::{BlockText, Placed, shown};
 use super::parts::{self, Part};
 use crate::commands::{Command, EguiCommand as _};
-use crate::i18n::tr;
+use crate::i18n::{mark, tr};
 use crate::theme::Tokens;
 
 /// Side of the table button, and its gap to the table.
@@ -476,39 +476,39 @@ pub enum Focus {
 /// The menu's rows of buttons: a short label for each, named in full for assistive technology.
 const ACTIONS: [(&str, &[(&str, TableAction)]); 4] = [
     (
-        "Row",
+        mark("Row"),
         &[
-            ("Insert above", TableAction::RowAbove),
-            ("Insert below", TableAction::RowBelow),
-            ("Move up", TableAction::MoveRowUp),
-            ("Move down", TableAction::MoveRowDown),
-            ("Delete", TableAction::DeleteRow),
+            (mark("Insert above"), TableAction::RowAbove),
+            (mark("Insert below"), TableAction::RowBelow),
+            (mark("Move up"), TableAction::MoveRowUp),
+            (mark("Move down"), TableAction::MoveRowDown),
+            (mark("Delete"), TableAction::DeleteRow),
         ],
     ),
     (
-        "Column",
+        mark("Column"),
         &[
-            ("Insert left", TableAction::ColumnLeft),
-            ("Insert right", TableAction::ColumnRight),
-            ("Move left", TableAction::MoveColumnLeft),
-            ("Move right", TableAction::MoveColumnRight),
-            ("Delete", TableAction::DeleteColumn),
+            (mark("Insert left"), TableAction::ColumnLeft),
+            (mark("Insert right"), TableAction::ColumnRight),
+            (mark("Move left"), TableAction::MoveColumnLeft),
+            (mark("Move right"), TableAction::MoveColumnRight),
+            (mark("Delete"), TableAction::DeleteColumn),
         ],
     ),
     (
-        "Align",
+        mark("Align"),
         &[
-            ("Default", TableAction::Align(Align::None)),
-            ("Left", TableAction::Align(Align::Left)),
-            ("Center", TableAction::Align(Align::Center)),
-            ("Right", TableAction::Align(Align::Right)),
+            (mark("Default"), TableAction::Align(Align::None)),
+            (mark("Left"), TableAction::Align(Align::Left)),
+            (mark("Center"), TableAction::Align(Align::Center)),
+            (mark("Right"), TableAction::Align(Align::Right)),
         ],
     ),
     (
-        "Sort",
+        mark("Sort"),
         &[
-            ("Ascending", TableAction::SortAscending),
-            ("Descending", TableAction::SortDescending),
+            (mark("Ascending"), TableAction::SortAscending),
+            (mark("Descending"), TableAction::SortDescending),
         ],
     ),
 ];

@@ -12,9 +12,10 @@ use feuillet_store::{Prefs, Theme, prefs};
 use crate::app::App;
 use crate::assistant::Assistant;
 use crate::commands::{Command, EguiCommand as _};
-use crate::i18n::tr;
+use crate::i18n::{self, mark, tr};
 use crate::spelling::{HELP, Spelling};
 use crate::theme::{self, Colours};
+use feuillet_core::i18n::Language;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Section {
@@ -50,6 +51,8 @@ impl Section {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Values {
     pub theme: Theme,
+    /// The language of the interface; `None` is the system's.
+    pub interface: Option<Language>,
     pub system_fonts: bool,
     pub focus_mode: bool,
     pub typewriter: bool,
@@ -64,6 +67,7 @@ impl From<&Prefs> for Values {
     fn from(p: &Prefs) -> Self {
         Self {
             theme: p.theme,
+            interface: p.interface,
             system_fonts: p.system_fonts,
             focus_mode: p.focus_mode,
             typewriter: p.typewriter,
@@ -182,6 +186,20 @@ fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
     let own = tr("Feuillet's: Inter, and Source Serif for the page");
     ui.radio_value(&mut values.system_fonts, false, own);
     ui.radio_value(&mut values.system_fonts, true, tr("The system's"));
+    ui.add_space(8.0);
+    let title = ui.strong(tr("Language of the interface"));
+    let shown = |l: Option<Language>| l.map_or(tr("Same as the system"), Language::name);
+    egui::ComboBox::from_id_salt("interface-language")
+        .selected_text(shown(values.interface))
+        .width(200.0)
+        .height(300.0)
+        .show_ui(ui, |ui| {
+            for l in std::iter::once(None).chain(Language::ALL.map(Some)) {
+                ui.selectable_value(&mut values.interface, l, shown(l));
+            }
+        })
+        .response
+        .labelled_by(title.id);
 }
 
 /// How the page behaves while writing.
@@ -266,9 +284,11 @@ fn typography(ui: &mut Ui, o: &mut Options) {
     ui.label(egui::RichText::new(tr(TYPOGRAPHY_HELP)).small());
 }
 
-const TYPOGRAPHY_HELP: &str = "This applies to documents in French: those with the property lang: fr, and \
+const TYPOGRAPHY_HELP: &str = mark(
+    "This applies to documents in French: those with the property lang: fr, and \
 those without a language when the one chosen under Spelling is French. Undo right after a change gives back \
-what you typed. Code, formulas and links are left alone.";
+what you typed. Code, formulas and links are left alone.",
+);
 
 /// Whether spelling is checked, in which language, and the user's own words. Returns the word to take out.
 fn spelling_section(ui: &mut Ui, values: &mut Values, spelling: &Spelling) -> Option<String> {
@@ -343,11 +363,13 @@ impl App {
         if values != self.values {
             let fonts = values.system_fonts != self.values.system_fonts;
             self.values = values.clone();
+            self.apply_language();
             if fonts {
                 self.apply_fonts(ui.ctx());
             }
             self.change_prefs(|p| {
                 p.theme = values.theme;
+                p.interface = values.interface;
                 p.system_fonts = values.system_fonts;
                 p.focus_mode = values.focus_mode;
                 p.typewriter = values.typewriter;
@@ -385,6 +407,11 @@ impl App {
     /// Chooses a theme until the settings change it, without keeping it.
     pub fn set_theme(&mut self, theme: Theme) {
         self.values.theme = theme;
+    }
+
+    /// Puts the interface in the chosen language, or the system's.
+    pub fn apply_language(&self) {
+        i18n::use_language(self.values.interface, self.spelling.system.as_deref());
     }
 
     /// Makes the window use the chosen theme.

@@ -743,5 +743,10 @@ pub fn day_name(date: NaiveDate, today: NaiveDate) -> String {
     } else {
         format!(" {}", date.year())
     };
-    format!("{weekday} {} {month}{year}", date.day())
+    // Languages differ in what goes between them.
+    let day = tr("{weekday} {day} {month}")
+        .replace("{weekday}", weekday)
+        .replace("{day}", &date.day().to_string())
+        .replace("{month}", month);
+    format!("{day}{year}")
 }

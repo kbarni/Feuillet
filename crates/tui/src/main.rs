@@ -17,6 +17,8 @@ use crossterm::event::{
 };
 use crossterm::execute;
 use crossterm::terminal::{SetTitle, supports_keyboard_enhancement};
+use feuillet_core::i18n::use_language;
+use feuillet_proof::system_language;
 use feuillet_store::{History, Prefs};
 use feuillet_tui::app::App;
 use feuillet_tui::{Clipboard, Places};
@@ -66,6 +68,7 @@ fn fail(why: &str) -> ExitCode {
 fn start(path: Option<PathBuf>) -> App {
     let prefs_path = Prefs::default_path();
     let prefs = prefs_path.as_deref().map(Prefs::load).unwrap_or_default();
+    use_language(prefs.interface, system_language().as_deref());
     let remembered = prefs.library.clone().filter(|l| l.is_dir());
     let (library, file) = match path {
         Some(p) if p.is_dir() => (Some(p), None),

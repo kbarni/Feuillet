@@ -9,7 +9,7 @@ use feuillet_proof::{Checker, Status, installed, system_language};
 use feuillet_store::words;
 
 use crate::app::App;
-use crate::i18n::tr;
+use crate::i18n::{mark, tr};
 
 /// Where dictionaries and the user's words are.
 #[derive(Clone, Debug, Default)]
@@ -157,9 +157,11 @@ impl App {
 }
 
 /// How to get a dictionary.
-pub(crate) const HELP: &str = "Feuillet uses the Hunspell dictionaries of your system. Install the one for this \
+pub(crate) const HELP: &str = mark(
+    "Feuillet uses the Hunspell dictionaries of your system. Install the one for this \
 language (such as the package hunspell-fr), or put its .aff and .dic files in the folder “dictionaries” next to \
-Feuillet's preferences, then start Feuillet again.";
+Feuillet's preferences, then start Feuillet again.",
+);
 
 /// Why nothing is checked, if so.
 pub(crate) fn trouble(checker: &Checker) -> Option<String> {

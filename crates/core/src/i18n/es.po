@@ -1,0 +1,2244 @@
+# Feuillet in Spanish. The English text is the key: change only the msgstr lines.
+msgid ""
+msgstr "Language: es\nContent-Type: text/plain; charset=UTF-8\n"
+
+msgid "Correct grammar and spelling"
+msgstr "Corregir la gramática y la ortografía"
+
+msgid "Reformulate"
+msgstr "Reformular"
+
+msgid "Develop this idea"
+msgstr "Desarrollar esta idea"
+
+msgid "Translate"
+msgstr "Traducir"
+
+msgid "Give feedback on the document"
+msgstr "Dar una opinión sobre el documento"
+
+msgid "Ask for a change"
+msgstr "Pedir un cambio"
+
+msgid "Ask a question"
+msgstr "Hacer una pregunta"
+
+msgid "Not encrypted: others on the network could read the text and the key."
+msgstr "Sin cifrar: otras personas de la red podrían leer el texto y la clave."
+
+msgid "A server's address starts with https:// or http://."
+msgstr "La dirección de un servidor empieza por https:// o http://."
+
+msgid "Leave the user name and password out of the address."
+msgstr "No incluya el nombre de usuario ni la contraseña en la dirección."
+
+msgid "Leave out what follows ? or # in the address."
+msgstr "No incluya en la dirección lo que sigue a ? o #."
+
+msgid "The system's keyring can't be used"
+msgstr "No se puede usar el llavero del sistema"
+
+msgid "The key can also be given in the environment variable"
+msgstr "La clave también se puede dar en la variable de entorno"
+
+msgid "the answer doesn't fit this text, so it can't be used; try again, or with less text"
+msgstr "la respuesta no corresponde a este texto y no se puede usar; inténtelo de nuevo, o con menos texto"
+
+msgid "Nothing was sent"
+msgstr "No se ha enviado nada"
+
+msgid "Cancelled."
+msgstr "Cancelado."
+
+msgid "the server can't be reached"
+msgstr "no se puede acceder al servidor"
+
+msgid "the server didn't answer in time"
+msgstr "el servidor no ha respondido a tiempo"
+
+msgid "the server refuses the key, or needs one"
+msgstr "el servidor rechaza la clave, o necesita una"
+
+msgid "no such model, or not the address of an API"
+msgstr "ese modelo no existe, o la dirección no es la de una API"
+
+msgid "too many requests, or no credit left"
+msgstr "demasiadas peticiones, o no queda crédito"
+
+msgid "the server sends to another address, which Feuillet doesn't follow"
+msgstr "el servidor remite a otra dirección, que Feuillet no sigue"
+
+msgid "the server reports error"
+msgstr "el servidor indica el error"
+
+msgid "the answer stops before its end, so it can't be used; try with less text"
+msgstr "la respuesta se interrumpe antes del final y no se puede usar; inténtelo con menos texto"
+
+msgid "this isn't an answer Feuillet can read"
+msgstr "Feuillet no puede leer esta respuesta"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Accept all"
+msgstr "Aceptar todo"
+
+msgid "of"
+msgstr "de"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "Bold"
+msgstr "Negrita"
+
+msgid "Italic"
+msgstr "Cursiva"
+
+msgid "Underline"
+msgstr "Subrayado"
+
+msgid "Strikethrough"
+msgstr "Tachado"
+
+msgid "Inline code"
+msgstr "Código en el texto"
+
+msgid "Highlight"
+msgstr "Resaltado"
+
+msgid "Link…"
+msgstr "Enlace…"
+
+msgid "Turn into text"
+msgstr "Convertir en texto"
+
+msgid "Turn into heading 1"
+msgstr "Convertir en título 1"
+
+msgid "Turn into heading 2"
+msgstr "Convertir en título 2"
+
+msgid "Turn into heading 3"
+msgstr "Convertir en título 3"
+
+msgid "Turn into bulleted list"
+msgstr "Convertir en lista con viñetas"
+
+msgid "Turn into numbered list"
+msgstr "Convertir en lista numerada"
+
+msgid "Turn into checklist"
+msgstr "Convertir en lista de tareas"
+
+msgid "Turn into quote"
+msgstr "Convertir en cita"
+
+msgid "Insert divider"
+msgstr "Insertar un separador"
+
+msgid "Put in a callout"
+msgstr "Poner en un recuadro"
+
+msgid "Put in a toggle"
+msgstr "Poner en un bloque plegable"
+
+msgid "Take out of the callout"
+msgstr "Sacar del recuadro"
+
+msgid "Fold or unfold the toggle"
+msgstr "Plegar o desplegar el bloque"
+
+msgid "Change the kind of callout…"
+msgstr "Cambiar el tipo de recuadro…"
+
+msgid "Make the callout a toggle or not"
+msgstr "Hacer plegable el recuadro o no"
+
+msgid "Turn into code block"
+msgstr "Convertir en bloque de código"
+
+msgid "Change the language of the code…"
+msgstr "Cambiar el lenguaje del código…"
+
+msgid "Copy the code block"
+msgstr "Copiar el bloque de código"
+
+msgid "Insert footnote"
+msgstr "Insertar una nota al pie"
+
+msgid "Edit the footnote"
+msgstr "Editar la nota al pie"
+
+msgid "Go to the footnote or back to the text"
+msgstr "Ir a la nota al pie o volver al texto"
+
+msgid "Delete unused footnotes"
+msgstr "Eliminar las notas al pie sin usar"
+
+msgid "Inline formula"
+msgstr "Fórmula en el texto"
+
+msgid "Insert formula"
+msgstr "Insertar una fórmula"
+
+msgid "Equation label…"
+msgstr "Etiqueta de la ecuación…"
+
+msgid "Insert image…"
+msgstr "Insertar una imagen…"
+
+msgid "Image properties…"
+msgstr "Propiedades de la imagen…"
+
+msgid "Insert table"
+msgstr "Insertar una tabla"
+
+msgid "Table options…"
+msgstr "Opciones de la tabla…"
+
+msgid "Go to next cell"
+msgstr "Ir a la celda siguiente"
+
+msgid "Go to previous cell"
+msgstr "Ir a la celda anterior"
+
+msgid "Insert row above"
+msgstr "Insertar una fila encima"
+
+msgid "Insert row below"
+msgstr "Insertar una fila debajo"
+
+msgid "Insert column left"
+msgstr "Insertar una columna a la izquierda"
+
+msgid "Insert column right"
+msgstr "Insertar una columna a la derecha"
+
+msgid "Delete row"
+msgstr "Eliminar la fila"
+
+msgid "Delete column"
+msgstr "Eliminar la columna"
+
+msgid "Move row up"
+msgstr "Subir la fila"
+
+msgid "Move row down"
+msgstr "Bajar la fila"
+
+msgid "Move column left"
+msgstr "Mover la columna a la izquierda"
+
+msgid "Move column right"
+msgstr "Mover la columna a la derecha"
+
+msgid "Sort table by this column, ascending"
+msgstr "Ordenar la tabla por esta columna, ascendente"
+
+msgid "Sort table by this column, descending"
+msgstr "Ordenar la tabla por esta columna, descendente"
+
+msgid "Default column alignment"
+msgstr "Alineación predeterminada de la columna"
+
+msgid "Align column left"
+msgstr "Alinear la columna a la izquierda"
+
+msgid "Center column"
+msgstr "Centrar la columna"
+
+msgid "Align column right"
+msgstr "Alinear la columna a la derecha"
+
+msgid "Check or uncheck"
+msgstr "Marcar o desmarcar"
+
+msgid "Indent"
+msgstr "Aumentar la sangría"
+
+msgid "Outdent"
+msgstr "Reducir la sangría"
+
+msgid "Line break"
+msgstr "Salto de línea"
+
+msgid "Paste as plain text"
+msgstr "Pegar como texto sin formato"
+
+msgid "Move block up"
+msgstr "Subir el bloque"
+
+msgid "Move block down"
+msgstr "Bajar el bloque"
+
+msgid "Move section up"
+msgstr "Subir la sección"
+
+msgid "Move section down"
+msgstr "Bajar la sección"
+
+msgid "Duplicate block"
+msgstr "Duplicar el bloque"
+
+msgid "Delete block"
+msgstr "Eliminar el bloque"
+
+msgid "Find in document"
+msgstr "Buscar en el documento"
+
+msgid "Find and replace"
+msgstr "Buscar y reemplazar"
+
+msgid "Next match"
+msgstr "Resultado siguiente"
+
+msgid "Previous match"
+msgstr "Resultado anterior"
+
+msgid "Correct the spelling of this word…"
+msgstr "Corregir la ortografía de esta palabra…"
+
+msgid "Next spelling mistake"
+msgstr "Siguiente falta de ortografía"
+
+msgid "Correct grammar and spelling (writing assistant)"
+msgstr "Corregir la gramática y la ortografía (asistente de escritura)"
+
+msgid "Reformulate (writing assistant)"
+msgstr "Reformular (asistente de escritura)"
+
+msgid "Develop this idea (writing assistant)"
+msgstr "Desarrollar esta idea (asistente de escritura)"
+
+msgid "Translate… (writing assistant)"
+msgstr "Traducir… (asistente de escritura)"
+
+msgid "Ask for a change… (writing assistant)"
+msgstr "Pedir un cambio… (asistente de escritura)"
+
+msgid "Ask a question… (writing assistant)"
+msgstr "Hacer una pregunta… (asistente de escritura)"
+
+msgid "Give feedback on the document (writing assistant)"
+msgstr "Dar una opinión sobre el documento (asistente de escritura)"
+
+msgid "Follow link"
+msgstr "Seguir el enlace"
+
+msgid "Copy link to this block"
+msgstr "Copiar un enlace a este bloque"
+
+msgid "Search in folder"
+msgstr "Buscar en la carpeta"
+
+msgid "Show the documents that link here"
+msgstr "Mostrar los documentos que enlazan aquí"
+
+msgid "Go back"
+msgstr "Ir atrás"
+
+msgid "Go forward"
+msgstr "Ir adelante"
+
+msgid "Search commands and documents"
+msgstr "Buscar comandos y documentos"
+
+msgid "New document"
+msgstr "Nuevo documento"
+
+msgid "Show the folder's documents"
+msgstr "Mostrar los documentos de la carpeta"
+
+msgid "Settings…"
+msgstr "Ajustes…"
+
+msgid "Focus mode: only the current block stands out"
+msgstr "Modo concentración: solo destaca el bloque actual"
+
+msgid "Typewriter mode: the current line stays in the middle"
+msgstr "Modo máquina de escribir: la línea actual queda en el centro"
+
+msgid "Show the Markdown source or go back"
+msgstr "Mostrar el código Markdown o volver"
+
+msgid "Set a word goal…"
+msgstr "Fijar un objetivo de palabras…"
+
+msgid "Open another library folder…"
+msgstr "Abrir otra carpeta de biblioteca…"
+
+msgid "Rename the document or folder…"
+msgstr "Cambiar el nombre del documento o la carpeta…"
+
+msgid "Move the document or folder to another folder…"
+msgstr "Mover el documento o la carpeta a otra carpeta…"
+
+msgid "Move the document or folder to the trash"
+msgstr "Mover el documento o la carpeta a la papelera"
+
+msgid "Add the document to favourites or remove it"
+msgstr "Añadir el documento a favoritos o quitarlo"
+
+msgid "Show the outline"
+msgstr "Mostrar el esquema"
+
+msgid "Show the properties"
+msgstr "Mostrar las propiedades"
+
+msgid "Show or hide the sidebar"
+msgstr "Mostrar u ocultar la barra lateral"
+
+msgid "Version history"
+msgstr "Historial de versiones"
+
+msgid "Delete this document's history…"
+msgstr "Eliminar el historial de este documento…"
+
+msgid "Export as Word document (.docx)…"
+msgstr "Exportar como documento de Word (.docx)…"
+
+msgid "Export as PDF…"
+msgstr "Exportar como PDF…"
+
+msgid "Export as OpenDocument text (.odt)…"
+msgstr "Exportar como texto OpenDocument (.odt)…"
+
+msgid "Export as e-book (.epub)…"
+msgstr "Exportar como libro electrónico (.epub)…"
+
+msgid "Export as web page (.html)…"
+msgstr "Exportar como página web (.html)…"
+
+msgid "Export as LaTeX (.tex)…"
+msgstr "Exportar como LaTeX (.tex)…"
+
+msgid "Import a document (.docx, .odt, .html)…"
+msgstr "Importar un documento (.docx, .odt, .html)…"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Outline"
+msgstr "Esquema"
+
+msgid "Search"
+msgstr "Búsqueda"
+
+msgid "Properties"
+msgstr "Propiedades"
+
+msgid "Can't open"
+msgstr "No se puede abrir"
+
+msgid "Choose a library folder first."
+msgstr "Elija primero una carpeta de biblioteca."
+
+msgid "Untitled"
+msgstr "Sin título"
+
+msgid "Can't create"
+msgstr "No se puede crear"
+
+msgid "This version can't be read"
+msgstr "No se puede leer esta versión"
+
+msgid "Not restored, because the present text can't be kept in the history"
+msgstr "No restaurada, porque el texto actual no se puede guardar en el historial"
+
+msgid "Can't delete the history"
+msgstr "No se puede eliminar el historial"
+
+msgid "The last version couldn't be kept"
+msgstr "No se ha podido guardar la última versión"
+
+msgid "Saved"
+msgstr "Guardado"
+
+msgid "Editing…"
+msgstr "Editando…"
+
+msgid "Not saved: changed on disk"
+msgstr "Sin guardar: modificado en el disco"
+
+msgid "Not saved: file moved or deleted"
+msgstr "Sin guardar: archivo movido o eliminado"
+
+msgid "Not saved"
+msgstr "Sin guardar"
+
+msgid "Sample document, not saved"
+msgstr "Documento de ejemplo, sin guardar"
+
+msgid "Merged with the changes of another program"
+msgstr "Combinado con los cambios de otro programa"
+
+msgid "words"
+msgstr "palabras"
+
+msgid "characters"
+msgstr "caracteres"
+
+msgid "Spaces included"
+msgstr "Espacios incluidos"
+
+msgid "painted"
+msgstr "dibujados"
+
+msgid "laid out"
+msgstr "compuestos"
+
+msgid "frame"
+msgstr "fotograma"
+
+msgid "This document was changed by another program while you were editing it."
+msgstr "Otro programa ha modificado este documento mientras lo editaba."
+
+msgid "This document was moved or deleted by another program."
+msgstr "Otro programa ha movido o eliminado este documento."
+
+msgid "− only on disk"
+msgstr "− solo en el disco"
+
+msgid "+ only in your version"
+msgstr "+ solo en su versión"
+
+msgid "Show more changes"
+msgstr "Mostrar más cambios"
+
+msgid "Open a document from the library, or create one."
+msgstr "Abra un documento de la biblioteca, o cree uno."
+
+msgid "Feuillet keeps your documents as Markdown files in a folder of your choice."
+msgstr "Feuillet guarda sus documentos como archivos Markdown en la carpeta que elija."
+
+msgid "Choose the folder…"
+msgstr "Elegir la carpeta…"
+
+msgid "Use the folder"
+msgstr "Usar la carpeta"
+
+msgid "The properties of this file can't be edited here."
+msgstr "Las propiedades de este archivo no se pueden editar aquí."
+
+msgid "A property name is one line, without a colon or #."
+msgstr "El nombre de una propiedad es una sola línea, sin dos puntos ni #."
+
+msgid "A property with this name already exists."
+msgstr "Ya existe una propiedad con este nombre."
+
+msgid "This property no longer exists."
+msgstr "Esta propiedad ya no existe."
+
+msgid "A line of three dashes or dots would end the properties early."
+msgstr "Una línea de tres guiones o puntos terminaría las propiedades antes de tiempo."
+
+msgid "A word goal is a number, such as 1500."
+msgstr "Un objetivo de palabras es un número, como 1500."
+
+msgid "Off until you give a server here. When you run one of the assistant's commands, the text it works on is sent to this server, and nothing else of your documents: not their names, their properties or the addresses of their links."
+msgstr "Desactivado hasta que indique aquí un servidor. Cuando ejecuta uno de los comandos del asistente, el texto correspondiente se envía a ese servidor, y nada más de sus documentos: ni sus nombres, ni sus propiedades, ni las direcciones de sus enlaces."
+
+msgid "Server address"
+msgstr "Dirección del servidor"
+
+msgid "Any server with an OpenAI-compatible API, on this computer or online."
+msgstr "Cualquier servidor con una API compatible con OpenAI, en este ordenador o en línea."
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "Its name on the server"
+msgstr "Su nombre en el servidor"
+
+msgid "API key (optional)"
+msgstr "Clave de API (opcional)"
+
+msgid "Give the server's address first: a key is kept for one server."
+msgstr "Indique primero la dirección del servidor: cada clave se guarda para un solo servidor."
+
+msgid "The key is read from the variable"
+msgstr "La clave se lee de la variable"
+
+msgid "Reasoning"
+msgstr "Razonamiento"
+
+msgid "Automatic: none or little for quick tasks"
+msgstr "Automático: poco o nada en tareas rápidas"
+
+msgid "The model's default"
+msgstr "El predeterminado del modelo"
+
+msgid "Forget this server and its key"
+msgstr "Olvidar este servidor y su clave"
+
+msgid "Keep the key"
+msgstr "Guardar la clave"
+
+msgid "Looking in the system's keyring…"
+msgstr "Consultando el llavero del sistema…"
+
+msgid "The system's keyring holds a key for"
+msgstr "El llavero del sistema contiene una clave para"
+
+msgid "No key is kept for"
+msgstr "No hay ninguna clave guardada para"
+
+msgid "Ask differently"
+msgstr "Preguntar de otro modo"
+
+msgid "Another language"
+msgstr "Otro idioma"
+
+msgid "About the whole document. What do you want to know?"
+msgstr "Sobre todo el documento. ¿Qué quiere saber?"
+
+msgid "About the selected text. What do you want to know?"
+msgstr "Sobre el texto seleccionado. ¿Qué quiere saber?"
+
+msgid "Translate this text to which language?"
+msgstr "¿A qué idioma se traduce este texto?"
+
+msgid "What should be written here?"
+msgstr "¿Qué hay que escribir aquí?"
+
+msgid "What should be changed in this text?"
+msgstr "¿Qué hay que cambiar en este texto?"
+
+msgid "Sent to"
+msgstr "Se envía a"
+
+msgid "Shift+Enter: new line."
+msgstr "Mayús+Intro: nueva línea."
+
+msgid "Ask"
+msgstr "Preguntar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Send the text of the whole document to"
+msgstr "¿Enviar el texto de todo el documento a"
+
+msgid "Its name, its properties and the addresses of its links are not sent. You won't be asked again for this server."
+msgstr "Su nombre, sus propiedades y las direcciones de sus enlaces no se envían. No se le volverá a preguntar para este servidor."
+
+msgid "Send it"
+msgstr "Enviarlo"
+
+msgid "Waiting for the answer of"
+msgstr "Esperando la respuesta de"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "nothing to correct."
+msgstr "nada que corregir."
+
+msgid "no change proposed."
+msgstr "ningún cambio propuesto."
+
+msgid "Answer of"
+msgstr "Respuesta de"
+
+msgid "− removed"
+msgstr "− eliminado"
+
+msgid "+ added"
+msgstr "+ añadido"
+
+msgid "Select none"
+msgstr "No seleccionar nada"
+
+msgid "This text has changed since: the answer can only be copied."
+msgstr "Este texto ha cambiado mientras tanto: la respuesta solo se puede copiar."
+
+msgid "Copy the answer"
+msgstr "Copiar la respuesta"
+
+msgid "Reject"
+msgstr "Rechazar"
+
+msgid "Tables, code, formulas and pictures are not sent."
+msgstr "Las tablas, el código, las fórmulas y las imágenes no se envían."
+
+msgid "removed"
+msgstr "eliminado"
+
+msgid "added"
+msgstr "añadido"
+
+msgid "Feedback of"
+msgstr "Opinión de"
+
+msgid "Answers of"
+msgstr "Respuestas de"
+
+msgid "It is not part of the document: it is gone when you close it."
+msgstr "No forma parte del documento: desaparece al cerrarlo."
+
+msgid "Copy it"
+msgstr "Copiar"
+
+msgid "Ask something more…"
+msgstr "Preguntar algo más…"
+
+msgid "There is no text here for the assistant to work on."
+msgstr "Aquí no hay texto con el que el asistente pueda trabajar."
+
+msgid "Reading the library…"
+msgstr "Leyendo la biblioteca…"
+
+msgid "No document links here yet. Type [[ in another document to link to this one."
+msgstr "Ningún documento enlaza aquí todavía. Escriba [[ en otro documento para enlazar a este."
+
+msgid "Links need a document in a library folder."
+msgstr "Los enlaces necesitan un documento en una carpeta de biblioteca."
+
+msgid "Note"
+msgstr "Nota"
+
+msgid "Info"
+msgstr "Información"
+
+msgid "Tip"
+msgstr "Consejo"
+
+msgid "Warning"
+msgstr "Advertencia"
+
+msgid "Danger"
+msgstr "Peligro"
+
+msgid "Success"
+msgstr "Éxito"
+
+msgid "Question"
+msgstr "Pregunta"
+
+msgid "Quote"
+msgstr "Cita"
+
+msgid "Example"
+msgstr "Ejemplo"
+
+msgid "Abstract"
+msgstr "Resumen"
+
+msgid "Toggle"
+msgstr "Bloque plegable"
+
+msgid "Callout"
+msgstr "Recuadro"
+
+msgid "Unfold"
+msgstr "Desplegar"
+
+msgid "Fold"
+msgstr "Plegar"
+
+msgid "This callout doesn't fold. To change that, use the command"
+msgstr "Este recuadro no se pliega. Para cambiarlo, use el comando"
+
+msgid "The caret isn't in a callout."
+msgstr "El cursor no está en un recuadro."
+
+msgid "Kind of callout"
+msgstr "Tipo de recuadro"
+
+msgid "The caret isn't in a code block."
+msgstr "El cursor no está en un bloque de código."
+
+msgid "Language of the code"
+msgstr "Lenguaje del código"
+
+msgid "Plain text"
+msgstr "Texto sin formato"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Code"
+msgstr "Código"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "new document"
+msgstr "nuevo documento"
+
+msgid "Heading"
+msgstr "Título"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "No match"
+msgstr "Sin resultados"
+
+msgid "matches"
+msgstr "resultados"
+
+msgid "Replace with"
+msgstr "Reemplazar por"
+
+msgid "Replace"
+msgstr "Reemplazar"
+
+msgid "Replace all"
+msgstr "Reemplazar todo"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Match case and accents"
+msgstr "Distinguir mayúsculas y acentos"
+
+msgid "Whole words"
+msgstr "Palabras completas"
+
+msgid "Replace…"
+msgstr "Reemplazar…"
+
+msgid "Close (Esc)"
+msgstr "Cerrar (Esc)"
+
+msgid "Footnote"
+msgstr "Nota al pie"
+
+msgid "not used"
+msgstr "sin usar"
+
+msgid "A footnote can't go here."
+msgstr "Aquí no puede ir una nota al pie."
+
+msgid "The caret isn't on a footnote reference."
+msgstr "El cursor no está en una llamada de nota al pie."
+
+msgid "The caret isn't on a footnote."
+msgstr "El cursor no está en una nota al pie."
+
+msgid "Nothing in the text refers to this note."
+msgstr "Nada en el texto remite a esta nota."
+
+msgid "Every footnote is used."
+msgstr "Todas las notas al pie se usan."
+
+msgid "Unused footnotes deleted:"
+msgstr "Notas al pie sin usar eliminadas:"
+
+msgid "Empty footnote: click to write it"
+msgstr "Nota al pie vacía: haga clic para escribirla"
+
+msgid "Back to the text"
+msgstr "Volver al texto"
+
+msgid "Write the note"
+msgstr "Escribir la nota"
+
+msgid "The note goes on."
+msgstr "La nota continúa."
+
+msgid "Done"
+msgstr "Hecho"
+
+msgid "Go to the note"
+msgstr "Ir a la nota"
+
+msgid "Put the caret in a display formula to label it."
+msgstr "Ponga el cursor en una fórmula en línea aparte para darle una etiqueta."
+
+msgid "Formula preview"
+msgstr "Vista previa de la fórmula"
+
+msgid "Equation label"
+msgstr "Etiqueta de la ecuación"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Remove label"
+msgstr "Quitar la etiqueta"
+
+msgid "Use letters, digits, - and _, without spaces."
+msgstr "Use letras, cifras, - y _, sin espacios."
+
+msgid "Another block has this label."
+msgstr "Otro bloque tiene esta etiqueta."
+
+msgid "Numbers the equation; refer to it with @ and its label."
+msgstr "Numera la ecuación; remita a ella con @ y su etiqueta."
+
+msgid "Formula"
+msgstr "Fórmula"
+
+msgid "Move or change this block"
+msgstr "Mover o cambiar este bloque"
+
+msgid "Turn into"
+msgstr "Convertir en"
+
+msgid "Insert an image"
+msgstr "Insertar una imagen"
+
+msgid "Images"
+msgstr "Imágenes"
+
+msgid "Write a caption"
+msgstr "Escribir una leyenda"
+
+msgid "Image without a caption"
+msgstr "Imagen sin leyenda"
+
+msgid "Loading the image…"
+msgstr "Cargando la imagen…"
+
+msgid "Image not found:"
+msgstr "Imagen no encontrada:"
+
+msgid "This image can't be shown:"
+msgstr "Esta imagen no se puede mostrar:"
+
+msgid "Image on the web, not loaded:"
+msgstr "Imagen de la web, no cargada:"
+
+msgid "Open in browser"
+msgstr "Abrir en el navegador"
+
+msgid "This image couldn't be loaded from the web:"
+msgstr "No se ha podido cargar esta imagen de la web:"
+
+msgid "Try again"
+msgstr "Reintentar"
+
+msgid "Image outside the document's folder, not loaded:"
+msgstr "Imagen fuera de la carpeta del documento, no cargada:"
+
+msgid "Show it this time"
+msgstr "Mostrarla esta vez"
+
+msgid "This document has no file yet, so the image can't be found:"
+msgstr "Este documento aún no tiene archivo, así que no se puede encontrar la imagen:"
+
+msgid "Put the caret in an image's caption first."
+msgstr "Ponga primero el cursor en la leyenda de una imagen."
+
+msgid "A label is one word: letters, digits, - _ : and dots."
+msgstr "Una etiqueta es una sola palabra: letras, cifras, - _ : y puntos."
+
+msgid "Another block already has this label."
+msgstr "Otro bloque ya tiene esta etiqueta."
+
+msgid "Caption"
+msgstr "Leyenda"
+
+msgid "Shown under the image"
+msgstr "Se muestra bajo la imagen"
+
+msgid "Width"
+msgstr "Ancho"
+
+msgid "Natural size, or 60%, 8cm…"
+msgstr "Tamaño natural, o 60%, 8cm…"
+
+msgid "Natural"
+msgstr "Natural"
+
+msgid "Alignment"
+msgstr "Alineación"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Centre"
+msgstr "Centro"
+
+msgid "Right"
+msgstr "Derecha"
+
+msgid "Label"
+msgstr "Etiqueta"
+
+msgid "A word, to refer to it as @fig:word"
+msgstr "Una palabra, para remitir a ella con @fig:palabra"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+msgid "Image properties"
+msgstr "Propiedades de la imagen"
+
+msgid "Images are kept next to the document, and this one has no file yet."
+msgstr "Las imágenes se guardan junto al documento, y este aún no tiene archivo."
+
+msgid "Not added:"
+msgstr "No añadido:"
+
+msgid "the image can't be read"
+msgstr "no se puede leer la imagen"
+
+msgid "Nothing in this document has the label"
+msgstr "Nada en este documento tiene la etiqueta"
+
+msgid "Put the caret on a link to follow it."
+msgstr "Ponga el cursor en un enlace para seguirlo."
+
+msgid "Only a document with a file can be linked to; this one has none."
+msgstr "Solo se puede enlazar a un documento con archivo; este no tiene."
+
+msgid "Links lead to headings, paragraphs and list items with text, not to this block."
+msgstr "Los enlaces llevan a títulos, párrafos y elementos de lista con texto, no a este bloque."
+
+msgid "click"
+msgstr "clic"
+
+msgid "This link's target doesn't exist."
+msgstr "El destino de este enlace no existe."
+
+msgid "target missing"
+msgstr "falta el destino"
+
+msgid "The formula is too large"
+msgstr "La fórmula es demasiado grande"
+
+msgid "The formula can't be drawn"
+msgstr "La fórmula no se puede dibujar"
+
+msgid "Macros aren't supported"
+msgstr "Las macros no se admiten"
+
+msgid "This bracket is never closed"
+msgstr "Este paréntesis no se cierra nunca"
+
+msgid "This } closes nothing"
+msgstr "Esta } no cierra nada"
+
+msgid "\\left without \\right"
+msgstr "\\left sin \\right"
+
+msgid "\\right without \\left"
+msgstr "\\right sin \\left"
+
+msgid "Two superscripts in a row"
+msgstr "Dos superíndices seguidos"
+
+msgid "Two subscripts in a row"
+msgstr "Dos subíndices seguidos"
+
+msgid "Too long, or nested too deep"
+msgstr "Demasiado larga, o con demasiados niveles"
+
+msgid "Formula, in LaTeX"
+msgstr "Fórmula, en LaTeX"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Not pasted:"
+msgstr "No pegado:"
+
+msgid "Link address"
+msgstr "Dirección del enlace"
+
+msgid "Paste or type a link"
+msgstr "Pegue o escriba un enlace"
+
+msgid "Remove link"
+msgstr "Quitar el enlace"
+
+msgid "Formatting"
+msgstr "Formato"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Assistant"
+msgstr "Asistente"
+
+msgid "Divider"
+msgstr "Separador"
+
+msgid "Markdown source"
+msgstr "Código Markdown"
+
+msgid "Type to filter"
+msgstr "Escriba para filtrar"
+
+msgid "Nothing found."
+msgstr "No se ha encontrado nada."
+
+msgid "Spelling isn't checked."
+msgstr "La ortografía no se comprueba."
+
+msgid "No spelling mistakes found."
+msgstr "No se han encontrado faltas de ortografía."
+
+msgid "There is no spelling mistake at the caret."
+msgstr "No hay ninguna falta de ortografía en el cursor."
+
+msgid "Looking for corrections…"
+msgstr "Buscando correcciones…"
+
+msgid "No correction found"
+msgstr "Ninguna corrección encontrada"
+
+msgid "Add to the dictionary"
+msgstr "Añadir al diccionario"
+
+msgid "Ignore until Feuillet closes"
+msgstr "Ignorar hasta que se cierre Feuillet"
+
+msgid "This works in a table: put the caret in one of its cells first."
+msgstr "Esto funciona en una tabla: ponga primero el cursor en una de sus celdas."
+
+msgid "Edit the caption and label"
+msgstr "Editar la leyenda y la etiqueta"
+
+msgid "The table is gone."
+msgstr "La tabla ya no existe."
+
+msgid "A caption can't end with a backslash or with attributes in braces: the file would not read back the same."
+msgstr "Una leyenda no puede terminar con una barra invertida ni con atributos entre llaves: el archivo se leería de otra forma."
+
+msgid "A label is tbl: and a name of letters, digits, - _ : or a point."
+msgstr "Una etiqueta es tbl: y un nombre de letras, cifras, - _ : o un punto."
+
+msgid "The caption was not changed."
+msgstr "La leyenda no se ha cambiado."
+
+msgid "Other documents link to its old place"
+msgstr "Otros documentos enlazan a su antiguo lugar"
+
+msgid "Documents link to it by its old name"
+msgstr "Hay documentos que enlazan a su antiguo nombre"
+
+msgid "Choose the library folder"
+msgstr "Elegir la carpeta de la biblioteca"
+
+msgid "This folder can't be found:"
+msgstr "No se encuentra esta carpeta:"
+
+msgid "The earlier versions didn't follow"
+msgstr "Las versiones anteriores no se han trasladado"
+
+msgid "The links and pictures in these documents could not be changed:"
+msgstr "No se han podido cambiar los enlaces y las imágenes de estos documentos:"
+
+msgid "is in the trash."
+msgstr "está en la papelera."
+
+msgid "Not moved to the trash:"
+msgstr "No movido a la papelera:"
+
+msgid "The open document has changes that aren't saved."
+msgstr "El documento abierto tiene cambios sin guardar."
+
+msgid "New name"
+msgstr "Nuevo nombre"
+
+msgid "Rename"
+msgstr "Cambiar el nombre"
+
+msgid "Words to write"
+msgstr "Palabras por escribir"
+
+msgid "Empty: no goal"
+msgstr "Vacío: sin objetivo"
+
+msgid "Set the goal"
+msgstr "Fijar el objetivo"
+
+msgid "Word goal"
+msgstr "Objetivo de palabras"
+
+msgid "Delete every earlier version of this document? This can't be undone. The document itself stays as it is."
+msgstr "¿Eliminar todas las versiones anteriores de este documento? No se puede deshacer. El documento en sí queda como está."
+
+msgid "Keep the history"
+msgstr "Conservar el historial"
+
+msgid "Delete the history"
+msgstr "Eliminar el historial"
+
+msgid "Looking for earlier versions…"
+msgstr "Buscando versiones anteriores…"
+
+msgid "No earlier versions yet. Feuillet keeps one every few minutes while you edit."
+msgstr "Aún no hay versiones anteriores. Feuillet guarda una cada pocos minutos mientras edita."
+
+msgid "No history is kept for this document."
+msgstr "No se guarda historial de este documento."
+
+msgid "Restore this version"
+msgstr "Restaurar esta versión"
+
+msgid "The present text is kept in the history first."
+msgstr "Antes, el texto actual se guarda en el historial."
+
+msgid "Delete the history…"
+msgstr "Eliminar el historial…"
+
+msgid "Comparing…"
+msgstr "Comparando…"
+
+msgid "This version is the same as the document now."
+msgstr "Esta versión es igual al documento actual."
+
+msgid "− removed since then"
+msgstr "− eliminado desde entonces"
+
+msgid "+ added since then"
+msgstr "+ añadido desde entonces"
+
+msgid "Show unchanged lines"
+msgstr "Mostrar las líneas sin cambios"
+
+msgid "Removed"
+msgstr "Eliminado"
+
+msgid "Added"
+msgstr "Añadido"
+
+msgid "Unchanged"
+msgstr "Sin cambios"
+
+msgid "Changed"
+msgstr "Cambiado"
+
+msgid "first version"
+msgstr "primera versión"
+
+msgid "no words changed"
+msgstr "ninguna palabra cambiada"
+
+msgid "can't be read"
+msgstr "no se puede leer"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgid "Monday"
+msgstr "Lunes"
+
+msgid "Tuesday"
+msgstr "Martes"
+
+msgid "Wednesday"
+msgstr "Miércoles"
+
+msgid "Thursday"
+msgstr "Jueves"
+
+msgid "Friday"
+msgstr "Viernes"
+
+msgid "Saturday"
+msgstr "Sábado"
+
+msgid "Sunday"
+msgstr "Domingo"
+
+msgid "January"
+msgstr "enero"
+
+msgid "February"
+msgstr "febrero"
+
+msgid "March"
+msgstr "marzo"
+
+msgid "April"
+msgstr "abril"
+
+msgid "May"
+msgstr "mayo"
+
+msgid "June"
+msgstr "junio"
+
+msgid "July"
+msgstr "julio"
+
+msgid "August"
+msgstr "agosto"
+
+msgid "September"
+msgstr "septiembre"
+
+msgid "October"
+msgstr "octubre"
+
+msgid "November"
+msgstr "noviembre"
+
+msgid "December"
+msgstr "diciembre"
+
+msgid "Export as Word document"
+msgstr "Exportar como documento de Word"
+
+msgid "Word document"
+msgstr "Documento de Word"
+
+msgid "Export as PDF"
+msgstr "Exportar como PDF"
+
+msgid "PDF document"
+msgstr "Documento PDF"
+
+msgid "Export as OpenDocument text"
+msgstr "Exportar como texto OpenDocument"
+
+msgid "OpenDocument text"
+msgstr "Texto OpenDocument"
+
+msgid "Export as web page"
+msgstr "Exportar como página web"
+
+msgid "Web page"
+msgstr "Página web"
+
+msgid "Export as LaTeX"
+msgstr "Exportar como LaTeX"
+
+msgid "LaTeX document"
+msgstr "Documento LaTeX"
+
+msgid "Export as e-book"
+msgstr "Exportar como libro electrónico"
+
+msgid "EPUB e-book"
+msgstr "Libro electrónico EPUB"
+
+msgid "Exported to"
+msgstr "Exportado a"
+
+msgid "Can't export to"
+msgstr "No se puede exportar a"
+
+msgid "Import a document"
+msgstr "Importar un documento"
+
+msgid "Word, OpenDocument or web page"
+msgstr "Word, OpenDocument o página web"
+
+msgid "Can't import"
+msgstr "No se puede importar"
+
+msgid "this kind of file can't be imported"
+msgstr "este tipo de archivo no se puede importar"
+
+msgid "Imported"
+msgstr "Importado"
+
+msgid "Imported as"
+msgstr "Importado como"
+
+msgid "Not imported:"
+msgstr "No importado:"
+
+msgid "There is no document named"
+msgstr "No hay ningún documento llamado"
+
+msgid "This link leads to a file that isn't a document."
+msgstr "Este enlace lleva a un archivo que no es un documento."
+
+msgid "Links to other documents need a library folder."
+msgstr "Los enlaces a otros documentos necesitan una carpeta de biblioteca."
+
+msgid "The document has no heading or block named"
+msgstr "El documento no tiene ningún título ni bloque llamado"
+
+msgid "A document can't have this name:"
+msgstr "Un documento no puede llamarse así:"
+
+msgid "Only what is in the library folder can be moved."
+msgstr "Solo se puede mover lo que está en la carpeta de la biblioteca."
+
+msgid "New folder"
+msgstr "Nueva carpeta"
+
+msgid "Move"
+msgstr "Mover"
+
+msgid "to"
+msgstr "a"
+
+msgid "Type a folder's name, or a new one"
+msgstr "Escriba el nombre de una carpeta, existente o nueva"
+
+msgid "There is no other folder yet: type a name to make one."
+msgstr "Aún no hay otra carpeta: escriba un nombre para crear una."
+
+msgid "No folder can have this name."
+msgstr "Ninguna carpeta puede llamarse así."
+
+msgid "No headings yet. Type # and a space to start one."
+msgstr "Aún no hay títulos. Escriba # y un espacio para empezar uno."
+
+msgid "(untitled heading)"
+msgstr "(título vacío)"
+
+msgid "Library:"
+msgstr "Biblioteca:"
+
+msgid "Type a command or a document name"
+msgstr "Escriba un comando o el nombre de un documento"
+
+msgid "No folder is open."
+msgstr "No hay ninguna carpeta abierta."
+
+msgid "No document is open."
+msgstr "No hay ningún documento abierto."
+
+msgid "Linked from"
+msgstr "Enlazado desde"
+
+msgid "Properties as YAML"
+msgstr "Propiedades en YAML"
+
+msgid "No properties yet."
+msgstr "Aún no hay propiedades."
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "comma, separated"
+msgstr "valores, separados, por comas"
+
+msgid "(edit as YAML)"
+msgstr "(editar como YAML)"
+
+msgid "New property"
+msgstr "Nueva propiedad"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Edit as YAML"
+msgstr "Editar como YAML"
+
+msgid "Search in this folder"
+msgstr "Buscar en esta carpeta"
+
+msgid "Search in all documents"
+msgstr "Buscar en todos los documentos"
+
+msgid "Only in"
+msgstr "Solo en"
+
+msgid "Search everywhere"
+msgstr "Buscar en todas partes"
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "documents"
+msgstr "documentos"
+
+msgid "showing the first"
+msgstr "se muestran los primeros"
+
+msgid "Interface"
+msgstr "Interfaz"
+
+msgid "Page"
+msgstr "Página"
+
+msgid "Spelling"
+msgstr "Ortografía"
+
+msgid "Typography"
+msgstr "Tipografía"
+
+msgid "Writing assistant"
+msgstr "Asistente de escritura"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Same as the system"
+msgstr "Como el sistema"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Sepia"
+msgstr "Sepia"
+
+msgid "Mist"
+msgstr "Niebla"
+
+msgid "Midnight"
+msgstr "Medianoche"
+
+msgid "Cocoa"
+msgstr "Cacao"
+
+msgid "Fonts"
+msgstr "Fuentes"
+
+msgid "Feuillet's: Inter, and Source Serif for the page"
+msgstr "Las de Feuillet: Inter, y Source Serif para la página"
+
+msgid "The system's"
+msgstr "Las del sistema"
+
+msgid "While writing"
+msgstr "Al escribir"
+
+msgid "The other blocks are drawn in a quieter colour."
+msgstr "Los demás bloques se muestran en un color más discreto."
+
+msgid "The page scrolls under the line as you write. A click doesn't move it."
+msgstr "La página se desplaza bajo la línea mientras escribe. Un clic no la mueve."
+
+msgid "While typing in French"
+msgstr "Al escribir en francés"
+
+msgid "Quotes: \"mot\" becomes « mot »"
+msgstr "Comillas: \"mot\" se convierte en « mot »"
+
+msgid "No-break spaces before : ; ! ? and inside « »"
+msgstr "Espacios de no separación antes de : ; ! ? y dentro de « »"
+
+msgid "Apostrophes: l'arbre becomes l’arbre"
+msgstr "Apóstrofos: l'arbre se convierte en l’arbre"
+
+msgid "Three dots become …"
+msgstr "Tres puntos se convierten en …"
+
+msgid "Dashes: -- becomes –, --- becomes —"
+msgstr "Rayas: -- se convierte en –, --- se convierte en —"
+
+msgid "Check spelling"
+msgstr "Comprobar la ortografía"
+
+msgid "Language of documents that don't say theirs"
+msgstr "Idioma de los documentos que no indican el suyo"
+
+msgid "Words you added"
+msgstr "Palabras que ha añadido"
+
+msgid "None yet."
+msgstr "Ninguna todavía."
+
+msgid "Favourites"
+msgstr "Favoritos"
+
+msgid "Recent"
+msgstr "Recientes"
+
+msgid "All documents"
+msgstr "Todos los documentos"
+
+msgid "No documents yet."
+msgstr "Aún no hay documentos."
+
+msgid "Remove from favourites"
+msgstr "Quitar de favoritos"
+
+msgid "Add to favourites"
+msgstr "Añadir a favoritos"
+
+msgid "Rename…"
+msgstr "Cambiar el nombre…"
+
+msgid "Move to another folder…"
+msgstr "Mover a otra carpeta…"
+
+msgid "Move to the trash"
+msgstr "Mover a la papelera"
+
+msgid "The Markdown of this document's file, to read and copy."
+msgstr "El Markdown del archivo de este documento, para leer y copiar."
+
+msgid "Back to the page"
+msgstr "Volver a la página"
+
+msgid "Can't read your dictionary"
+msgstr "No se puede leer su diccionario"
+
+msgid "Your dictionary wasn't changed"
+msgstr "Su diccionario no se ha modificado"
+
+msgid "No spelling dictionary for"
+msgstr "No hay diccionario ortográfico para"
+
+msgid "Spelling isn't checked"
+msgstr "La ortografía no se comprueba"
+
+msgid "Formulas this format can't take are left as their source"
+msgstr "Las fórmulas que este formato no admite quedan como código"
+
+msgid "Images that can't be found or loaded are shown as their description"
+msgstr "Las imágenes que no se encuentran o no se pueden cargar se muestran como su descripción"
+
+msgid "Citations are left as written: the document names no bibliography file"
+msgstr "Las citas quedan como están escritas: el documento no indica ningún archivo de bibliografía"
+
+msgid "Can't read the bibliography"
+msgstr "No se puede leer la bibliografía"
+
+msgid "Unknown citation style"
+msgstr "Estilo de citas desconocido"
+
+msgid "the default style (APA) is used."
+msgstr "se usa el estilo predeterminado (APA)."
+
+msgid "Not in the bibliography, left as written:"
+msgstr "No está en la bibliografía, queda como está escrito:"
+
+msgid "References to nothing in the document, left as written:"
+msgstr "Referencias a nada en el documento, quedan como están escritas:"
+
+msgid "images"
+msgstr "imágenes"
+
+msgid "equations, kept as text"
+msgstr "ecuaciones, conservadas como texto"
+
+msgid "other objects"
+msgstr "otros objetos"
+
+msgid "Move to the trash the folder"
+msgstr "¿Mover a la papelera la carpeta"
+
+msgid "Documents in it:"
+msgstr "Documentos dentro:"
+
+msgid "other files:"
+msgstr "otros archivos:"
+
+msgid "Documents elsewhere that link to it or use its files:"
+msgstr "Documentos de otros lugares que enlazan a ella o usan sus archivos:"
+
+msgid "Something here has this name already."
+msgstr "Aquí ya hay algo con este nombre."
+
+msgid "Another document has this name."
+msgstr "Otro documento tiene este nombre."
+
+msgid "Something with this name is already in that folder."
+msgstr "En esa carpeta ya hay algo con este nombre."
+
+msgid "A folder can't have this name."
+msgstr "Una carpeta no puede llamarse así."
+
+msgid "A document can't have this name."
+msgstr "Un documento no puede llamarse así."
+
+msgid "A folder can't go into itself."
+msgstr "Una carpeta no puede ir dentro de sí misma."
+
+msgid "Your preferences weren't saved"
+msgstr "Sus preferencias no se han guardado"
+
+msgid "Keep my version"
+msgstr "Conservar mi versión"
+
+msgid "Load the version on disk"
+msgstr "Cargar la versión del disco"
+
+msgid "The file of this document was moved or deleted."
+msgstr "El archivo de este documento se ha movido o eliminado."
+
+msgid "Save it again in the same place"
+msgstr "Guardarlo de nuevo en el mismo lugar"
+
+msgid "Decide later"
+msgstr "Decidir más tarde"
+
+msgid "Open a document first."
+msgstr "Abra primero un documento."
+
+msgid "The open document has changes that can't be saved. They are lost if you quit."
+msgstr "El documento abierto tiene cambios que no se pueden guardar. Se perderán si sale."
+
+msgid "Quit without saving"
+msgstr "Salir sin guardar"
+
+msgid "Stay"
+msgstr "Quedarse"
+
+msgid "Copied."
+msgstr "Copiado."
+
+msgid "Only web and mail links open from here:"
+msgstr "Desde aquí solo se abren enlaces web y de correo:"
+
+msgid "Ask something more"
+msgstr "Preguntar algo más"
+
+msgid "New feedback"
+msgstr "Nueva opinión"
+
+msgid "Forget it"
+msgstr "Olvidarla"
+
+msgid "↑ ↓ choose a suggestion, Space takes it or leaves it, A all or none."
+msgstr "↑ ↓ elegir una sugerencia, Espacio la toma o la deja, A todas o ninguna."
+
+msgid "Escape cancels."
+msgstr "Esc cancela."
+
+msgid "Nothing to correct."
+msgstr "Nada que corregir."
+
+msgid "No change proposed."
+msgstr "Ningún cambio propuesto."
+
+msgid "Type the name of a language."
+msgstr "Escriba el nombre de un idioma."
+
+msgid "Type what you want to ask."
+msgstr "Escriba su pregunta."
+
+msgid "The feedback is there until you close the document: the same command shows it again."
+msgstr "La opinión permanece hasta que cierre el documento: el mismo comando la muestra de nuevo."
+
+msgid "No suggestion is selected: Space selects one."
+msgstr "No hay ninguna sugerencia seleccionada: Espacio selecciona una."
+
+msgid "off"
+msgstr "desactivado"
+
+msgid "read from the variable"
+msgstr "leída de la variable"
+
+msgid "Key"
+msgstr "Clave"
+
+msgid "in the system's keyring"
+msgstr "en el llavero del sistema"
+
+msgid "looking in the system's keyring…"
+msgstr "consultando el llavero del sistema…"
+
+msgid "the system's keyring can't be used"
+msgstr "no se puede usar el llavero del sistema"
+
+msgid "none"
+msgstr "ninguna"
+
+msgid "give the server's address first"
+msgstr "indique primero la dirección del servidor"
+
+msgid "the model's default"
+msgstr "el predeterminado del modelo"
+
+msgid "automatic: none or little for quick tasks"
+msgstr "automático: poco o nada en tareas rápidas"
+
+msgid "Off without a server. Only the text a command works on is sent."
+msgstr "Desactivado sin servidor. Solo se envía el texto con el que trabaja un comando."
+
+msgid "A key is letters, digits and signs, without spaces."
+msgstr "Una clave se compone de letras, cifras y signos, sin espacios."
+
+msgid "commands"
+msgstr "comandos"
+
+msgid "no file: not saved"
+msgstr "sin archivo: no guardado"
+
+msgid "saved"
+msgstr "guardado"
+
+msgid "editing…"
+msgstr "editando…"
+
+msgid "NOT SAVED: changed by another program (Ctrl+S)"
+msgstr "SIN GUARDAR: modificado por otro programa (Ctrl+S)"
+
+msgid "NOT SAVED: the file is gone (Ctrl+S)"
+msgstr "SIN GUARDAR: el archivo ya no está (Ctrl+S)"
+
+msgid "NOT SAVED"
+msgstr "SIN GUARDAR"
+
+msgid "merged with the changes of another program"
+msgstr "combinado con los cambios de otro programa"
+
+msgid "Markdown source, Esc: back to the page"
+msgstr "Código Markdown, Esc: volver a la página"
+
+msgid "sidebar"
+msgstr "barra lateral"
+
+msgid "found"
+msgstr "encontrados"
+
+msgid "Find:"
+msgstr "Buscar:"
+
+msgid "Replace:"
+msgstr "Reemplazar:"
+
+msgid "Enter replaces, Alt+A replaces all"
+msgstr "Intro reemplaza, Alt+A reemplaza todo"
+
+msgid "No document is open"
+msgstr "No hay ningún documento abierto"
+
+msgid "No documents yet"
+msgstr "Aún no hay documentos"
+
+msgid "go to the library"
+msgstr "ir a la biblioteca"
+
+msgid "choose the library folder"
+msgstr "elegir la carpeta de la biblioteca"
+
+msgid "all commands"
+msgstr "todos los comandos"
+
+msgid "It is not part of the document, and is kept nowhere."
+msgstr "No forma parte del documento y no se guarda en ningún sitio."
+
+msgid "This isn't a folder."
+msgstr "Esto no es una carpeta."
+
+msgid "Update the links"
+msgstr "Actualizar los enlaces"
+
+msgid "Leave them"
+msgstr "Dejarlos"
+
+msgid "Move it to the trash"
+msgstr "Moverla a la papelera"
+
+msgid "Keep the folder"
+msgstr "Conservar la carpeta"
+
+msgid "This kind of file can't be imported."
+msgstr "Este tipo de archivo no se puede importar."
+
+msgid "exact"
+msgstr "exacto"
+
+msgid "whole word"
+msgstr "palabra completa"
+
+msgid "Replaced:"
+msgstr "Reemplazos:"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Save now"
+msgstr "Guardar ahora"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Enter"
+msgstr "Intro"
+
+msgid "Tab"
+msgstr "Tab"
+
+msgid "Type / for headings, lists, tables…"
+msgstr "Escriba / para títulos, listas, tablas…"
+
+msgid "code"
+msgstr "código"
+
+msgid "formula (LaTeX)"
+msgstr "fórmula (LaTeX)"
+
+msgid "no picture file"
+msgstr "sin archivo de imagen"
+
+msgid "There is no place to go to."
+msgstr "No hay ningún lugar al que ir."
+
+msgid "Create it"
+msgstr "Crearlo"
+
+msgid "on"
+msgstr "activado"
+
+msgid "A caption can't end with a backslash or with attributes in braces."
+msgstr "Una leyenda no puede terminar con una barra invertida ni con atributos entre llaves."
+
+msgid "Commands and documents"
+msgstr "Comandos y documentos"
+
+msgid "Search in"
+msgstr "Buscar en"
+
+msgid "Delete every earlier version of this document? This can't be undone."
+msgstr "¿Eliminar todas las versiones anteriores de este documento? No se puede deshacer."
+
+msgid "Delete them"
+msgstr "Eliminarlas"
+
+msgid "Library folder"
+msgstr "Carpeta de la biblioteca"
+
+msgid "Tab completes"
+msgstr "Tab completa"
+
+msgid "Choose a document first."
+msgstr "Elija primero un documento."
+
+msgid "A .docx, .odt or .html file. Tab completes"
+msgstr "Un archivo .docx, .odt o .html. Tab completa"
+
+msgid "Import"
+msgstr "Importar"
+
+msgid "Empty: no link"
+msgstr "Vacío: sin enlace"
+
+msgid "Address of the link"
+msgstr "Dirección del enlace"
+
+msgid "Numbers the formula; empty: no label"
+msgstr "Numera la fórmula; vacío: sin etiqueta"
+
+msgid "Label of the formula"
+msgstr "Etiqueta de la fórmula"
+
+msgid "The caret isn't in a formula."
+msgstr "El cursor no está en una fórmula."
+
+msgid "Table"
+msgstr "Tabla"
+
+msgid "The caret isn't in a table."
+msgstr "El cursor no está en una tabla."
+
+msgid "Image"
+msgstr "Imagen"
+
+msgid "The caret isn't on an image."
+msgstr "El cursor no está en una imagen."
+
+msgid "Export to"
+msgstr "Exportar a"
+
+msgid "Copied next to the document. Tab completes"
+msgstr "Se copia junto al documento. Tab completa"
+
+msgid "Image file"
+msgstr "Archivo de imagen"
+
+msgid "Corrections of"
+msgstr "Correcciones de"
+
+msgid "The history can't be read"
+msgstr "No se puede leer el historial"
+
+msgid "Earlier versions"
+msgstr "Versiones anteriores"
+
+msgid "No earlier versions yet."
+msgstr "Aún no hay versiones anteriores."
+
+msgid "Enter restores the version. PgUp/PgDn scroll the changes"
+msgstr "Intro restaura la versión. RePág/AvPág recorren los cambios"
+
+msgid "new folder"
+msgstr "nueva carpeta"
+
+msgid "library"
+msgstr "biblioteca"
+
+msgid "Type what to look for in every document."
+msgstr "Escriba lo que quiere buscar en todos los documentos."
+
+msgid "Matches:"
+msgstr "Resultados:"
+
+msgid "documents:"
+msgstr "documentos:"
+
+msgid "The same as the document now."
+msgstr "Igual que el documento actual."
+
+msgid "Struck out: only on disk. Underlined: only in your version. PgUp and PgDn scroll."
+msgstr "Tachado: solo en el disco. Subrayado: solo en su versión. RePág y AvPág desplazan."
+
+msgid "(can't be edited here)"
+msgstr "(no se puede editar aquí)"
+
+msgid "Add a property…"
+msgstr "Añadir una propiedad…"
+
+msgid "as typed"
+msgstr "tal como se ha escrito"
+
+msgid "No corrections found."
+msgstr "Ninguna corrección encontrada."
+
+msgid "the system's"
+msgstr "el del sistema"
+
+msgid "French: “ ” become « »"
+msgstr "Francés: “ ” se convierten en « »"
+
+msgid "French: no-break spaces before : ; ! ?"
+msgstr "Francés: espacios de no separación antes de : ; ! ?"
+
+msgid "French: ' becomes ’"
+msgstr "Francés: ' se convierte en ’"
+
+msgid "French: ... becomes …"
+msgstr "Francés: ... se convierte en …"
+
+msgid "French: -- and --- become dashes"
+msgstr "Francés: -- y --- se convierten en rayas"
+
+msgid "Writing assistant…"
+msgstr "Asistente de escritura…"
+
+msgid "Remove from the dictionary:"
+msgstr "Quitar del diccionario:"
+
+msgid "The colours are the terminal's own."
+msgstr "Los colores son los del terminal."
+
+msgid "File or address"
+msgstr "Archivo o dirección"
+
+msgid "Not moved:"
+msgstr "No movido:"
+
+msgid "Separated by commas"
+msgstr "Separados por comas"
+
+msgid "This value isn't one line of text; it can't be edited here."
+msgstr "Este valor no es una sola línea de texto; no se puede editar aquí."
+
+msgid "Name of the property"
+msgstr "Nombre de la propiedad"
+
+msgid "Caption of the table"
+msgstr "Leyenda de la tabla"
+
+msgid "File or address of the image"
+msgstr "Archivo o dirección de la imagen"
+
+msgid "Width of the image"
+msgstr "Ancho de la imagen"
+
+msgid "Key of the server"
+msgstr "Clave del servidor"
+
+msgid "50%, 8cm… Empty: its own size"
+msgstr "50%, 8cm… Vacío: su propio tamaño"
+
+msgid "Any server with an OpenAI-compatible API, on this computer or online, such as http://localhost:11434/v1. When you run one of the assistant's commands, the text it works on is sent to this server, and nothing else of your documents: not their names, their properties or the addresses of their links."
+msgstr "Cualquier servidor con una API compatible con OpenAI, en este ordenador o en línea, como http://localhost:11434/v1. Cuando ejecuta uno de los comandos del asistente, el texto correspondiente se envía a ese servidor, y nada más de sus documentos: ni sus nombres, ni sus propiedades, ni las direcciones de sus enlaces."
+
+msgid "Kept in the system's keyring, and sent to this server only."
+msgstr "Se guarda en el llavero del sistema y se envía solo a este servidor."
+
+msgid "fr, en_US… Empty: the system's"
+msgstr "fr, en_US… Vacío: el del sistema"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Restored. Undo goes back to the text before."
+msgstr "Restaurada. Deshacer vuelve al texto anterior."
+
+msgid "The earlier versions are deleted."
+msgstr "Las versiones anteriores se han eliminado."
+
+msgid "Type the name of the file."
+msgstr "Escriba el nombre del archivo."
+
+msgid "This is the document itself."
+msgstr "Es el propio documento."
+
+msgid "This is a folder."
+msgstr "Es una carpeta."
+
+msgid "exists already."
+msgstr "ya existe."
+
+msgid "Replace it"
+msgstr "Reemplazarlo"
+
+msgid "An image needs a file or an address."
+msgstr "Una imagen necesita un archivo o una dirección."
+
+msgid "A width is a number with %, cm, mm, in, pt or px."
+msgstr "Un ancho es un número con %, cm, mm, in, pt o px."
+
+msgid "A language is written like fr or en_US."
+msgstr "Un idioma se escribe como fr o en_US."
+
+msgid "This document has no file yet."
+msgstr "Este documento aún no tiene archivo."
+
+msgid "This file isn't a picture."
+msgstr "Este archivo no es una imagen."
+
+msgid "The caret isn't in a toggle."
+msgstr "El cursor no está en un bloque plegable."
+
+msgid "No headings yet"
+msgstr "Aún no hay títulos"
+
+msgid "The source is only to read and copy. Escape goes back to the page."
+msgstr "El código es solo para leer y copiar. Esc vuelve a la página."
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "Heading 1"
+msgstr "Título 1"
+
+msgid "Heading 2"
+msgstr "Título 2"
+
+msgid "Heading 3"
+msgstr "Título 3"
+
+msgid "Bulleted list"
+msgstr "Lista con viñetas"
+
+msgid "Numbered list"
+msgstr "Lista numerada"
+
+msgid "Checklist"
+msgstr "Lista de tareas"
+
+msgid "Code block"
+msgstr "Bloque de código"
+
+msgid "Row"
+msgstr "Fila"
+
+msgid "Insert above"
+msgstr "Insertar encima"
+
+msgid "Insert below"
+msgstr "Insertar debajo"
+
+msgid "Move up"
+msgstr "Subir"
+
+msgid "Move down"
+msgstr "Bajar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Column"
+msgstr "Columna"
+
+msgid "Insert left"
+msgstr "Insertar a la izquierda"
+
+msgid "Insert right"
+msgstr "Insertar a la derecha"
+
+msgid "Move left"
+msgstr "Mover a la izquierda"
+
+msgid "Move right"
+msgstr "Mover a la derecha"
+
+msgid "Align"
+msgstr "Alinear"
+
+msgid "Default"
+msgstr "Predeterminado"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Sort"
+msgstr "Ordenar"
+
+msgid "Ascending"
+msgstr "Ascendente"
+
+msgid "Descending"
+msgstr "Descendente"
+
+msgid "Unknown command:"
+msgstr "Comando desconocido:"
+
+msgid "Unknown environment:"
+msgstr "Entorno desconocido:"
+
+msgid "Nothing after"
+msgstr "Nada después de"
+
+msgid "Missing:"
+msgstr "Falta:"
+
+msgid "Ends nothing:"
+msgstr "No termina nada:"
+
+msgid "No delimiter after"
+msgstr "Falta un delimitador después de"
+
+msgid "Can't be used here:"
+msgstr "No se puede usar aquí:"
+
+msgid "Translate…"
+msgstr "Traducir…"
+
+msgid "Ask for a change…"
+msgstr "Pedir un cambio…"
+
+msgid "Ask a question…"
+msgstr "Hacer una pregunta…"
+
+msgid "Show the differences"
+msgstr "Mostrar las diferencias"
+
+msgid "Use the version on disk"
+msgstr "Usar la versión del disco"
+
+msgid "Save it again here"
+msgstr "Guardarlo de nuevo aquí"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Feuillet uses the Hunspell dictionaries of your system. Install the one for this language (such as the package hunspell-fr), or put its .aff and .dic files in the folder “dictionaries” next to Feuillet's preferences, then start Feuillet again."
+msgstr "Feuillet usa los diccionarios Hunspell de su sistema. Instale el de este idioma (por ejemplo, el paquete hunspell-es), o ponga sus archivos .aff y .dic en la carpeta «dictionaries» junto a las preferencias de Feuillet, y reinicie Feuillet."
+
+msgid "This applies to documents in French: those with the property lang: fr, and those without a language when the one chosen under Spelling is French. Undo right after a change gives back what you typed. Code, formulas and links are left alone."
+msgstr "Esto se aplica a los documentos en francés: los que tienen la propiedad lang: fr, y los que no indican idioma cuando el elegido en Ortografía es el francés. Deshacer justo después de un cambio recupera lo que ha escrito. El código, las fórmulas y los enlaces no se tocan."
+
+msgid "Language of the interface"
+msgstr "Idioma de la interfaz"
+
+msgid "{weekday} {day} {month}"
+msgstr "{weekday} {day} de {month}"

@@ -6,6 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use feuillet_core::i18n::Language;
 use feuillet_core::typography::Options;
 
 const RECENT_MAX: usize = 20;
@@ -80,6 +81,8 @@ pub struct Assistant {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Theme,
+    /// The language of the interface; `None` is the system's.
+    pub interface: Option<Language>,
     /// The system's fonts instead of Feuillet's own.
     pub system_fonts: bool,
     /// Only the block being written stands out.
@@ -120,6 +123,7 @@ impl Prefs {
                     let named = Theme::ALL.into_iter().find(|t| t.key() == v.trim());
                     p.theme = named.unwrap_or_default();
                 }
+                Some(("interface-language", v)) => p.interface = Language::from_tag(v),
                 Some(("fonts", v)) => p.system_fonts = v.trim() == "system",
                 Some(("focus-mode", v)) => p.focus_mode = v.trim() == "on",
                 Some(("typewriter", v)) => p.typewriter = v.trim() == "on",
@@ -161,6 +165,9 @@ impl Prefs {
         let mut text = String::from("# Feuillet preferences\n");
         if self.theme != Theme::default() {
             text.push_str(&format!("theme={}\n", self.theme.key()));
+        }
+        if let Some(l) = self.interface {
+            text.push_str(&format!("interface-language={}\n", l.code()));
         }
         if self.system_fonts {
             text.push_str("fonts=system\n");

@@ -19,6 +19,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 - Every command is in the palette (`Ctrl+P`) with its shortcut; everything works from the keyboard.
 - Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals, six themes.
 - Spelling with your system's Hunspell dictionaries, and French typography while you type.
+- In English, French, German, Spanish, Italian, Dutch and Brazilian Portuguese: your system's language, or the one chosen in the settings.
 
 **Science**
 - Formulas in LaTeX, tables, pictures with captions, code with syntax colours, footnotes.

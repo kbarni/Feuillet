@@ -10,7 +10,7 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use feuillet_core::count::{Count, count_in};
-use feuillet_core::i18n::tr;
+use feuillet_core::i18n::{Language, tr};
 use feuillet_core::keymap::Command;
 use feuillet_core::sidebar::{Sidebar, Tab};
 use feuillet_core::typography::Options;
@@ -52,6 +52,8 @@ impl Wake {
 /// The settings in use.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
+    /// The language of the interface; `None` is the system's.
+    pub interface: Option<Language>,
     pub spelling_off: bool,
     pub language: Option<String>,
     pub typography: Options,
@@ -141,6 +143,7 @@ impl App {
         let settings = prefs
             .as_ref()
             .map_or_else(Settings::default, |(_, p)| Settings {
+                interface: p.interface,
                 spelling_off: p.spelling_off,
                 language: p.language.clone(),
                 typography: p.typography,

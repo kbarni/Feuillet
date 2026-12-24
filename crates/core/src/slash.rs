@@ -118,6 +118,9 @@ pub fn entries() -> Vec<SlashEntry> {
     ]
 }
 
+/// The score of letters that are only in order.
+const LOOSE: u32 = 3;
+
 /// How well `query` matches an entry shown as `label`: `None` for no match, lower is better. A prefix of
 /// the label beats a prefix of a word in it, which beats a keyword prefix, which beats letters in order.
 pub fn score(query: &str, label: &str, keywords: &[&str]) -> Option<u32> {
@@ -139,7 +142,7 @@ pub fn score(query: &str, label: &str, keywords: &[&str]) -> Option<u32> {
     q.chars()
         .filter(|c| !c.is_whitespace())
         .all(|c| rest.any(|r| r == c))
-        .then_some(3)
+        .then_some(LOOSE)
 }
 
 /// The entries matching `query`, best first; ties keep menu order. `label` gives each entry's shown name.
@@ -151,7 +154,12 @@ pub fn filter<'a>(
     let mut found: Vec<(u32, usize)> = entries
         .iter()
         .enumerate()
-        .filter_map(|(i, e)| score(query, &label(e.name), e.keywords).map(|s| (s, i)))
+        .filter_map(|(i, e)| {
+            // By its English name too: the user may know it from elsewhere.
+            let shown = score(query, &label(e.name), e.keywords);
+            let english = score(query, e.name, &[]).filter(|s| *s < LOOSE);
+            Some((shown.into_iter().chain(english).min()?, i))
+        })
         .collect();
     found.sort_unstable();
     found.into_iter().map(|(_, i)| &entries[i]).collect()

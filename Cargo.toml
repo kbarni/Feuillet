@@ -57,6 +57,8 @@ tempfile = "3.27"
 spellbook = "0.4.2"
 encoding_rs = "0.8"
 unicode-normalization = "0.1"
+# The system's language on Windows and macOS; already in the build through typst.
+sys-locale = "0.3.2"
 # MCP server for AI agents (design §2.6), over stdio only: no HTTP feature, so no network code comes in.
 rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
 serde = { version = "1.0", features = ["derive"] }

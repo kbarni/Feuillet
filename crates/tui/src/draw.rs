@@ -245,6 +245,9 @@ impl App {
                 }
                 (None, None) => format!("{} {}", all.words, tr("words")),
             };
+            if let Some((n, goal)) = self.daily() {
+                right = format!("{}: {n} {} {goal} · {right}", tr("Today"), tr("of"));
+            }
             right = format!("{words} · {right}");
             let chars = match selected {
                 Some(s) => format!("{}/{} {}", s.chars, all.chars, tr("characters")),

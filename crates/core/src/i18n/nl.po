@@ -371,6 +371,9 @@ msgstr "Markdown-bron tonen of teruggaan"
 msgid "Set a word goal…"
 msgstr "Woorddoel instellen…"
 
+msgid "Set a daily goal…"
+msgstr "Dagdoel instellen…"
+
 msgid "Open another library folder…"
 msgstr "Een andere bibliotheekmap openen…"
 
@@ -1160,6 +1163,9 @@ msgstr "Hernoemen"
 msgid "Words to write"
 msgstr "Te schrijven woorden"
 
+msgid "Words to write each day"
+msgstr "Te schrijven woorden per dag"
+
 msgid "Empty: no goal"
 msgstr "Leeg: geen doel"
 
@@ -1168,6 +1174,12 @@ msgstr "Doel instellen"
 
 msgid "Word goal"
 msgstr "Woorddoel"
+
+msgid "Daily goal"
+msgstr "Dagdoel"
+
+msgid "The words you add, less those you delete, in all your documents. 0: no goal."
+msgstr "De woorden die je toevoegt, min die je verwijdert, in al je documenten. 0: geen doel."
 
 msgid "Delete every earlier version of this document? This can't be undone. The document itself stays as it is."
 msgstr "Alle eerdere versies van dit document verwijderen? Dit kan niet ongedaan worden gemaakt. Het document zelf blijft zoals het is."

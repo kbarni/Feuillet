@@ -123,6 +123,7 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
     p.focus_mode = true;
     p.system_fonts = true;
     p.typewriter = true;
+    p.daily_goal = Some(500);
     p.assistant.model_reasoning = true;
     p.language = Some("en_GB".to_owned());
     p.use_library(Path::new("/n"));

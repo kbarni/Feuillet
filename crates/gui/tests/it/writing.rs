@@ -227,3 +227,43 @@ fn after_changing_a_mode_the_keyboard_is_back_in_the_text() -> Res {
     assert_eq!(text(&h), "ééààun");
     Ok(())
 }
+
+#[test]
+fn a_daily_goal_counts_what_is_written_in_every_document() -> Res {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("b.md"), "quatre cinq\n")?;
+    let mut h = open(dir.path(), "un deux trois\n")?;
+    let daily = |h: &mut Harness<'_, App>, text: &str| {
+        key(h, Key::P, Modifiers::COMMAND);
+        type_text(h, "daily goal");
+        key(h, Key::Enter, Modifiers::NONE);
+        type_text(h, text);
+        key(h, Key::Enter, Modifiers::NONE);
+    };
+    daily(&mut h, "10");
+    let kept = || Prefs::load(&dir.path().join("prefs.txt")).daily_goal;
+    assert_eq!(kept(), Some(10));
+    assert!(h.query_by_label("Today: 0 of 10").is_some());
+    type_text(&mut h, "zéro zéro ");
+    h.run_steps(60);
+    assert!(h.query_by_label("Today: 2 of 10").is_some());
+
+    // Typed just before leaving for another document, whose own words don't count.
+    type_text(&mut h, "encore ");
+    let other = dir.path().join("b.md");
+    assert!(h.state_mut().open(&other));
+    h.run_steps(60);
+    assert!(h.query_by_label("Today: 3 of 10").is_some());
+
+    // The goal isn't in the documents, and empty takes it away.
+    let saved = std::fs::read_to_string(dir.path().join("a.md"))?;
+    assert_eq!(saved, "zéro zéro encore un deux trois\n");
+    daily(&mut h, "beaucoup");
+    assert!(h.query_by_label_contains("is a number").is_some());
+    key(&mut h, Key::A, Modifiers::COMMAND);
+    key(&mut h, Key::Backspace, Modifiers::NONE);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(kept(), None);
+    assert!(h.query_by_label_contains("Today:").is_none());
+    Ok(())
+}

@@ -8,7 +8,7 @@ use egui::{CentralPanel, Frame, Panel, RichText, Ui};
 use feuillet_core::sidebar::{Place, Sidebar, Tab};
 use feuillet_core::{Document, Editor};
 use feuillet_store::session::{Session, Status};
-use feuillet_store::{History, Prefs};
+use feuillet_store::{Daily, History, Prefs};
 
 use crate::assistant::Assistant;
 use crate::commands::{self, Command, EguiCommand as _};
@@ -96,7 +96,9 @@ pub struct App {
     counts: (Count, Option<Count>),
     /// A document's new name, being typed.
     pub(crate) renaming: Option<Renaming>,
-    /// The document's word goal, being typed.
+    /// The words written today, for the daily goal.
+    pub(crate) daily: Daily,
+    /// The document's word goal or the daily one, being typed.
     pub(crate) goal: Option<GoalEdit>,
     /// Links to change after a renaming, if the user wants.
     pub(crate) relink: Option<Relink>,
@@ -145,6 +147,7 @@ impl App {
             title: String::new(),
             counts: Default::default(),
             renaming: None,
+            daily: Daily::default(),
             goal: None,
             relink: None,
             trashing: None,
@@ -383,6 +386,7 @@ impl App {
         if let Some(s) = &mut self.session {
             s.close(&mut self.view, now);
         }
+        self.count_today();
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -421,6 +425,7 @@ impl App {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs_f64(next));
         }
+        self.count_today();
         if ui.input(|i| i.viewport().close_requested()) {
             self.close_document(now);
         }
@@ -584,6 +589,7 @@ impl App {
             Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
             Command::SourceView => self.toggle_source(),
             Command::WordGoal => self.ask_goal(),
+            Command::DailyGoal => self.ask_daily_goal(),
             Command::NewDocument => self.new_document(),
             Command::ChooseLibrary => self.choose_library(),
             Command::RenameDocument
@@ -760,6 +766,7 @@ impl App {
                             .on_hover_text(tr("Spaces included"));
                         self.spelling_status(ui);
                     }
+                    self.daily_status(ui);
                     // For working on Feuillet itself.
                     if self.has_doc && cfg!(debug_assertions) {
                         let s = self.view.stats;

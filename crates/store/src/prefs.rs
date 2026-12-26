@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use feuillet_core::i18n::Language;
+use feuillet_core::props::parse_goal;
 use feuillet_core::typography::Options;
 
 const RECENT_MAX: usize = 20;
@@ -89,6 +90,8 @@ pub struct Prefs {
     pub focus_mode: bool,
     /// The line being written stays in the middle of the page.
     pub typewriter: bool,
+    /// The words to write each day, if there is a goal.
+    pub daily_goal: Option<usize>,
     /// Spelling isn't checked.
     pub spelling_off: bool,
     /// Grammar isn't checked.
@@ -131,6 +134,7 @@ impl Prefs {
                 Some(("fonts", v)) => p.system_fonts = v.trim() == "system",
                 Some(("focus-mode", v)) => p.focus_mode = v.trim() == "on",
                 Some(("typewriter", v)) => p.typewriter = v.trim() == "on",
+                Some(("daily-goal", v)) => p.daily_goal = parse_goal(v),
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
                 Some(("grammar", v)) => p.grammar_off = v.trim() == "off",
                 Some(("picture-frames", v)) => p.frames_off = v.trim() == "off",
@@ -185,6 +189,9 @@ impl Prefs {
             if on {
                 text.push_str(&format!("{key}=on\n"));
             }
+        }
+        if let Some(n) = self.daily_goal {
+            text.push_str(&format!("daily-goal={n}\n"));
         }
         if self.spelling_off {
             text.push_str("spelling=off\n");

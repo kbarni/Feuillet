@@ -170,6 +170,8 @@ pub enum Command {
     SourceView,
     /// Asks for the number of words the document should have ([`crate::props::WORD_GOAL`]).
     WordGoal,
+    /// Asks for the number of words to write each day.
+    DailyGoal,
     /// These go to a tab of the sidebar, as `SearchLibrary`, `ToggleBacklinks` and `FocusLibrary` do
     /// ([`crate::sidebar`]).
     ToggleOutline,
@@ -186,7 +188,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 113] = [
+pub const ALL: [Command; 114] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -231,6 +233,7 @@ pub const ALL: [Command; 113] = [
     Command::TypewriterMode,
     Command::SourceView,
     Command::WordGoal,
+    Command::DailyGoal,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -414,6 +417,7 @@ impl Command {
             Command::TypewriterMode => tr("Typewriter mode: the current line stays in the middle"),
             Command::SourceView => tr("Show the Markdown source or go back"),
             Command::WordGoal => tr("Set a word goal…"),
+            Command::DailyGoal => tr("Set a daily goal…"),
             Command::ChooseLibrary => tr("Open another library folder…"),
             Command::RenameDocument => tr("Rename the document or folder…"),
             Command::MoveDocument => tr("Move the document or folder to another folder…"),
@@ -530,7 +534,7 @@ impl Command {
             Command::FocusMode => plain(Key::F(8)),
             Command::TypewriterMode => plain(Key::F(8)).shift(),
             Command::SourceView => ctrl('/'),
-            Command::WordGoal => return None,
+            Command::WordGoal | Command::DailyGoal => return None,
             Command::ChooseLibrary => ctrl('O'),
             Command::RenameDocument => plain(Key::F(2)),
             Command::MoveDocument | Command::TrashDocument | Command::ToggleFavourite => {
@@ -607,6 +611,7 @@ impl Command {
                 | Command::TypewriterMode
                 | Command::SourceView
                 | Command::WordGoal
+                | Command::DailyGoal
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::ToggleSidebar

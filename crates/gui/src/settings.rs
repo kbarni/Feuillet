@@ -56,6 +56,8 @@ pub struct Values {
     pub system_fonts: bool,
     pub focus_mode: bool,
     pub typewriter: bool,
+    /// The words to write each day.
+    pub daily_goal: Option<usize>,
     pub spelling_off: bool,
     pub grammar_off: bool,
     /// The language of documents that don't say theirs; `None` is the system's.
@@ -72,6 +74,7 @@ impl From<&Prefs> for Values {
             system_fonts: p.system_fonts,
             focus_mode: p.focus_mode,
             typewriter: p.typewriter,
+            daily_goal: p.daily_goal,
             spelling_off: p.spelling_off,
             grammar_off: p.grammar_off,
             language: p.language.clone(),
@@ -230,6 +233,18 @@ fn page(ui: &mut Ui, values: &mut Values, focus: bool) {
         ui.label(egui::RichText::new(format!("{help} ({keys})")).small());
         ui.add_space(8.0);
     }
+    let mut words = values.daily_goal.unwrap_or(0);
+    ui.horizontal(|ui| {
+        let label = ui.label(tr("Words to write each day"));
+        let field = egui::DragValue::new(&mut words)
+            .speed(10)
+            .range(0..=100_000);
+        ui.add(field.update_while_editing(false))
+            .labelled_by(label.id);
+    });
+    values.daily_goal = Some(words).filter(|n| *n > 0);
+    let help = tr("The words you add, less those you delete, in all your documents. 0: no goal.");
+    ui.label(egui::RichText::new(help).small());
 }
 
 /// A small page in a theme's colours, with a heading, a link and lines of text.
@@ -378,6 +393,7 @@ impl App {
                 p.system_fonts = values.system_fonts;
                 p.focus_mode = values.focus_mode;
                 p.typewriter = values.typewriter;
+                p.daily_goal = values.daily_goal;
                 p.spelling_off = values.spelling_off;
                 p.grammar_off = values.grammar_off;
                 p.language = values.language;

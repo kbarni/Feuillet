@@ -159,3 +159,37 @@ fn a_file_found_empty_is_not_merged() -> Res {
     assert_eq!(d.file(), "");
     Ok(())
 }
+
+#[test]
+fn only_the_words_the_user_writes_are_counted() -> Res {
+    let mut d = Desk::new("un deux\n\ntrois\n")?;
+    d.wait(1.0);
+    assert_eq!(d.session.take_written(), 0, "opening writes nothing");
+    d.type_in(0, " quatre cinq");
+    d.wait(1.0);
+    assert_eq!(d.session.take_written(), 2);
+    assert_eq!(d.session.take_written(), 0, "taken once");
+    d.editor.undo();
+    d.wait(1.0);
+    assert_eq!(d.session.take_written(), -2);
+
+    // Another program's words, loaded or merged with the user's, aren't the user's.
+    fs::write(&d.path, "un deux\n\ntrois\n\nsix sept huit\n")?;
+    d.wait(3.0);
+    assert!(d.text().contains("huit"));
+    assert_eq!(d.session.take_written(), 0);
+    d.type_in(0, " neuf");
+    fs::write(&d.path, "un deux\n\ntrois\n\nsix sept huit dix onze\n")?;
+    d.wait(3.0);
+    assert!(d.text().contains("neuf") && d.text().contains("onze"));
+    assert_eq!(d.session.take_written(), 1);
+
+    // Nor are those of an earlier version. What was just typed counts, even when the document closes.
+    d.type_in(1, " douze");
+    assert!(d.session.restore(&mut d.editor, "rien\n", d.now));
+    assert_eq!(d.session.take_written(), 1);
+    d.type_in(0, " treize");
+    d.session.close(&mut d.editor, d.now);
+    assert_eq!(d.session.take_written(), 1);
+    Ok(())
+}

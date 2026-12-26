@@ -87,10 +87,11 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme, the language of the interface if you chose one, whether the system's fonts are used, whether focus and typewriter modes are on, whether spelling and grammar are checked and in which language, whether the terminal version draws frames for pictures, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, whether the model decides how much it reasons, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Preferences | Your settings (the theme, the language of the interface if you chose one, whether the system's fonts are used, whether focus and typewriter modes are on, the daily goal if you set one, whether spelling and grammar are checked and in which language, whether the terminal version draws frames for pictures, the typography rules turned off), the writing assistant's server if you set one up (its address, the model, whether the model decides how much it reasons, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |
+| Words written today | Today's date and one number: the words you wrote in all your documents, in `today.txt`. Written only while you have a daily goal, and replaced the next day you write: no record of earlier days and no document names | cache |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 
 The folders are normally:
@@ -138,7 +139,8 @@ in it says which document it belongs to.
 
 Quit Feuillet first.
 
-- **Window state:** delete the cache folder. You lose only the sidebar's state.
+- **Window state and words written today:** delete the cache folder. You lose only the sidebar's state and today's
+  count. Taking the daily goal away stops the counting; the last day's number stays in `today.txt` until you delete it.
 - **Version history of one document:** with the document open, run *Delete this document's history…* (from
   the command palette, or the button in *Version history*). This works while Feuillet runs. A new version is kept
   the next time you edit or open the document.

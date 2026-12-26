@@ -371,6 +371,9 @@ msgstr "Afficher la source Markdown ou en revenir"
 msgid "Set a word goal…"
 msgstr "Fixer un objectif de mots…"
 
+msgid "Set a daily goal…"
+msgstr "Fixer un objectif quotidien…"
+
 msgid "Open another library folder…"
 msgstr "Ouvrir un autre dossier de bibliothèque…"
 
@@ -1160,6 +1163,9 @@ msgstr "Renommer"
 msgid "Words to write"
 msgstr "Mots à écrire"
 
+msgid "Words to write each day"
+msgstr "Mots à écrire chaque jour"
+
 msgid "Empty: no goal"
 msgstr "Vide : aucun objectif"
 
@@ -1168,6 +1174,12 @@ msgstr "Fixer l’objectif"
 
 msgid "Word goal"
 msgstr "Objectif de mots"
+
+msgid "Daily goal"
+msgstr "Objectif quotidien"
+
+msgid "The words you add, less those you delete, in all your documents. 0: no goal."
+msgstr "Les mots que vous ajoutez, moins ceux que vous supprimez, dans tous vos documents. 0 : aucun objectif."
 
 msgid "Delete every earlier version of this document? This can't be undone. The document itself stays as it is."
 msgstr "Supprimer toutes les versions antérieures de ce document ? C’est irréversible. Le document lui-même reste tel quel."

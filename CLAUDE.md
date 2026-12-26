@@ -88,7 +88,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
       environment variable, never in preferences or logs. A result changes the document only after the user
       accepts it, as one undo step, and the model is given no tools.
 23. **Local data is limited and documented.** The app keeps only: preferences and recent/favourite paths in the
-    config directory; the UI-state cache, search/link index and snapshots in the cache or data directory (from
+    config directory; the UI-state cache, today's word count (one date and one number, only while there is a daily
+    goal), search/link index and snapshots in the cache or data directory (from
     `directories::ProjectDirs::from("", "", "Feuillet")`, so the paths match `PRIVACY.md`; snapshots and the
     index are readable by the user only); the user's custom dictionary; rotating local logs. It writes nothing
     next to the user's documents except the document itself and its `attachments/`.
@@ -202,7 +203,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `core::typography`; the GUI gives it the document's language and the user's options.
   While writing: focus mode (`F8`) and typewriter mode (`Shift+F8`), both in `gui/src/editor/mod.rs`; the Markdown
   source, read-only (`Ctrl+/`, `gui/src/source.rs`, its syntax found by `md::source`); a word goal, the property
-  `word-goal` (`core::props`, `gui/src/goal.rs`).
+  `word-goal` (`core::props`, `gui/src/goal.rs`), and a daily goal for all documents, a preference (the words are
+  counted by `store::session`, today's number kept by `store::daily`).
   The terminal front end (`crates/tui`, binary `feuillet-tui`): the whole editor, library, palette, links,
   search, history, properties, spelling, export and import, on the same `core`, `store` and `proof`. `main.rs`
   owns the terminal; the rest takes key events and draws into a buffer. `page.rs` is the page, `panel.rs` the sidebar's tabs (its Folder tab in `files.rs`), `layout.rs` lays

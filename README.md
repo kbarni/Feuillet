@@ -17,7 +17,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 - Headings, lists, checklists, quotes, callouts and toggles, from the `/` menu, the toolbar on selected text, or
   Markdown shortcuts such as `# ` and `- `.
 - Every command is in the palette (`Ctrl+P`) with its shortcut; everything works from the keyboard.
-- Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals, six themes.
+- Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals for a document or for each day, six themes.
 - Spelling with your system's Hunspell dictionaries, and French typography while you type.
 - Grammar in English documents, checked on your computer with the rules of [Harper](https://github.com/Automattic/harper).
   `F7` goes to the next mistake and `Ctrl+.` corrects it.

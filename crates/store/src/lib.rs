@@ -1,9 +1,10 @@
 //! Feuillet's files, with no UI: the library folder, crash-safe saves, the open document's link to its
 //! file (to notice changes made by other programs) and its autosave ([`session`]), earlier versions of documents, the index of the
-//! library's links and text, preferences, and the user's own words for the spell checker. Nothing here writes next to the user's documents except the
+//! library's links and text, preferences, the words written today, and the user's own words for the spell checker. Nothing here writes next to the user's documents except the
 //! documents themselves and their attachments (CLAUDE.md, rule 23).
 
 pub mod attachments;
+pub mod daily;
 pub mod file;
 pub mod history;
 pub mod index;
@@ -18,6 +19,7 @@ pub mod ui_state;
 pub mod words;
 
 pub use attachments::{attach_bytes, attach_file, is_picture};
+pub use daily::Daily;
 pub use file::{DiskState, OpenFile, ReadError, Saved};
 pub use history::{History, Version};
 pub use index::{Index, Indexer};

@@ -9,14 +9,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use feuillet_core::count::{Count, count_in};
+use feuillet_core::count::{Count, count_document, count_in};
 use feuillet_core::i18n::{Language, tr};
 use feuillet_core::keymap::Command;
 use feuillet_core::sidebar::{Sidebar, Tab};
 use feuillet_core::typography::Options;
 use feuillet_core::{Document, Editor, Selection};
 use feuillet_store::session::{Session, Status};
-use feuillet_store::{History, Prefs, UiState, prefs};
+use feuillet_store::{Daily, History, Prefs, UiState, prefs};
 use ratatui::layout::Rect;
 
 use crate::assistant::Assistant;
@@ -62,6 +62,8 @@ pub struct Settings {
     pub focus_mode: bool,
     /// The line being written stays in the middle.
     pub typewriter: bool,
+    /// The words to write each day.
+    pub daily_goal: Option<usize>,
     /// Pictures have no frame in their place.
     pub frames_off: bool,
     /// The writing assistant's server.
@@ -114,6 +116,8 @@ pub struct App {
     prefs: Option<(PathBuf, Prefs)>,
     pub(crate) settings: Settings,
     pub(crate) history: Option<History>,
+    /// The words written today, for the daily goal.
+    daily: Daily,
     pub(crate) overlay: Option<Overlay>,
     pub(crate) find: Option<FindBar>,
     pub(crate) links: Links,
@@ -157,6 +161,7 @@ impl App {
                 typography: p.typography,
                 focus_mode: p.focus_mode,
                 typewriter: p.typewriter,
+                daily_goal: p.daily_goal,
                 frames_off: p.frames_off,
                 assistant: p.assistant.clone(),
             });
@@ -174,6 +179,7 @@ impl App {
             prefs,
             settings,
             history,
+            daily: Daily::default(),
             overlay: None,
             find: None,
             links: Links::default(),
@@ -259,10 +265,7 @@ impl App {
         let blocks = doc.blocks().iter().enumerate();
         let all = match self.counted {
             Some(((rev, _), all, _)) if rev == key.0 => all,
-            _ => blocks
-                .clone()
-                .map(|(_, b)| count_in(b, 0, b.char_len()))
-                .fold(Count::default(), |a, b| a + b),
+            _ => count_document(doc),
         };
         let selected = (!sel.is_caret()).then(|| {
             blocks
@@ -274,6 +277,25 @@ impl App {
         });
         self.counted = Some((key, all, selected));
         (all, selected)
+    }
+
+    /// Keeps the count of the words written today in `path`, from now on.
+    pub fn set_daily(&mut self, path: PathBuf) {
+        self.daily = Daily::new(path);
+    }
+
+    /// Adds what was just written to today's words. Nothing is kept without a goal.
+    fn count_today(&mut self) {
+        let written = self.session.as_mut().map_or(0, Session::take_written);
+        if self.settings.daily_goal.is_some() {
+            // A count that can't be written is still shown.
+            let _ = self.daily.add(today(), written);
+        }
+    }
+
+    /// The words written today and the goal, if there is one.
+    pub(crate) fn daily(&self) -> Option<(usize, usize)> {
+        Some((self.daily.words(today()), self.settings.daily_goal?))
     }
 
     // ---- the document ---------------------------------------------------------------------------------
@@ -312,6 +334,7 @@ impl App {
         };
         s.close(&mut self.page, now);
         let saved = s.saved_rev() == self.page.editor.doc().revision();
+        self.count_today();
         if !saved {
             self.say(tr("The open document has changes that aren't saved."));
         }
@@ -334,12 +357,18 @@ impl App {
     pub fn tick(&mut self, now: f64) -> bool {
         let state = |a: &Self| {
             let merged = a.session.as_ref().is_some_and(Session::just_merged);
-            (a.status(), a.page.editor.doc().revision(), merged)
+            (
+                a.status(),
+                a.page.editor.doc().revision(),
+                merged,
+                a.daily(),
+            )
         };
         let before = state(self);
         if let Some(s) = &mut self.session {
             s.tick(&mut self.page, now);
         }
+        self.count_today();
         let woken = self.wake.take();
         self.update_links(Some(now));
         self.update_citations(now);
@@ -643,4 +672,8 @@ impl App {
             _ => {}
         }
     }
+}
+
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
 }

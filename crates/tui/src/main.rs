@@ -98,6 +98,9 @@ fn start(path: Option<PathBuf>) -> App {
         feuillet_ai::KeyStore::System,
         feuillet_ai::Key::from_environment(),
     );
+    if let Some(path) = feuillet_store::Daily::default_path() {
+        app.set_daily(path);
+    }
     if let Some(path) = feuillet_store::UiState::default_path("terminal.txt") {
         app.set_ui_state(path);
     }

@@ -12,7 +12,7 @@ use feuillet_core::find::Match;
 use feuillet_core::i18n::{Language, tr, use_language};
 use feuillet_core::keymap::Command;
 use feuillet_core::numbering::label_of;
-use feuillet_core::props::{self, PropError, Value};
+use feuillet_core::props::{self, PropError, Value, parse_goal};
 use feuillet_core::{
     Attrs, BlockAction, BlockId, BlockKind, CaptionError, Family, NewBlock, Pos, Selection, figure,
     footnotes, math,
@@ -172,6 +172,7 @@ pub enum Ask {
     NewProperty,
     Property(String, Value),
     WordGoal,
+    DailyGoal,
     /// The writing assistant's server.
     AssistantServer,
     AssistantModel,
@@ -216,6 +217,7 @@ pub enum Setting {
     Dashes,
     FocusMode,
     Typewriter,
+    DailyGoal,
 }
 
 /// What choosing a row does.
@@ -517,6 +519,7 @@ impl App {
                     Ask::WordGoal,
                 );
             }
+            Command::DailyGoal => self.change_setting(Setting::DailyGoal),
             Command::History => self.open_history(),
             Command::DeleteHistory => {
                 let text =
@@ -1085,6 +1088,12 @@ impl App {
                 on_off(!s.frames_off).to_owned(),
                 Setting::Frames,
             ),
+            (
+                tr("Words to write each day"),
+                s.daily_goal
+                    .map_or_else(|| on_off(false).to_owned(), |n| n.to_string()),
+                Setting::DailyGoal,
+            ),
         ];
         let mut items: Vec<Item> = rows
             .into_iter()
@@ -1347,7 +1356,7 @@ impl App {
         let stays = matches!(
             pick,
             Pick::Nothing | Pick::RemoveWord(_) | Pick::Restore(_) | Pick::Align(_)
-        ) || matches!(&pick, Pick::Setting(s) if *s != Setting::Language);
+        ) || matches!(&pick, Pick::Setting(s) if !matches!(s, Setting::Language | Setting::DailyGoal));
         if !stays {
             self.overlay = None;
         }
@@ -1487,6 +1496,13 @@ server, and nothing else of your documents: not their names, their properties or
             Setting::Dashes => &mut t.dashes,
             Setting::FocusMode => &mut self.settings.focus_mode,
             Setting::Typewriter => &mut self.settings.typewriter,
+            Setting::DailyGoal => {
+                let goal = self.settings.daily_goal;
+                let text = goal.map_or_else(String::new, |n| n.to_string());
+                let (title, hint) = (tr("Words to write each day"), tr("Empty: no goal"));
+                self.ask(title, text, hint, Ask::DailyGoal);
+                return;
+            }
             Setting::Language => {
                 let now = self.settings.language.clone().unwrap_or_default();
                 let hint = tr("fr, en_US… Empty: the system's");
@@ -1522,6 +1538,7 @@ server, and nothing else of your documents: not their names, their properties or
             p.typography = s.typography;
             p.focus_mode = s.focus_mode;
             p.typewriter = s.typewriter;
+            p.daily_goal = s.daily_goal;
             p.assistant = s.assistant;
         });
     }
@@ -1709,6 +1726,14 @@ server, and nothing else of your documents: not their names, their properties or
             Ask::WordGoal => {
                 let set = ed.set_word_goal(text, now);
                 return set.map_err(|e| property_error(&e).to_owned());
+            }
+            Ask::DailyGoal => {
+                let goal = parse_goal(text);
+                if goal.is_none() && !text.trim().is_empty() {
+                    return Err(property_error(&PropError::NotANumber).to_owned());
+                }
+                self.settings.daily_goal = goal;
+                self.keep_settings();
             }
             Ask::AssistantServer | Ask::AssistantModel | Ask::AssistantKey => {
                 return self.set_assistant(ask, text);

@@ -115,3 +115,23 @@ fn the_source_opens_at_the_caret_and_follows_the_document() -> Res {
     assert!(!b.shows("Markdown source"), "{}", b.screen());
     Ok(())
 }
+
+#[test]
+fn a_daily_goal_is_kept_and_counts_what_is_written() -> Res {
+    let mut b = Bench::sized(&[("a.md", "un deux\n")], 120, 24)?;
+    b.type_text("avant ");
+    b.wait(1.0);
+    assert!(!b.shows("Today:"), "{}", b.screen());
+    b.command("daily goal");
+    b.type_text("beaucoup");
+    b.key(KeyCode::Enter);
+    assert!(b.shows("is a number"), "{}", b.screen());
+    b.ctrl('u');
+    b.type_text("50");
+    b.key(KeyCode::Enter);
+    assert_eq!(b.kept().daily_goal, Some(50));
+    b.type_text("trois quatre ");
+    b.wait(1.0);
+    assert!(b.shows("Today: 2 of 50"), "{}", b.screen());
+    Ok(())
+}

@@ -12,6 +12,7 @@ feuillet-core.workspace = true
 feuillet-md.workspace = true
 directories.workspace = true
 sha2.workspace = true
+chrono.workspace = true
 dua-trash.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

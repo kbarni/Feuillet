@@ -371,6 +371,9 @@ msgstr "Mostrar o código Markdown ou voltar"
 msgid "Set a word goal…"
 msgstr "Definir uma meta de palavras…"
 
+msgid "Set a daily goal…"
+msgstr "Definir uma meta diária…"
+
 msgid "Open another library folder…"
 msgstr "Abrir outra pasta de biblioteca…"
 
@@ -1160,6 +1163,9 @@ msgstr "Renomear"
 msgid "Words to write"
 msgstr "Palavras a escrever"
 
+msgid "Words to write each day"
+msgstr "Palavras a escrever por dia"
+
 msgid "Empty: no goal"
 msgstr "Vazio: sem meta"
 
@@ -1168,6 +1174,12 @@ msgstr "Definir a meta"
 
 msgid "Word goal"
 msgstr "Meta de palavras"
+
+msgid "Daily goal"
+msgstr "Meta diária"
+
+msgid "The words you add, less those you delete, in all your documents. 0: no goal."
+msgstr "As palavras que você adiciona, menos as que apaga, em todos os seus documentos. 0: sem meta."
 
 msgid "Delete every earlier version of this document? This can't be undone. The document itself stays as it is."
 msgstr "Excluir todas as versões anteriores deste documento? Isso não pode ser desfeito. O documento em si fica como está."

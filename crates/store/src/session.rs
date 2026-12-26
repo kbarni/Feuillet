@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use feuillet_core::count::count_document;
 use feuillet_core::merge::{merge, says_the_same};
 use feuillet_core::{Document, Editor, NewBlock};
 
@@ -82,6 +83,10 @@ pub struct Session {
     /// Seconds of editing since then.
     edited_for: f64,
     history_error: Option<String>,
+    /// The words of the document, and the revision they were counted at.
+    counted: (u64, usize),
+    /// The words the user added since they were last asked for, less those taken out.
+    written: isize,
 }
 
 impl Session {
@@ -104,6 +109,8 @@ impl Session {
             kept_rev: rev,
             edited_for: 0.0,
             history_error: None,
+            counted: (rev, count_document(view.editor().doc()).words),
+            written: 0,
         }
     }
 
@@ -183,8 +190,31 @@ impl Session {
         if !self.keep_version(view) {
             return false;
         }
+        self.count_written(view);
         replace_document(view, text, now);
+        self.count_again(view);
         true
+    }
+
+    /// The words the user added to the document since the last call, less those taken out. Changes made by
+    /// other programs and restored versions are not the user's writing.
+    pub fn take_written(&mut self) -> isize {
+        std::mem::take(&mut self.written)
+    }
+
+    /// Counts the words of the edits since the last count as the user's.
+    fn count_written(&mut self, view: &impl Page) {
+        let before = self.counted;
+        if view.editor().doc().revision() != before.0 {
+            self.count_again(view);
+            self.written += self.counted.1 as isize - before.1 as isize;
+        }
+    }
+
+    /// Counts the words again after a change that isn't the user's writing.
+    fn count_again(&mut self, view: &impl Page) {
+        let doc = view.editor().doc();
+        self.counted = (doc.revision(), count_document(doc).words);
     }
 
     /// The document revision the file holds.
@@ -244,6 +274,10 @@ impl Session {
             self.last_check = now;
             self.check(view, now);
         }
+        // Not at each key: it reads the whole document.
+        if now - self.last_edit >= AUTOSAVE_DELAY {
+            self.count_written(view);
+        }
         let mut next = CHECK_INTERVAL - (now - self.last_check);
         if self.wants_save(view) {
             let at = (self.last_edit + AUTOSAVE_DELAY).max(self.retry_at);
@@ -262,6 +296,7 @@ impl Session {
     /// Leaves the document (closing the window, opening another one): saves it and keeps this version.
     pub fn close(&mut self, view: &mut impl Page, now: f64) {
         self.flush(view, now);
+        self.count_written(view);
         self.keep_version(view);
     }
 
@@ -346,7 +381,9 @@ impl Session {
         // Both versions stay in the history: undoing the merge writes the local one over the other.
         self.keep_version(view);
         self.keep_text(theirs);
+        self.count_written(view);
         view.replace_document(blocks, front_matter, now);
+        self.count_again(view);
         self.file.accept(theirs);
         self.conflict = None;
         self.error = None;
@@ -358,7 +395,9 @@ impl Session {
     /// nothing is saved until the next edit (which can be undoing the reload).
     fn reload(&mut self, view: &mut impl Page, text: &str, now: f64) {
         self.keep_version(view);
+        self.count_written(view);
         replace_document(view, text, now);
+        self.count_again(view);
         self.file.accept(text);
         self.saved_rev = view.editor().doc().revision();
         self.seen_rev = self.saved_rev;

@@ -1,4 +1,5 @@
-//! GFM tables, with a Pandoc caption line below (`: Caption {#tbl:x}`).
+//! GFM tables, with a Pandoc caption line below (`: Caption {#tbl:x}`). Those with merged cells are in
+//! [`crate::grid`].
 
 use comrak::nodes::{AstNode, NodeValue, TableAlignment};
 use feuillet_core::table::{self, Align, CELL_SEP, ROW_SEP, Table};
@@ -105,8 +106,29 @@ pub fn read_caption(source: &str) -> Option<(String, Attrs)> {
     })
 }
 
-/// Writes a table: columns padded to the same width, so the source reads as a table too.
+/// Writes a table with its caption: a GFM one, or a grid when it has merged cells.
 pub fn write(t: &Table, text: &str, marks: &[Span]) -> String {
+    let mut out = if t.merged.is_empty() {
+        pipe_table(t, text, marks)
+    } else {
+        crate::grid::write(t, text, marks)
+    };
+    let caption = t.caption.replace('\n', " ");
+    let caption = caption.trim();
+    if !caption.is_empty() || !t.attrs.is_empty() {
+        out.push_str("\n\n:");
+        for part in [caption, &t.attrs.to_string()] {
+            if !part.is_empty() {
+                out.push(' ');
+                out.push_str(part);
+            }
+        }
+    }
+    out
+}
+
+/// A GFM table: columns padded to the same width, so the source reads as a table too.
+fn pipe_table(t: &Table, text: &str, marks: &[Span]) -> String {
     let chars: Vec<char> = text.chars().collect();
     let rows: Vec<Vec<String>> = table::grid(text)
         .into_iter()
@@ -162,17 +184,6 @@ pub fn write(t: &Table, text: &str, marks: &[Span]) -> String {
                 out.push_str(&"-".repeat(*w));
                 out.push_str(r);
                 out.push('|');
-            }
-        }
-    }
-    let caption = t.caption.replace('\n', " ");
-    let caption = caption.trim();
-    if !caption.is_empty() || !t.attrs.is_empty() {
-        out.push_str("\n\n:");
-        for part in [caption, &t.attrs.to_string()] {
-            if !part.is_empty() {
-                out.push(' ');
-                out.push_str(part);
             }
         }
     }

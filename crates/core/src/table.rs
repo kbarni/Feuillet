@@ -2,6 +2,9 @@
 //! cells are parts of the block's text, separated by [`CELL_SEP`] inside a row and [`ROW_SEP`] between rows,
 //! so the caret, selections, marks and find work in cells like anywhere else. Editor commands never
 //! delete a separator on their own; only the table commands change the grid.
+//!
+//! A merged cell is in the text once, where it starts; the places it covers are not in the text, so the rows
+//! of a table with merged cells have different numbers of cells. [`Table::places`] says where each one is.
 
 use std::ops::Range;
 
@@ -23,15 +26,138 @@ pub enum Align {
     Right,
 }
 
-/// What a table is besides its cells' text. The first row is the header.
+/// The rows and columns a cell takes: one of each, unless it is merged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Area {
+    pub row: usize,
+    pub col: usize,
+    pub rows: usize,
+    pub cols: usize,
+}
+
+impl Area {
+    /// The place of a cell that isn't merged.
+    pub fn cell(row: usize, col: usize) -> Self {
+        Self {
+            row,
+            col,
+            rows: 1,
+            cols: 1,
+        }
+    }
+
+    /// The row after its last one.
+    pub fn bottom(&self) -> usize {
+        self.row + self.rows
+    }
+
+    /// The column after its last one.
+    pub fn right(&self) -> usize {
+        self.col + self.cols
+    }
+
+    pub fn is_merged(&self) -> bool {
+        self.rows > 1 || self.cols > 1
+    }
+
+    pub fn contains(&self, row: usize, col: usize) -> bool {
+        (self.row..self.bottom()).contains(&row) && (self.col..self.right()).contains(&col)
+    }
+
+    pub fn overlaps(&self, other: &Area) -> bool {
+        self.row < other.bottom()
+            && other.row < self.bottom()
+            && self.col < other.right()
+            && other.col < self.right()
+    }
+
+    /// The smallest area holding both.
+    pub fn union(&self, other: &Area) -> Area {
+        let (row, col) = (self.row.min(other.row), self.col.min(other.col));
+        Area {
+            row,
+            col,
+            rows: self.bottom().max(other.bottom()) - row,
+            cols: self.right().max(other.right()) - col,
+        }
+    }
+}
+
+/// What a table is besides its cells' text. The first row is the header, with the rows its merged cells
+/// reach ([`Table::header_rows`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Table {
     /// One per column.
     pub aligns: Vec<Align>,
+    /// The merged cells, in reading order; they don't overlap.
+    pub merged: Vec<Area>,
     /// Markdown source of the caption, on one line; empty for none.
     pub caption: String,
     /// `{#tbl:x …}`, written after the caption.
     pub attrs: Attrs,
+}
+
+impl Table {
+    /// The place of the cell at `(row, col)`, which may start before.
+    pub fn area_at(&self, row: usize, col: usize) -> Area {
+        let merged = self.merged.iter().find(|a| a.contains(row, col));
+        merged.copied().unwrap_or(Area::cell(row, col))
+    }
+
+    /// How many rows the header has: a merged cell is not cut by its end.
+    pub fn header_rows(&self) -> usize {
+        let grow = |rows: usize, a: &Area| {
+            if a.row < rows {
+                rows.max(a.bottom())
+            } else {
+                rows
+            }
+        };
+        self.merged.iter().fold(1, grow)
+    }
+
+    /// Where each cell of [`grid`] is.
+    pub fn places<T>(&self, grid: &[Vec<T>]) -> Vec<Vec<Area>> {
+        let mut out: Vec<Vec<Area>> = Vec::with_capacity(grid.len());
+        // The merged cells that reach the row, and the next one to start.
+        let mut open: Vec<Area> = Vec::new();
+        let mut next = self.merged.iter().peekable();
+        for (row, cells) in grid.iter().enumerate() {
+            open.retain(|a| a.bottom() > row);
+            while let Some(a) = next.next_if(|a| a.row <= row) {
+                open.push(*a);
+            }
+            let mut col = 0;
+            let place = |_: &T| {
+                loop {
+                    match open.iter().find(|a| a.contains(row, col)) {
+                        Some(a) if (a.row, a.col) == (row, col) => {
+                            col = a.right();
+                            return *a;
+                        }
+                        Some(a) => col = a.right(),
+                        None => {
+                            col += 1;
+                            return Area::cell(row, col - 1);
+                        }
+                    }
+                }
+            };
+            out.push(cells.iter().map(place).collect());
+        }
+        out
+    }
+
+    /// The place of the cell holding char `offset` of the table's `text`.
+    pub fn place_of(&self, text: &str, offset: usize) -> Area {
+        let (row, i) = cell_at(text, offset);
+        if self.merged.is_empty() {
+            return Area::cell(row, i);
+        }
+        let places = self.places(&grid(text));
+        let place = places.get(row).and_then(|r| r.get(i));
+        place.copied().unwrap_or(Area::cell(row, i))
+    }
 }
 
 /// Whether `c` separates cells.
@@ -74,7 +200,7 @@ pub fn grid(text: &str) -> Vec<Vec<Range<usize>>> {
     rows
 }
 
-/// The `(row, column)` of the cell holding char `offset`.
+/// The row of the cell holding char `offset`, and which of the row's cells it is.
 pub fn cell_at(text: &str, offset: usize) -> (usize, usize) {
     let (mut row, mut col) = (0, 0);
     for c in text.chars().take(offset) {

@@ -1,11 +1,12 @@
 //! Pictures in table cells. A table goes through a Markdown reader that keeps only a picture's description,
 //! so each picture is replaced by a marker (its number between two private-use characters) before, and put
-//! in its place in the flow after, as formulas are (see [`crate::math`]).
+//! in its place in the flow after, as formulas are (see [`crate::math`]). Merged cells, which that reader
+//! doesn't know either, go the same way: the table is read without them, with a marker in its first cell.
 
 use std::sync::Arc;
 
-use craft_flow::{Flow, Img, Inline};
-use feuillet_core::{Mark, NewBlock, spans, table};
+use craft_flow::{Cell, FBlock, FTable, Flow, Img, Inline};
+use feuillet_core::{Area, BlockKind, Mark, NewBlock, Table, spans, table, table_edit};
 
 use crate::flow::pictures;
 use crate::images::TEXT_WIDTH;
@@ -13,6 +14,8 @@ use crate::refs::replace;
 
 const OPEN: char = '\u{e9a4}';
 const CLOSE: char = '\u{e9a5}';
+const MERGED: char = '\u{e9a6}';
+const MERGED_END: char = '\u{e9a7}';
 /// The room around the content of a cell, both sides together, in points.
 const PADDING: f32 = 12.0;
 
@@ -21,11 +24,25 @@ const PADDING: f32 = 12.0;
 pub struct Cells {
     /// Each with the path the document gives it, in the order of their numbers.
     pictures: Vec<(Img, String)>,
+    /// The tables with merged cells, in the order of their numbers.
+    merged: Vec<Table>,
     /// How many couldn't be loaded.
     pub missing: usize,
 }
 
 impl Cells {
+    /// Takes the merged cells out of a table: see [`Cells::place`].
+    pub fn split(&mut self, b: &mut NewBlock) {
+        let BlockKind::Table(t) = &b.kind else { return };
+        if t.merged.is_empty() {
+            return;
+        }
+        let marker = format!("{MERGED}{}{MERGED_END}", self.merged.len());
+        self.merged.push(t.clone());
+        *b = table_edit::unmerged(b);
+        replace(b, 0, 0, &marker);
+    }
+
     /// Puts markers in place of a table's pictures, and the description of those that can't be loaded.
     pub fn extract(&mut self, b: &mut NewBlock, load: &dyn Fn(&str) -> Option<Vec<u8>>) {
         let cols = table::grid(&b.text).first().map_or(1, Vec::len).max(1);
@@ -52,8 +69,18 @@ impl Cells {
         }
     }
 
-    /// Turns the markers in a flow into the pictures.
+    /// Turns the markers in a flow into the pictures, and gives tables their merged cells back.
     pub fn place(&self, flow: &mut Flow) {
+        if !self.merged.is_empty() {
+            for b in &mut flow.blocks {
+                if let FBlock::Table(t) = b
+                    && let Some(n) = taken_marker(t)
+                    && let Some(table) = self.merged.get(n)
+                {
+                    merge(t, table);
+                }
+            }
+        }
         if self.pictures.is_empty() {
             return;
         }
@@ -91,5 +118,44 @@ impl Cells {
     pub fn sources(&self) -> impl Iterator<Item = (Arc<Vec<u8>>, String)> + '_ {
         let source = |(img, dest): &(Img, String)| (img.data.clone(), dest.clone());
         self.pictures.iter().map(source)
+    }
+}
+
+/// The number in the marker of a table's first cell, which is taken out.
+fn taken_marker(t: &mut FTable) -> Option<usize> {
+    let FBlock::Para(p) = t.rows.first_mut()?.first_mut()?.blocks.first_mut()? else {
+        return None;
+    };
+    p.inlines.iter_mut().find_map(|i| {
+        let Inline::Text(text, _) = i else {
+            return None;
+        };
+        let (before, rest) = text.split_once(MERGED)?;
+        let (n, after) = rest.split_once(MERGED_END)?;
+        let n = n.parse().ok()?;
+        *text = format!("{before}{after}");
+        Some(n)
+    })
+}
+
+/// Merges the cells of `t`, which has one for each place. The library's way: a cell over several columns
+/// takes the place of all of them, and one over several rows has a covered cell in each row below.
+fn merge(t: &mut FTable, table: &Table) {
+    let header = table.header_rows();
+    for (r, row) in t.rows.iter_mut().enumerate() {
+        let cells = std::mem::take(row).into_iter().enumerate();
+        for (c, cell) in cells {
+            let area: Area = table.area_at(r, c);
+            if area.col != c {
+                continue;
+            }
+            row.push(Cell {
+                colspan: area.cols as u32,
+                rowspan: if area.row == r { area.rows as u32 } else { 1 },
+                covered: area.row != r,
+                header: r < header,
+                ..cell
+            });
+        }
     }
 }

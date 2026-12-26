@@ -245,6 +245,27 @@ msgstr "Tabel op deze kolom sorteren, oplopend"
 msgid "Sort table by this column, descending"
 msgstr "Tabel op deze kolom sorteren, aflopend"
 
+msgid "Merge the selected cells"
+msgstr "Geselecteerde cellen samenvoegen"
+
+msgid "Split the merged cell"
+msgstr "Samengevoegde cel splitsen"
+
+msgid "Select from one cell to another to merge them."
+msgstr "Selecteer van de ene cel tot de andere om ze samen te voegen."
+
+msgid "There is no merged cell here."
+msgstr "Hier is geen samengevoegde cel."
+
+msgid "Cells"
+msgstr "Cellen"
+
+msgid "Merge"
+msgstr "Samenvoegen"
+
+msgid "Split"
+msgstr "Splitsen"
+
 msgid "Default column alignment"
 msgstr "Standaarduitlijning van de kolom"
 

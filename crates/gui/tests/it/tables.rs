@@ -330,3 +330,37 @@ fn one_long_address_does_not_make_the_table_smaller() {
     // The head is as high above a short word as above the first line of the address, or higher.
     assert!(height(&address) >= height("short"));
 }
+
+#[test]
+fn cells_are_merged_and_split_and_the_grid_follows() {
+    let mut h = harness(DOC);
+    let run = |h: &mut Harness<'_, App>, action| {
+        let ctx = h.ctx.clone();
+        let command = Command::Table(action);
+        h.state_mut().view.run_command(&ctx, command, 0.0);
+        h.run();
+    };
+    let at = cell(&h, 1, 1);
+    caret(&mut h, at);
+    run(&mut h, feuillet_core::TableAction::MergeCells);
+    let notice = h.state().notice().map(str::to_owned);
+    assert!(notice.is_some_and(|n| n.contains("Select")), "one cell");
+
+    let (anchor, head) = (cell(&h, 1, 1), cell(&h, 1, 2));
+    let editor = &mut h.state_mut().view.editor;
+    editor.set_selection(Selection { anchor, head });
+    run(&mut h, feuillet_core::TableAction::MergeCells);
+    assert_eq!(table_of(block(&h, 1)).merged.len(), 1);
+    // A screen reader is told the cell takes two columns, and the row below still has three cells.
+    let wide = h.get_by(|n| n.data().column_span() == Some(2));
+    let wide = wide.rect();
+    let below = h.get_by(|n| {
+        let d = n.data();
+        d.role() == Role::Cell && d.row_index() == Some(2) && d.column_index() == Some(2)
+    });
+    assert!((wide.right() - below.rect().right()).abs() < 1.0);
+    assert!(wide.width() > below.rect().width());
+
+    run(&mut h, feuillet_core::TableAction::SplitCells);
+    assert!(table_of(block(&h, 1)).merged.is_empty());
+}

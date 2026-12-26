@@ -500,6 +500,9 @@ impl EditorView {
             Command::InsertImage => self.insert_image_dialog(now),
             Command::ImageProperties => self.open_image_properties(),
             Command::Table(_) | Command::TableMenu if !self.in_table() => self.not_in_table(),
+            Command::Table(a) if let Some(why) = self.editor.table_refusal(a) => {
+                self.notice = Some(why.to_owned());
+            }
             Command::TableMenu => self.open_table_menu(ctx, table::Focus::Actions),
             Command::FollowLink => self.follow_link(ctx),
             Command::CopyBlockLink => self.copy_block_link(ctx, now),

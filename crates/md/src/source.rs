@@ -128,6 +128,7 @@ fn is_rule(s: &str) -> bool {
     divider('-')
         || divider('*')
         || divider('_')
+        || crate::grid::is_border(s)
         || (s.starts_with('|') && s.contains('-') && s.chars().all(|c| "|-: ".contains(c)))
 }
 

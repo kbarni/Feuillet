@@ -10,6 +10,7 @@ use crate::ops::{Op, OpError};
 use crate::selection::{Pos, Selection};
 use crate::spans::{self, Mark, Span};
 use crate::table::{self, CELL_BREAK};
+use crate::table_edit::part_as_text;
 use crate::text;
 use crate::typography::Typography;
 
@@ -1126,6 +1127,19 @@ impl Editor {
             // Part of a table or of some code is text; the whole of it is the block.
             let part = single && b.kind.is_isolated() && (from, to) != (0, b.char_len());
             let text = b.text[text::byte_of(&b.text, from)..text::byte_of(&b.text, to)].to_owned();
+            if let BlockKind::Table(t) = &b.kind
+                && part
+                && !t.merged.is_empty()
+                && text.contains(table::is_sep)
+            {
+                let place = |at| {
+                    let a = t.place_of(&b.text, at);
+                    (a.row, a.col)
+                };
+                let only = with_only(b, from, to);
+                out.push(part_as_text(&only, place(from), place(to)));
+                continue;
+            }
             out.push(NewBlock {
                 kind: if part {
                     BlockKind::Paragraph

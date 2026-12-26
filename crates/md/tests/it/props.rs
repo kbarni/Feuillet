@@ -1,6 +1,7 @@
 //! Random documents survive write → parse unchanged (after the writer's documented normalizations).
 
-use feuillet_core::table::{CELL_BREAK, Table, is_sep};
+use feuillet_core::table::{Area, CELL_BREAK, Table, is_sep};
+use feuillet_core::table_edit::table_of;
 use feuillet_core::{Align, Attrs, BlockKind, Mark, NewBlock, Span};
 use feuillet_md::{canonical_spans, collapse_breaks, parse, write_blocks};
 use proptest::prelude::*;
@@ -219,7 +220,7 @@ proptest! {
             }
         }
         spans.retain(|s| s.start < s.end);
-        let kind = BlockKind::Table(Table { aligns: vec![Align::Right; cols], caption, attrs });
+        let kind = BlockKind::Table(Table { aligns: vec![Align::Right; cols], caption, attrs, ..Table::default() });
         let block = NewBlock::new(kind, text).spans(canonical_spans("", spans));
         let md = write_blocks(None, std::slice::from_ref(&block));
         let back = parse(&md).blocks;
@@ -229,5 +230,38 @@ proptest! {
             let mut marked = back[0].text.chars().skip(s.start).take(s.end - s.start);
             marked.any(is_sep)
         }), "a mark over a separator");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(600))]
+    /// So does a table with merged cells, whatever its cells hold.
+    #[test]
+    fn merged_cells_survive_write_and_parse(
+        cells in prop::collection::vec(
+            ("[a-zé 日1#*_`=~<>\\[\\]()!&$\\\\|^:+-]{0,10}(\u{2028}[a-z+|-]{1,3})?", prop::option::of((0usize..10, 0usize..10, mark()))),
+            16,
+        ),
+        areas in prop::collection::vec((0usize..4, 0usize..4, 1usize..4, 1usize..4), 1..4),
+        aligns in prop::collection::vec(prop::sample::select(vec![Align::None, Align::Left, Align::Center, Align::Right]), 4),
+        attrs in attrs(),
+    ) {
+        let cell = |(cell, mark): &(String, Option<(usize, usize, Mark)>)| {
+            let text = cell.trim().to_owned();
+            let end = text.chars().count();
+            let span = mark.as_ref().map(|(a, b, m)| Span::new(*a.min(b).min(&end), *a.max(b).min(&end), m.clone()));
+            // Code can't hold a line break, nor, in a GFM table, a backslash before a pipe.
+            let code = !text.contains([CELL_BREAK, '|']);
+            let marks = span.into_iter().filter(|s| s.start < s.end && (code || s.mark != Mark::Code)).collect();
+            (text, marks)
+        };
+        let rows = cells.chunks(4).map(|r| r.iter().map(cell).collect()).collect();
+        let merged = areas.iter().map(|&(row, col, rows, cols)| Area { row, col, rows, cols }).collect();
+        let block = table_of(rows, Table { aligns, merged, attrs, ..Table::default() });
+        let block = NewBlock { spans: canonical_spans("", block.spans.clone()), ..block };
+        let md = write_blocks(None, std::slice::from_ref(&block));
+        let back = parse(&md).blocks;
+        prop_assert_eq!(&back, &vec![block], "markdown was:\n{}", &md);
+        prop_assert_eq!(write_blocks(None, &back), md);
     }
 }

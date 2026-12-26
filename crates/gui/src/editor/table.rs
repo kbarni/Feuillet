@@ -14,8 +14,8 @@ use feuillet_core::inline::Token;
 use feuillet_core::numbering::Target;
 use feuillet_core::table_edit::LABEL_PREFIX;
 use feuillet_core::{
-    Align, Block, BlockId, BlockKind, CaptionError, Mark, Pos, Span, Table, TableAction, spans,
-    table,
+    Align, Area as Cells, Block, BlockId, BlockKind, CaptionError, Mark, Pos, Span, Table,
+    TableAction, spans, table,
 };
 
 use super::EditorView;
@@ -38,6 +38,9 @@ pub struct TableLayout {
     /// Column and row edges, relative to the block's corner: one more than there are columns and rows.
     xs: Vec<f32>,
     ys: Vec<f32>,
+    /// The place of each cell, in the order of the parts.
+    places: Vec<Cells>,
+    header: usize,
     /// The caption above the grid; its offsets are its own, not the block's.
     caption: Option<Part>,
     /// The references in the caption and the table's own number, as shown.
@@ -78,6 +81,14 @@ struct Needs {
     number: f32,
     word: f32,
     line: f32,
+}
+
+impl Needs {
+    fn grow(&mut self, other: &Needs) {
+        self.number = self.number.max(other.number);
+        self.word = self.word.max(other.word);
+        self.line = self.line.max(other.line);
+    }
 }
 
 /// The sizes of the text and of the room around it, relative to the theme's, tried in turn until every
@@ -133,7 +144,8 @@ pub fn table_parts(
     let old = old.map(|o| o.cells).unwrap_or_default();
     let mut cells: HashMap<CellKey, CellText> = HashMap::new();
     let grid = table::grid(&text.block.text);
-    let cols = grid.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    let places = t.places(&grid);
+    let cols = places.iter().flatten().map(Cells::right).max().unwrap_or(1);
     let align = |c: usize| t.aligns.get(c).copied().unwrap_or_default();
 
     // Every column can hold a picture and the table still fits the page.
@@ -153,7 +165,7 @@ pub fn table_parts(
             picture_room: Some(room_of(tokens.cell_pad)),
             ..*text
         };
-        (placed, needs) = measure(&text, t, &grid, cols, &old, &mut cells);
+        (placed, needs) = measure(&text, t, (&grid, &places), cols, &old, &mut cells);
         let long = LONG_WORD * tokens.body_size;
         let least = needs.iter().map(|n| n.word.min(long.max(n.number)).ceil());
         if least.sum::<f32>() <= width {
@@ -177,13 +189,13 @@ pub fn table_parts(
     let mut parts = Vec::with_capacity(grid.len() * cols);
     // The caption stands above the grid, as in exports.
     let top = caption.as_ref().map_or(0.0, |c| c.area.bottom() + pad);
-    let mut ys = vec![top];
-    for line in placed {
-        let y = ys[ys.len() - 1];
-        let from = parts.len();
-        let mut height = 0.0_f32;
-        for (c, (start, key, laid)) in line.into_iter().enumerate() {
-            let inner = widths[c] - 2.0 * pad;
+    let mut ys = vec![top; grid.len() + 1];
+    let places: Vec<Cells> = places.into_iter().flatten().collect();
+    let mut placed = placed.into_iter().flatten().zip(&places).peekable();
+    for r in 0..grid.len() {
+        while let Some(((start, key, laid), place)) = placed.next_if(|(_, a)| a.row == r) {
+            let (left, right) = (xs[place.col], xs[place.right()]);
+            let inner = right - left - 2.0 * pad;
             let mut part = if laid.max <= inner + 0.5 {
                 laid.natural
             } else {
@@ -198,20 +210,31 @@ pub fn table_parts(
                     }
                 }
             };
-            let x = match align(c) {
-                Align::None | Align::Left => xs[c] + pad,
-                Align::Center => (xs[c] + xs[c + 1]) / 2.0,
-                Align::Right => xs[c + 1] - pad,
+            let x = match align(place.col) {
+                Align::None | Align::Left => left + pad,
+                Align::Center => (left + right) / 2.0,
+                Align::Right => right - pad,
             };
             part.shift(start);
-            part.at = vec2(x.round(), y + pad);
-            height = height.max(part.galley.size().y + 2.0 * pad);
+            part.at = vec2(x.round(), pad);
             parts.push(part);
         }
-        for (c, p) in parts[from..].iter_mut().enumerate() {
-            p.area = Rect::from_min_max(pos2(xs[c], y), pos2(xs[c + 1], y + height));
-        }
-        ys.push(y + height);
+    }
+    // Each row is as high as the cells that end in it need.
+    for r in 0..grid.len() {
+        let ends = parts
+            .iter()
+            .zip(&places)
+            .filter(|(_, a)| a.bottom() == r + 1);
+        let bottoms = ends.map(|(p, a)| ys[a.row] + p.galley.size().y + 2.0 * pad);
+        ys[r + 1] = bottoms.fold(ys[r], f32::max);
+    }
+    for (p, a) in parts.iter_mut().zip(&places) {
+        p.at.y += ys[a.row];
+        p.area = Rect::from_min_max(
+            pos2(xs[a.col], ys[a.row]),
+            pos2(xs[a.right()], ys[a.bottom()]),
+        );
     }
 
     // Some air before the next block, which the grid lines would touch otherwise.
@@ -219,6 +242,8 @@ pub fn table_parts(
     let layout = TableLayout {
         xs,
         ys,
+        places,
+        header: t.header_rows().min(grid.len()),
         caption,
         refs,
         cells,
@@ -230,7 +255,7 @@ pub fn table_parts(
 fn measure(
     text: &BlockText<'_>,
     t: &Table,
-    grid: &[Vec<Range<usize>>],
+    (grid, places): (&[Vec<Range<usize>>], &[Vec<Cells>]),
     cols: usize,
     old: &HashMap<CellKey, CellText>,
     cells: &mut HashMap<CellKey, CellText>,
@@ -241,9 +266,11 @@ fn measure(
     let mut placed = Vec::with_capacity(grid.len());
     let mut needs = vec![Needs::default(); cols];
     let mut next_span = 0;
-    for (r, row) in grid.iter().enumerate() {
+    let header = t.header_rows();
+    let mut wide: Vec<(Cells, Needs)> = Vec::new();
+    for (row, places) in grid.iter().zip(places) {
         let mut line = Vec::with_capacity(row.len());
-        for (c, cell) in row.iter().enumerate() {
+        for (cell, place) in row.iter().zip(places) {
             // Marks are sorted and stay in their cell.
             let from = next_span;
             while block
@@ -257,8 +284,8 @@ fn measure(
             let key = CellKey {
                 text: chars[cell.clone()].iter().collect(),
                 marks: spans::extract(&block.spans[from..next_span], cell.start, cell.end),
-                header: r == 0,
-                align: t.aligns.get(c).copied().unwrap_or_default(),
+                header: place.row < header,
+                align: t.aligns.get(place.col).copied().unwrap_or_default(),
                 active: text.active.filter(|a| inside(*a)).map(|a| a - cell.start),
                 preedit: text
                     .preedit
@@ -279,10 +306,16 @@ fn measure(
                 Some(l) => l.clone(),
                 None => natural(text, &key),
             };
-            let n = &mut needs[c];
-            n.number = n.number.max(laid.number + around);
-            n.word = n.word.max(laid.min + around);
-            n.line = n.line.max(laid.max + around);
+            let need = Needs {
+                number: laid.number + around,
+                word: laid.min + around,
+                line: laid.max + around,
+            };
+            if place.cols == 1 {
+                needs[place.col].grow(&need);
+            } else {
+                wide.push((*place, need));
+            }
             // A number shown in the cell can change without the cell: those are laid out each time.
             // The one being edited depends on what is wrong in its formula.
             let keep = key.active.is_none()
@@ -293,6 +326,25 @@ fn measure(
             line.push((cell.start, key, laid));
         }
         placed.push(line);
+    }
+    // What the columns under a wide cell lack is shared between them.
+    wide.sort_by_key(|(a, _)| a.cols);
+    for (a, need) in wide {
+        let columns = &mut needs[a.col..a.right()];
+        let share = |need: f32, of: fn(&Needs) -> f32| {
+            let have: f32 = columns.iter().map(of).sum();
+            (need - have).max(0.0) / a.cols as f32
+        };
+        let more = Needs {
+            number: share(need.number, |n| n.number),
+            word: share(need.word, |n| n.word),
+            line: share(need.line, |n| n.line),
+        };
+        for n in columns {
+            n.number += more.number;
+            n.word += more.word;
+            n.line += more.line;
+        }
     }
     (placed, needs)
 }
@@ -486,7 +538,7 @@ fn caption(
 
 /// Paints what goes under a table's text and selection: the header's background.
 pub fn paint_back(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &Tokens) {
-    let head = Rect::from_min_max(t.grid().min, pos2(t.grid().right(), t.ys[1]));
+    let head = Rect::from_min_max(t.grid().min, pos2(t.grid().right(), t.ys[t.header]));
     painter.rect_filled(head.translate(at.to_vec2()), 0.0, tokens.table_head);
 }
 
@@ -494,19 +546,43 @@ pub fn paint_back(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &T
 pub fn paint_front(painter: &egui::Painter, t: &TableLayout, at: Pos2, tokens: &Tokens) {
     let stroke = Stroke::new(1.0, tokens.table_line);
     let grid = t.grid().translate(at.to_vec2());
-    for x in &t.xs {
-        painter.vline(at.x + x, grid.y_range(), stroke);
+    let merged: Vec<&Cells> = t.places.iter().filter(|a| a.is_merged()).collect();
+    for (c, x) in t.xs.iter().enumerate() {
+        // Not through the merged cells.
+        let through = merged.iter().filter(|a| a.col < c && c < a.right());
+        for (from, to) in around(through.map(|a| (a.row, a.bottom())), t.rows()) {
+            let y = (at.y + t.ys[from])..=(at.y + t.ys[to]);
+            painter.vline(at.x + x, y, stroke);
+        }
     }
     let clip = painter.clip_rect();
-    for y in t.ys.iter().map(|y| at.y + y) {
-        if clip.y_range().contains(y) {
-            painter.hline(grid.x_range(), y, stroke);
+    for (r, y) in t.ys.iter().map(|y| at.y + y).enumerate() {
+        if !clip.y_range().contains(y) {
+            continue;
+        }
+        let through = merged.iter().filter(|a| a.row < r && r < a.bottom());
+        for (from, to) in around(through.map(|a| (a.col, a.right())), t.cols()) {
+            let x = (grid.left() + t.xs[from])..=(grid.left() + t.xs[to]);
+            painter.hline(x, y, stroke);
         }
     }
     if let Some(c) = &t.caption {
         painter.galley(at + c.at, Arc::clone(&c.galley), tokens.muted);
         super::math::paint(painter, at + c.at, c, None, tokens);
     }
+}
+
+/// What is left of `0..end` around the `holes`, which are in order and apart.
+fn around(holes: impl Iterator<Item = (usize, usize)>, end: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (a, b) in holes.chain([(end, end)]) {
+        if from < a {
+            out.push((from, a));
+        }
+        from = b;
+    }
+    out
 }
 
 /// The area to paint for the selection `from..to` of the block in cell `p`: the whole cell when the
@@ -562,7 +638,7 @@ pub enum Focus {
 }
 
 /// The menu's rows of buttons: a short label for each, named in full for assistive technology.
-const ACTIONS: [(&str, &[(&str, TableAction)]); 4] = [
+const ACTIONS: [(&str, &[(&str, TableAction)]); 5] = [
     (
         mark("Row"),
         &[
@@ -581,6 +657,13 @@ const ACTIONS: [(&str, &[(&str, TableAction)]); 4] = [
             (mark("Move left"), TableAction::MoveColumnLeft),
             (mark("Move right"), TableAction::MoveColumnRight),
             (mark("Delete"), TableAction::DeleteColumn),
+        ],
+    ),
+    (
+        mark("Cells"),
+        &[
+            (mark("Merge"), TableAction::MergeCells),
+            (mark("Split"), TableAction::SplitCells),
         ],
     ),
     (
@@ -739,7 +822,7 @@ impl EditorView {
             return;
         };
         let now = ui.input(|i| i.time);
-        let Some((block, row, col)) = self.editor.table_cell().filter(|c| c.0 == menu.block) else {
+        let Some((block, _, col)) = self.editor.table_cell().filter(|c| c.0 == menu.block) else {
             // The caret left (a click in the text, a deleted table).
             self.finish_caption(&menu, now);
             self.refocus = true;
@@ -750,13 +833,14 @@ impl EditorView {
             _ => Vec::new(),
         };
         if let Some((_, t, at)) = self.table_at(block)
-            && row < t.rows()
-            && col < t.cols()
+            && let Some((_, area)) = self.editor.table_area()
+            && area.bottom() <= t.rows()
+            && area.right() <= t.cols()
         {
-            // The editor has no focus now: show which cell the actions are for.
+            // The editor has no focus now: show which cells the actions are for.
             let cell = Rect::from_min_max(
-                pos2(t.xs[col], t.ys[row]),
-                pos2(t.xs[col + 1], t.ys[row + 1]),
+                pos2(t.xs[area.col], t.ys[area.row]),
+                pos2(t.xs[area.right()], t.ys[area.bottom()]),
             );
             ui.painter().rect_stroke(
                 cell.translate(at.to_vec2()),
@@ -896,10 +980,16 @@ impl EditorView {
             .filter(|p| p.block == b.id)
             .map(|p| parts::part_of(&b.parts, p.offset))
             .collect();
-        for (r, cells) in b.parts.chunks(t.cols()).enumerate() {
-            let shown = b.top + t.ys[r] <= bottom && b.top + t.ys[r + 1] >= top;
-            let first = r * t.cols();
-            if !shown && !ends.iter().any(|k| k / t.cols() == r) {
+        let mut first = 0;
+        for cells in t.places.chunk_by(|a, b| a.row == b.row) {
+            let at_cell = first;
+            first += cells.len();
+            let (first, r) = (at_cell, cells[0].row);
+            // The cells of a row can go on into the next ones.
+            let last = cells.iter().map(Cells::bottom).max().unwrap_or(r + 1);
+            let shown = b.top + t.ys[r] <= bottom && b.top + t.ys[last] >= top;
+            let holds = |k: &usize| (first..first + cells.len()).contains(k);
+            if !shown && !ends.iter().any(holds) {
                 continue;
             }
             let row_id = node.with(("row", r));
@@ -909,10 +999,10 @@ impl EditorView {
             row.widget_info(|| WidgetInfo::new(Role::Row));
             ctx.accesskit_node_builder(row_id, |n| n.set_row_index(r));
             let row_ui = child(ui, row_id);
-            for (c, p) in cells.iter().enumerate() {
+            for (c, (place, p)) in cells.iter().zip(&b.parts[first..]).enumerate() {
                 let id = super::part_node_id(node, b, first + c);
                 let cell = row_ui.interact(p.area.translate(at.to_vec2()), id, Sense::hover());
-                let role = if r == 0 {
+                let role = if r < t.header {
                     Role::ColumnHeader
                 } else {
                     Role::Cell
@@ -920,7 +1010,11 @@ impl EditorView {
                 cell.widget_info(|| WidgetInfo::new(role));
                 ctx.accesskit_node_builder(id, |n| {
                     n.set_row_index(r);
-                    n.set_column_index(c);
+                    n.set_column_index(place.col);
+                    if place.is_merged() {
+                        n.set_row_span(place.rows);
+                        n.set_column_span(place.cols);
+                    }
                 });
                 egui::text_selection::accesskit_text::update_accesskit_for_text_widget(
                     &ctx,

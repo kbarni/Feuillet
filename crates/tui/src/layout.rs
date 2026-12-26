@@ -8,7 +8,7 @@ use feuillet_core::i18n::tr;
 use feuillet_core::inline::{self, Found, Token, Wiki};
 use feuillet_core::labels::shown;
 use feuillet_core::numbering::{Numbers, label_of};
-use feuillet_core::table::{self, Align, CELL_BREAK, Table};
+use feuillet_core::table::{self, Align, Area, CELL_BREAK, Table};
 use feuillet_core::{Block, BlockKind, Family, Mark, code};
 use feuillet_interop::bibliography::{Bibliography, Shown, text_of};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -577,7 +577,10 @@ const MIN_COLUMN: usize = 4;
 
 fn table_lines(b: &Block, t: &Table, place: &Place, page: &Shared<'_>) -> Vec<Line> {
     let grid = table::grid(&b.text);
-    let columns = grid.iter().map(Vec::len).max().unwrap_or(1);
+    let places = t.places(&grid);
+    let all_places = || places.iter().flatten();
+    let columns = all_places().map(Area::right).max().unwrap_or(1);
+    let header = t.header_rows();
     let all = glyphs(b, Look::PLAIN, place, page);
     let cell = |r: &Range<usize>, head: bool| -> Vec<Glyph> {
         let inside = all.iter().filter(|g| g.start >= r.start && g.end <= r.end);
@@ -605,52 +608,70 @@ fn table_lines(b: &Block, t: &Table, place: &Place, page: &Shared<'_>) -> Vec<Li
     }
     let room = place.width.saturating_sub(3 * columns + 1);
     if room < columns * MIN_COLUMN {
-        return stacked(out, &grid, place, cell);
+        return stacked(out, (&grid, &places), header, place, cell);
     }
-    let natural = (0..columns).map(|c| {
-        let cells = grid.iter().filter_map(|row| row.get(c));
-        let widest = cells.map(|r| {
-            let lines = wrap(cell(r, false), r.clone(), 0, usize::MAX, false);
-            lines.iter().map(Seg::width).max().unwrap_or(0)
-        });
-        // One more column, for the caret after the text.
-        widest.max().unwrap_or(0).max(MIN_COLUMN - 1) + 1
-    });
-    // Numbers stay whole, so that they can be read.
+    // What each column needs: for its widest cell, and for its numbers, which stay whole to be read.
     let chars: Vec<char> = b.text.chars().collect();
-    let least = (0..columns).map(|c| {
-        let cells = grid.iter().filter_map(|row| row.get(c));
-        let words = cells.flat_map(|r| chars[r.clone()].split(|c| c.is_whitespace()));
+    let mut natural = vec![MIN_COLUMN; columns];
+    let mut least = vec![MIN_COLUMN; columns];
+    let mut cells: Vec<(&Area, &Range<usize>)> = all_places().zip(grid.iter().flatten()).collect();
+    cells.sort_by_key(|(a, _)| a.cols);
+    for (a, r) in cells {
+        let lines = wrap(cell(r, false), r.clone(), 0, usize::MAX, false);
+        let line = lines.iter().map(Seg::width).max().unwrap_or(0);
+        let words = chars[r.clone()].split(|c| c.is_whitespace());
         let numbers = words.filter(|w| table::is_number(w.iter().copied()));
-        let widest = numbers.map(<[char]>::len).max().unwrap_or(0);
-        (widest + 1).max(MIN_COLUMN)
-    });
-    let Some(widths) = fit(natural.collect(), &least.collect::<Vec<_>>(), room) else {
-        return stacked(out, &grid, place, cell);
+        let number = numbers.map(<[char]>::len).max().unwrap_or(0);
+        for (sizes, need) in [(&mut natural, line), (&mut least, number)] {
+            // One more, for the caret after the text. A wide cell also has the room between its columns.
+            let have = sizes[a.col..a.right()].iter().sum::<usize>() + 3 * (a.cols - 1);
+            sizes[a.right() - 1] += (need + 1).saturating_sub(have);
+        }
+    }
+    let Some(widths) = fit(natural, &least, room) else {
+        return stacked(out, (&grid, &places), header, place, cell);
     };
-    let border = |left: &str, middle: &str, right: &str| {
-        let bars: Vec<String> = widths.iter().map(|w| "─".repeat(w + 2)).collect();
+    // Whether there is a bar on the left of column `c` in row `r`.
+    let bar = |r: usize, c: usize| c == 0 || c == columns || t.area_at(r, c).col == c;
+    let border = |above: Option<usize>, below: Option<usize>| {
+        let mut line = String::new();
+        for c in 0..=columns {
+            let up = above.is_some_and(|r| bar(r, c));
+            let down = below.is_some_and(|r| bar(r, c));
+            line.push(match (up, down) {
+                _ if c == 0 && above.is_none() => '┌',
+                _ if c == 0 && below.is_none() => '└',
+                _ if c == 0 => '├',
+                _ if c == columns && above.is_none() => '┐',
+                _ if c == columns && below.is_none() => '┘',
+                _ if c == columns => '┤',
+                (true, true) => '┼',
+                (true, false) => '┴',
+                (false, true) => '┬',
+                (false, false) => '─',
+            });
+            line.push_str(&"─".repeat(widths.get(c).map_or(0, |w| w + 2)));
+        }
         Line {
             segs: vec![],
-            deco: vec![deco(
-                0,
-                format!("{left}{}{right}", bars.join(middle)),
-                Look::WEAK,
-            )],
+            deco: vec![deco(0, line, Look::WEAK)],
         }
     };
-    out.push(border("┌", "┬", "┐"));
+    let mut starts = vec![0];
+    for w in &widths {
+        starts.push(starts[starts.len() - 1] + w + 3);
+    }
+    out.push(border(None, Some(0)));
     for (i, row) in grid.iter().enumerate() {
-        let mut x = 2;
         let mut lines = vec![Line::default()];
-        for (c, w) in widths.iter().enumerate() {
-            let Some(r) = row.get(c) else { continue };
-            for (k, mut seg) in wrap(cell(r, i == 0), r.clone(), x, *w, false)
+        for (r, a) in row.iter().zip(&places[i]) {
+            let (x, w) = (starts[a.col] + 2, starts[a.right()] - starts[a.col] - 3);
+            for (k, mut seg) in wrap(cell(r, i < header), r.clone(), x, w, false)
                 .into_iter()
                 .enumerate()
             {
                 let spare = w.saturating_sub(seg.width());
-                seg.x += match t.aligns.get(c) {
+                seg.x += match t.aligns.get(a.col) {
                     Some(Align::Center) => spare / 2,
                     Some(Align::Right) => spare,
                     _ => 0,
@@ -660,39 +681,36 @@ fn table_lines(b: &Block, t: &Table, place: &Place, page: &Shared<'_>) -> Vec<Li
                 }
                 lines[k].segs.push(seg);
             }
-            x += w + 3;
         }
         for l in &mut lines {
-            let mut x = 0;
-            l.deco.push(deco(0, "│", Look::WEAK));
-            for w in &widths {
-                x += w + 3;
-                l.deco.push(deco(x, "│", Look::WEAK));
+            for (_, x) in starts.iter().enumerate().filter(|(c, _)| bar(i, *c)) {
+                l.deco.push(deco(*x, "│", Look::WEAK));
             }
         }
         out.extend(lines);
-        if i == 0 && grid.len() > 1 {
-            out.push(border("├", "┼", "┤"));
+        if i + 1 == header && grid.len() > header {
+            out.push(border(Some(i), Some(i + 1)));
         }
     }
-    out.push(border("└", "┴", "┘"));
+    out.push(border(Some(grid.len() - 1), None));
     out
 }
 
 /// A table too wide for the page: a line for each cell, with its row and column.
 fn stacked(
     mut out: Vec<Line>,
-    grid: &[Vec<Range<usize>>],
+    (grid, places): (&[Vec<Range<usize>>], &[Vec<Area>]),
+    header: usize,
     place: &Place,
     cell: impl Fn(&Range<usize>, bool) -> Vec<Glyph>,
 ) -> Vec<Line> {
     for (i, row) in grid.iter().enumerate() {
-        for (c, r) in row.iter().enumerate() {
-            let name = format!("{}·{} │", i + 1, c + 1);
+        for (r, a) in row.iter().zip(&places[i]) {
+            let name = format!("{}·{} │", i + 1, a.col + 1);
             let x = width(&name).max(7) + 1;
             let name = format!("{name:>7}");
             let wide = place.width.saturating_sub(x);
-            for (k, seg) in wrap(cell(r, i == 0), r.clone(), x, wide, false)
+            for (k, seg) in wrap(cell(r, i < header), r.clone(), x, wide, false)
                 .into_iter()
                 .enumerate()
             {

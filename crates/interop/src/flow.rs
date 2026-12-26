@@ -19,7 +19,8 @@ use std::sync::Arc;
 use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, Meta, Para};
 use craft_wordmodel::{Align, Rgb};
 use feuillet_core::props::{self, Value};
-use feuillet_core::{Attrs, BlockKind, Document, Mark, NewBlock, Span, spans, table};
+use feuillet_core::table_edit::table_of;
+use feuillet_core::{Area, Attrs, BlockKind, Document, Mark, NewBlock, Span, spans, table};
 
 use crate::cite::{self, Runs};
 use crate::math::{self, Formula};
@@ -882,52 +883,63 @@ impl Reader<'_> {
 
     /// A table. A cell of several paragraphs has them on one line.
     fn table(&mut self, t: &FTable) {
-        let mut rows: Vec<Vec<(String, Vec<Span>)>> = Vec::new();
-        for row in &t.rows {
-            let cells = row.iter().filter(|c| !c.covered);
-            rows.push(cells.map(|c| self.cell(&c.blocks)).collect());
+        let mut rows: Vec<Vec<(String, Vec<Span>)>> = vec![Vec::new(); t.rows.len()];
+        let mut merged: Vec<Area> = Vec::new();
+        // How each column is aligned, by the cells in it alone.
+        let mut columns: Vec<Vec<Option<Align>>> = Vec::new();
+        for (r, row) in t.rows.iter().enumerate() {
+            for c in row {
+                let col = rows[r].len();
+                let cols = c.colspan.clamp(1, 63) as usize;
+                if c.covered {
+                    // The cell above goes on.
+                    let above = merged
+                        .iter_mut()
+                        .find(|a| a.bottom() == r && (a.col, a.cols) == (col, cols));
+                    if let Some(a) = above {
+                        a.rows += 1;
+                    }
+                } else {
+                    merged.push(Area {
+                        row: r,
+                        col,
+                        rows: 1,
+                        cols,
+                    });
+                    if cols == 1 {
+                        columns.resize(columns.len().max(col + 1), Vec::new());
+                        columns[col].push(alignment(c));
+                    }
+                }
+                let cell = if c.covered {
+                    Default::default()
+                } else {
+                    self.cell(&c.blocks)
+                };
+                rows[r].push(cell);
+                rows[r].resize(col + cols, Default::default());
+            }
         }
-        let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
-        if cols == 0 {
+        if rows.iter().all(Vec::is_empty) {
             return;
         }
         // A column is centred or on the right when all its cells are.
-        let aligns = (0..cols)
-            .map(|i| {
-                let mut column = t.rows.iter().filter_map(|r| r.get(i)).map(alignment);
-                let first = column.next().flatten();
-                match first {
-                    _ if !column.all(|a| a == first) => table::Align::None,
-                    Some(Align::Center) => table::Align::Center,
-                    Some(Align::Right) => table::Align::Right,
-                    _ => table::Align::None,
-                }
+        let aligns = columns
+            .iter()
+            .map(|column| match column.first() {
+                Some(first) if !column.iter().all(|a| a == first) => table::Align::None,
+                Some(Some(Align::Center)) => table::Align::Center,
+                Some(Some(Align::Right)) => table::Align::Right,
+                _ => table::Align::None,
             })
             .collect();
-        let (mut text, mut marks) = (String::new(), Vec::new());
-        for (r, mut row) in rows.into_iter().enumerate() {
-            row.resize(cols, Default::default());
-            for (c, (cell, spans)) in row.into_iter().enumerate() {
-                match (r, c) {
-                    (0, 0) => {}
-                    (_, 0) => text.push(table::ROW_SEP),
-                    _ => text.push(table::CELL_SEP),
-                }
-                let at = text.chars().count();
-                text.push_str(&cell);
-                marks.extend(
-                    spans
-                        .into_iter()
-                        .map(|s| Span::new(s.start + at, s.end + at, s.mark)),
-                );
-            }
-        }
-        spans::normalize(&mut marks);
-        let kind = BlockKind::Table(table::Table {
+        merged.retain(Area::is_merged);
+        let t = table::Table {
             aligns,
+            merged,
             ..table::Table::default()
-        });
-        self.blocks.push(NewBlock::new(kind, text).spans(marks));
+        };
+        self.blocks.push(table_of(rows, t));
     }
 
     /// The text of a table cell and its marks.

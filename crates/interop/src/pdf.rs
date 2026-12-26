@@ -355,19 +355,19 @@ impl Writer<'_> {
             return;
         }
         let _ = writeln!(self.out, "#table(columns: {cols}, align: left,");
-        for (i, row) in t.rows.iter().enumerate() {
-            let cells: Vec<String> = row
-                .iter()
-                .filter(|c| !c.covered)
-                .map(|c| self.cell(c))
-                .collect();
-            if i == 0 && row.iter().any(|c| c.header) {
-                let _ = writeln!(self.out, "  table.header({}),", cells.join(", "));
-            } else {
-                for c in cells {
-                    let _ = writeln!(self.out, "  {c},");
-                }
-            }
+        let is_header = |row: &&Vec<Cell>| row.iter().any(|c| c.header);
+        let header = t.rows.iter().take_while(is_header).count();
+        let (head, body) = t.rows.split_at(header);
+        let mut cells = |rows: &[Vec<Cell>]| -> Vec<String> {
+            let shown = rows.iter().flatten().filter(|c| !c.covered);
+            shown.map(|c| self.cell(c)).collect()
+        };
+        let (head, body) = (cells(head), cells(body));
+        if !head.is_empty() {
+            let _ = writeln!(self.out, "  table.header({}),", head.join(", "));
+        }
+        for c in body {
+            let _ = writeln!(self.out, "  {c},");
         }
         self.out.push_str(")\n\n");
     }

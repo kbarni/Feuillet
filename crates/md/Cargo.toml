@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 feuillet-core.workspace = true
+unicode-width.workspace = true
 comrak = { version = "1.4", default-features = false }
 
 [dev-dependencies]

@@ -25,7 +25,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
   or the one you choose in the settings.
 
 **Science**
-- Formulas in LaTeX, tables, pictures with captions, code with syntax colours, footnotes.
+- Formulas in LaTeX, tables (with merged cells), pictures with captions, code with syntax colours, footnotes.
 - Numbered figures, tables and equations, with references that follow them (`@fig:growth` shows as “Fig. 1”).
 - Citations from a BibTeX file, completed as you type and set in a CSL style, in the editor and when you export.
 

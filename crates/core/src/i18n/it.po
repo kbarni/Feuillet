@@ -245,6 +245,27 @@ msgstr "Ordina la tabella secondo questa colonna, crescente"
 msgid "Sort table by this column, descending"
 msgstr "Ordina la tabella secondo questa colonna, decrescente"
 
+msgid "Merge the selected cells"
+msgstr "Unisci le celle selezionate"
+
+msgid "Split the merged cell"
+msgstr "Dividi la cella unita"
+
+msgid "Select from one cell to another to merge them."
+msgstr "Seleziona da una cella a un’altra per unirle."
+
+msgid "There is no merged cell here."
+msgstr "Qui non c’è nessuna cella unita."
+
+msgid "Cells"
+msgstr "Celle"
+
+msgid "Merge"
+msgstr "Unisci"
+
+msgid "Split"
+msgstr "Dividi"
+
 msgid "Default column alignment"
 msgstr "Allineamento predefinito della colonna"
 

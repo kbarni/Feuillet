@@ -201,7 +201,7 @@ fn takes_caption(blocks: &[BlockRef<'_>], at: usize) -> bool {
         .find(|b| !(matches!(b.kind, BlockKind::Paragraph) && b.text.trim().is_empty()));
     above.is_some_and(|b| match b.kind {
         BlockKind::Table(t) => t.caption.is_empty() && t.attrs.is_empty(),
-        BlockKind::Raw => b.text.starts_with('|'),
+        BlockKind::Raw => b.text.starts_with(['|', '+']),
         _ => false,
     })
 }
@@ -314,6 +314,19 @@ pub(crate) fn cell(text: &str, spans: &[Span]) -> String {
     // Code holding a backslash before a pipe has no form in a GFM table: keep its text, not the mark.
     spans.retain(|s| s.mark != Mark::Code);
     checked(&spans).unwrap_or_else(|| write(&spans, Escape::Full, Emphasis::Markdown))
+}
+
+/// The Markdown of a cell of a grid table, with a hard break for each line break.
+pub(crate) fn grid_cell(text: &str, spans: &[Span]) -> String {
+    let spans = canonical_spans(text, spans.to_vec());
+    let write = |esc, emph, br| render(text, &spans, esc, emph).replace(CELL_BREAK, br);
+    // `<br>` where a line can't end, or start, with a break.
+    ["\\\n", "<br>"]
+        .into_iter()
+        .flat_map(|br| WAYS.map(|(esc, emph)| (esc, emph, br)))
+        .map(|(esc, emph, br)| write(esc, emph, br))
+        .find(|md| crate::parse::grid_cell_parts(md).is_some_and(|(t, s)| t == text && s == spans))
+        .unwrap_or_else(|| write(Escape::Full, Emphasis::Markdown, "<br>"))
 }
 
 /// How inline Markdown is written, from the lightest to the safest.

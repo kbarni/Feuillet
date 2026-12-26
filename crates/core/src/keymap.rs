@@ -188,7 +188,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 114] = [
+pub const ALL: [Command; 116] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -300,6 +300,8 @@ pub const ALL: [Command; 114] = [
     Command::Table(TableAction::MoveColumnRight),
     Command::Table(TableAction::SortAscending),
     Command::Table(TableAction::SortDescending),
+    Command::Table(TableAction::MergeCells),
+    Command::Table(TableAction::SplitCells),
     Command::Table(TableAction::Align(Align::None)),
     Command::Table(TableAction::Align(Align::Left)),
     Command::Table(TableAction::Align(Align::Center)),
@@ -374,6 +376,8 @@ impl Command {
                 TableAction::MoveColumnRight => tr("Move column right"),
                 TableAction::SortAscending => tr("Sort table by this column, ascending"),
                 TableAction::SortDescending => tr("Sort table by this column, descending"),
+                TableAction::MergeCells => tr("Merge the selected cells"),
+                TableAction::SplitCells => tr("Split the merged cell"),
                 TableAction::Align(Align::None) => tr("Default column alignment"),
                 TableAction::Align(Align::Left) => tr("Align column left"),
                 TableAction::Align(Align::Center) => tr("Center column"),

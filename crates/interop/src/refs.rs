@@ -381,6 +381,7 @@ impl Writer<'_> {
                 self.push(c, role, ctx);
             }
         }
+        self.cells.split(&mut b);
         self.cells.extract(&mut b, self.load);
         let raw = NewBlock::new(BlockKind::Raw, source(&b));
         self.push(raw, Role::Text, ctx);

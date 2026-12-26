@@ -183,7 +183,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `gui/src/editor/callout.rs`); `[[wiki links]]`, backlinks and library search (`store::index`,
   `gui/src/links.rs`), from an index in memory; version history (`store::history`, `gui/src/history.rs`,
   `Ctrl+Shift+Y`). **M3** done, pending sign-off: tables (`core::table`, `core::table_edit`,
-  `gui/src/editor/table.rs`), pictures (`gui/src/editor/image.rs`, `pictures.rs`, web ones fetched by
+  `gui/src/editor/table.rs`; merged cells are `Table::merged`, written as Pandoc grid tables by `md::grid`), pictures (`gui/src/editor/image.rs`, `pictures.rs`, web ones fetched by
   `gui/src/web.rs`), code blocks, footnotes, formulas (`crates/math`, `gui/src/editor/formula.rs`) and
   cross-references, all as blocks or tokens of the model (`core::inline`). Citations (`core::citations` finds them) are
   shown in the document's style in both front ends, completed after `@` and inserted from the palette, with the

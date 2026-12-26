@@ -3554,6 +3554,7 @@ dependencies = [
  "comrak 1.4.0",
  "feuillet-core",
  "proptest",
+ "unicode-width",
 ]
 
 [[package]]

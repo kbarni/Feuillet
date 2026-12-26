@@ -228,6 +228,10 @@ const BLOCKS: &[&str] = &[
     "| a \\| b | **c**      | `d\\|e`    |\n|--------|:-----------|----------|\n|        | $x_1$[^1]  | un<br>deux |\n\n[^1]: n\n",
     "| a |\n|---|\n| 1 |\n\n\\: pas une légende\n",
     "| [[Note\\|alias]] | b |\n|-----------------|---|\n| 1               | 2 |\n",
+    // Merged cells: a header on two rows, line breaks beside lines that go through, pipes, wide characters.
+    "+------+-------------+\n| Plot | Yield       |\n|      +------+------+\n|      | 2025 | 2026 |\n+:=====+=====:+:====:+\n| A é  | 8.2  | 9\\   |\n|      |      | b    |\n+------+------+------+\n| **all** of  | c    |\n+-------------+------+\n\n: Yield {#tbl:y}\n",
+    "+----+----+\n| 日 | b  |\n+====+====+\n| a\\ | 1  |\n| b\\ +----+\n| c  | 2  |\n+----+----+\n| [[N|n]] |\n+---------+\n\nSuite.\n",
+    "> [!note]\n> +---+---+\n> | a | b |\n> +===+===+\n> | c     |\n> +-------+\n",
     // Code: no language, tildes for an info string with a backtick, a long fence.
     "```\n\nligne\n\n```\n\n````md\n```\nx\n```\n````\n",
     // Pictures: formatted caption, spaces in the path, none.
@@ -271,6 +275,31 @@ fn a_table_row_with_too_many_cells_stays_raw() {
     assert_eq!(write(&read(src)), src);
 }
 
+/// Grid tables other programs write. Those the editor has no form for stay as they are, caption included.
+#[test]
+fn grid_tables_are_read_or_kept_never_flattened() {
+    let kept = [
+        "+---+---+\n| a | b |\n+---+---+\n\n: No header {#tbl:n}\n",
+        "+---+---+\n| a | b |\n+---+---+\n| c | d |\n+===+===+\n| 1 | 2 |\n+---+---+\n",
+        "+-----+---+\n| a   | b |\n+=====+===+\n| - x | 1 |\n| - y |   |\n+-----+---+\n",
+        "+---+---+\n| a | b |\n+===+===+\n| p | 1 |\n|   |   |\n| q |   |\n+---+---+\n",
+        "+---+---+\n| a | b |\n+===+===+\n| 1 | 2 |\n+===+===+\n| f | g |\n+===+===+\n",
+        "+---+---+\n| a | b |\n+===+===+\n| crooked | 2 |\n+---+---+\n",
+        "> +---+---+\n> | a | b |\n> +===+===+\n> | 1 | 2 |\n> +---+---+\n",
+        "- +---+---+\n  | a | b |\n  +===+===+\n  | 1 | 2 |\n  +---+---+\n",
+    ];
+    for src in kept {
+        assert_eq!(write(&read(src)), src);
+    }
+    // One with nothing a GFM table can't hold becomes one; wrapped text is on one line.
+    let simple = "+------+----+\n| a    | b  |\n+:=====+===:+\n| some | 2  |\n| text | \\| |\n+------+----+\n\n: Cap\n";
+    let gfm = "| a         | b    |\n|:----------|-----:|\n| some text | 2 \\| |\n\n: Cap\n";
+    assert_eq!(write(&read(simple)), gfm);
+    // Counted in characters instead of columns.
+    let doc = read("+----+---+\n| 日本 | b |\n+====+===+\n| c      |\n+--------+\n");
+    assert!(matches!(&doc.blocks()[0].kind, BlockKind::Table(t) if t.merged.len() == 1));
+}
+
 /// Lines that open, close and interrupt blocks, to put together at random.
 const LINES: &[&str] = &[
     "",
@@ -296,6 +325,9 @@ const LINES: &[&str] = &[
     "| h | i |",
     "|---|:-:|",
     "| c | d |",
+    "+---+---+",
+    "+===+===+",
+    "+---+---+\n| a | b |\n+===+===+\n| c     |\n+-------+",
     ": caption {#tbl:t}",
     "![cap](p.png){#fig:f width=3cm}",
     "::: note",

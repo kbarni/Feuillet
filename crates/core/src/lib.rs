@@ -44,6 +44,6 @@ pub use id::BlockId;
 pub use model::{Block, BlockKind, Document, NewBlock};
 pub use selection::{Pos, Selection};
 pub use spans::{Mark, Span};
-pub use table::{Align, Table};
+pub use table::{Align, Area, Table};
 pub use table_edit::{CaptionError, TableAction};
 pub use typography::Typography;

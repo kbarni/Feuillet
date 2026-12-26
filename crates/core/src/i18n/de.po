@@ -245,6 +245,27 @@ msgstr "Tabelle nach dieser Spalte sortieren, aufsteigend"
 msgid "Sort table by this column, descending"
 msgstr "Tabelle nach dieser Spalte sortieren, absteigend"
 
+msgid "Merge the selected cells"
+msgstr "Ausgewählte Zellen verbinden"
+
+msgid "Split the merged cell"
+msgstr "Verbundene Zelle teilen"
+
+msgid "Select from one cell to another to merge them."
+msgstr "Wählen Sie von einer Zelle bis zu einer anderen aus, um sie zu verbinden."
+
+msgid "There is no merged cell here."
+msgstr "Hier ist keine verbundene Zelle."
+
+msgid "Cells"
+msgstr "Zellen"
+
+msgid "Merge"
+msgstr "Verbinden"
+
+msgid "Split"
+msgstr "Teilen"
+
 msgid "Default column alignment"
 msgstr "Standardausrichtung der Spalte"
 

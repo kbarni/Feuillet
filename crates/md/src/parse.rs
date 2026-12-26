@@ -4,10 +4,10 @@
 
 use comrak::nodes::{AstNode, ListType, NodeValue};
 use comrak::{Arena, parse_document};
-use feuillet_core::table::CELL_BREAK;
+use feuillet_core::table::{self, CELL_BREAK};
 use feuillet_core::{Attrs, BlockKind, Mark, NewBlock, Span};
 
-use crate::{containers, options, tables};
+use crate::{containers, grid, options, tables};
 
 /// The result of parsing: the blocks, and the front matter if any (verbatim, with its delimiters).
 #[derive(Debug, Default, PartialEq)]
@@ -139,13 +139,13 @@ fn parse_checked(text: &str, front: bool, check: bool) -> Parsed {
     .unwrap_or_default()
 }
 
-/// Stands for a formula or a fenced div while the rest of the file is parsed (a private-use char).
+/// Stands for a formula, a fenced div or a grid table while the rest of the file is parsed (a private-use char).
 const MASK: &str = "\u{F0000}";
 
 /// Reads `full`, which is `text` possibly followed by other lines, and returns the blocks of `text`.
 /// `None` when a block of `text` runs into the lines after it.
 ///
-/// Display math and fenced divs, which comrak doesn't know, are found first and masked, so that what they
+/// Display math, fenced divs and grid tables, which comrak doesn't know, are found first and masked, so that what they
 /// hold (a formula line like `- b`) can't open a list that takes in the blocks after them.
 fn parse_nodes(text: &str, full: &str, front: bool, check: bool) -> Option<Parsed> {
     let count = text.trim_end_matches('\n').split('\n').count();
@@ -164,6 +164,7 @@ fn parse_nodes(text: &str, full: &str, front: bool, check: bool) -> Option<Parse
                 (a, b, NewBlock::new(BlockKind::Raw, original.lines(a, b)))
             };
             let mut found: Vec<_> = divs.iter().map(div).chain(maths).collect();
+            found.extend(grid_tables(&src, &nodes, &original, count, check));
             found.sort_by_key(|f| f.0);
             // One at a time when they depend on each other: the next pass finds the others.
             let mut last = 0;
@@ -456,6 +457,51 @@ fn math_blocks<'a>(
     out
 }
 
+/// The grid tables, with the caption of those that stay raw, as line ranges (1-based, inclusive).
+fn grid_tables<'a>(
+    src: &Source<'_>,
+    nodes: &[&'a AstNode<'a>],
+    original: &Source<'_>,
+    count: usize,
+    check: bool,
+) -> Vec<(usize, usize, NewBlock)> {
+    let mut out = Vec::new();
+    let mut done = 0;
+    for n in nodes {
+        let first = n.data().sourcepos.start.line;
+        if first <= done || first > count || !matches!(n.data().value, NodeValue::Paragraph) {
+            continue;
+        }
+        let Some(height) = grid::height((first..=count).map(|l| src.lines(l, l))) else {
+            continue;
+        };
+        let mut last = first + height - 1;
+        let block = grid::read(original.lines(first, last)).filter(|b| !check || survives(b));
+        let block = block.unwrap_or_else(|| {
+            // Its caption is part of it: alone, it would be written as text.
+            let blank = |l: usize| src.lines(l, l).trim().is_empty();
+            let next = (last + 1..=count).find(|l| !blank(*l));
+            if let Some(from) = next.filter(|l| src.lines(*l, *l).starts_with(": ")) {
+                last = (from..=count)
+                    .take_while(|l| !blank(*l))
+                    .last()
+                    .unwrap_or(from);
+            }
+            NewBlock::new(BlockKind::Raw, original.lines(first, last))
+        });
+        out.push((first, last, block));
+        done = last;
+    }
+    out
+}
+
+/// Whether a paragraph in a list or a quote is the drawing of a table: read as text, it would be lost.
+fn is_grid<'a>(node: &'a AstNode<'a>, src: &Source<'_>) -> bool {
+    let source = src.span(node).unwrap_or("");
+    let line = |l: &'_ str| l.trim_start_matches([' ', '>']).len();
+    grid::height(source.split('\n').map(|l| &l[l.len() - line(l)..])).is_some()
+}
+
 /// The top-level Pandoc fenced divs (`::: {#refs}` … `:::`, nested ones inside), as line ranges
 /// (1-based, inclusive). Lines inside code blocks are
 /// not fences, and an opening fence without a closing one is not a div.
@@ -615,6 +661,9 @@ fn list_blocks<'a>(list: &'a AstNode<'a>, indent: u8, src: &Source<'_>) -> Optio
         let (text, spans) = match children.peek().map(|c| c.data().value.clone()) {
             Some(NodeValue::Paragraph) => {
                 let first = children.next()?;
+                if is_grid(first, src) {
+                    return None;
+                }
                 inlines(first, src)
             }
             _ => (String::new(), Vec::new()),
@@ -639,7 +688,7 @@ fn quote_blocks<'a>(quote: &'a AstNode<'a>, src: &Source<'_>) -> Option<Vec<NewB
     quote
         .children()
         .map(|c| match c.data().value {
-            NodeValue::Paragraph => {
+            NodeValue::Paragraph if !is_grid(c, src) => {
                 let (text, spans) = inlines(c, src);
                 Some(NewBlock::new(BlockKind::Quote, text).spans(spans))
             }
@@ -665,6 +714,8 @@ pub(crate) struct InlineWriter {
     pub(crate) spans: Vec<Span>,
     /// In a table cell: `<br>` is a line break, and `\|` in source is a pipe.
     cell: bool,
+    /// The cell is in a grid table, where a pipe is a pipe.
+    grid: bool,
     /// Marks open around the current position, with where they started.
     open: Vec<(Mark, usize)>,
 }
@@ -703,7 +754,9 @@ impl InlineWriter {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let joined = if self.cell {
+        let joined = if self.grid {
+            joined.replace('\n', " ")
+        } else if self.cell {
             joined.replace("\\|", "|")
         } else {
             joined
@@ -722,6 +775,7 @@ impl InlineWriter {
         match value {
             NodeValue::Text(t) => self.push(&t),
             NodeValue::SoftBreak => self.push(" "),
+            NodeValue::LineBreak if self.cell => self.push(&CELL_BREAK.to_string()),
             NodeValue::LineBreak => self.push("\n"),
             NodeValue::Code(c) => self.with_mark(Mark::Code, |w| w.push(&c.literal)),
             NodeValue::Emph(_) => self.with_mark(Mark::Italic, |w| w.children(node, src)),
@@ -809,6 +863,36 @@ pub(crate) fn image_parts(md: &str) -> Option<(String, Vec<Span>, String)> {
     };
     let (text, spans) = inlines(node, &Source::new(&full));
     Some((text, spans, link.url.clone()))
+}
+
+/// The text and marks of a cell of a grid table: one paragraph, or nothing.
+pub(crate) fn grid_cell_parts(md: &str) -> Option<(String, Vec<Span>)> {
+    if md.is_empty() {
+        return Some((String::new(), Vec::new()));
+    }
+    let full = with_footnotes(md, "");
+    let arena = Arena::new();
+    let root = parse_document(&arena, &full, &options(false));
+    let last = md.split('\n').count();
+    let mut nodes = root
+        .children()
+        .filter(|n| n.data().sourcepos.start.line <= last);
+    let para = nodes.next()?;
+    let whole = para.data().sourcepos.end.line == last && nodes.next().is_none();
+    if !whole || !matches!(para.data().value, NodeValue::Paragraph) {
+        return None;
+    }
+    let mut w = InlineWriter {
+        grid: true,
+        ..InlineWriter::for_cell()
+    };
+    let src = Source::new(&full);
+    for c in para.children() {
+        w.node(c, &src);
+    }
+    let text = w.text.replace(table::is_sep, " ");
+    let spans = crate::canonical_spans(&text, w.spans);
+    Some((text, spans))
 }
 
 /// The text and marks of a table cell, read back from its Markdown.

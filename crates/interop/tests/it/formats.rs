@@ -131,3 +131,36 @@ fn table_columns_keep_their_alignment() -> Result<(), Box<dyn std::error::Error>
     assert_eq!(left, pdf("---")?, "the same document gives the same file");
     Ok(())
 }
+
+#[test]
+fn merged_cells_go_in_every_format_and_come_back() -> Result<(), Box<dyn std::error::Error>> {
+    let md = "\
++------+-------------+
+| Plot | Yield       |
+|      +------+------+
+|      | 2025 | 2026 |
++======+======+======+
+| A    | 8    | 9    |
++------+------+------+
+| all of them | c    |
++-------------+------+
+";
+    let doc = feuillet_md::read(md);
+    let none = |_: &str| None;
+    let merged = |doc: &feuillet_core::Document| match &doc.first().kind {
+        feuillet_core::BlockKind::Table(t) => t.merged.clone(),
+        _ => vec![],
+    };
+    assert_eq!(merged(&doc).len(), 3);
+    for format in [Format::Docx, Format::Odt, Format::Html] {
+        let bytes = export(&doc, format, &none)?.bytes;
+        let back = import(&bytes, format, &mut feuillet_interop::NoPictures)?.doc;
+        assert_eq!(merged(&back), merged(&doc), "{format:?}");
+        assert_eq!(back.first().text, doc.first().text, "{format:?}");
+    }
+    let tex = String::from_utf8(export(&doc, Format::Latex, &none)?.bytes)?;
+    assert!(tex.contains("\\multirow{2}") && tex.contains("\\multicolumn{2}"));
+    assert!(!tex.contains('\u{e9a6}'), "the marker is taken out");
+    assert!(export(&doc, Format::Pdf, &none)?.bytes.starts_with(b"%PDF"));
+    Ok(())
+}

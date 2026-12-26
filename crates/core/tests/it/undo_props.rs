@@ -54,7 +54,7 @@ enum Cmd {
     Complete((usize, usize)),
 }
 
-const TABLE_ACTIONS: [TableAction; 15] = [
+const TABLE_ACTIONS: [TableAction; 18] = [
     TableAction::NextCell,
     TableAction::PreviousCell,
     TableAction::RowAbove,
@@ -70,6 +70,9 @@ const TABLE_ACTIONS: [TableAction; 15] = [
     TableAction::SortAscending,
     TableAction::SortDescending,
     TableAction::Align(Align::Right),
+    TableAction::MergeCells,
+    TableAction::MergeCells,
+    TableAction::SplitCells,
 ];
 
 /// The number of cells in each row of a table.
@@ -190,8 +193,22 @@ pub fn check_structure(doc: &Document) -> Result<(), TestCaseError> {
         max = model::max_depth_after(b);
         if let BlockKind::Table(t) = &b.kind {
             let cols = t.aligns.len();
-            let whole = cols > 0 && shape(&b.text).iter().all(|n| *n == cols);
-            prop_assert!(whole, "not {} columns: {:?}", cols, &b.text);
+            let grid = table::grid(&b.text);
+            let mut taken = vec![vec![0; cols]; grid.len()];
+            let places: Vec<_> = t.places(&grid).into_iter().flatten().collect();
+            for a in &places {
+                let inside = a.bottom() <= grid.len() && a.right() <= cols;
+                prop_assert!(inside, "{:?} is out of {:?}", a, &b.text);
+                for row in &mut taken[a.row..a.bottom()] {
+                    row[a.col..a.right()].iter_mut().for_each(|n| *n += 1);
+                }
+            }
+            let whole = cols > 0 && taken.iter().flatten().all(|n| *n == 1);
+            prop_assert!(whole, "not one cell for each place: {:?} {:?}", t, &b.text);
+            let merged: Vec<_> = places.iter().copied().filter(|a| a.is_merged()).collect();
+            prop_assert_eq!(&merged, &t.merged, "in reading order");
+            let starts = (0..cols).all(|c| places.iter().any(|a| a.col == c));
+            prop_assert!(starts, "a column nobody can see: {:?}", t);
             let marked_sep = b.spans.iter().any(|s| {
                 let mut marked = b.text.chars().skip(s.start).take(s.end - s.start);
                 marked.any(table::is_sep)

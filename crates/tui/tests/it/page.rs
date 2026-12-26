@@ -366,3 +366,37 @@ fn a_number_in_a_table_is_never_cut() -> Res {
     }
     Ok(())
 }
+
+#[test]
+fn merged_cells_are_drawn_as_one_and_arrows_go_through_them() -> Res {
+    let md = "\
++------+-------------+
+| Plot | Yield       |
+|      +------+------+
+|      | 2025 | 2026 |
++======+======+======+
+| A    | 8    | 9    |
++------+------+------+
+";
+    let mut b = Bench::new(&[("a.md", md)])?;
+    let screen = b.screen();
+    let line = |word: &str| screen.lines().find(|l| l.contains(word)).unwrap_or("");
+    let bars = |l: &str| l.matches('│').count();
+    assert_eq!(bars(line("2025")) - bars(line("Yield")), 1, "{screen}");
+    // The header ends after its second row.
+    let rule = screen.lines().position(|l| l.contains('┼'));
+    let years = screen.lines().position(|l| l.contains("2025"));
+    assert_eq!(rule, years.map(|y| y + 1), "{screen}");
+
+    // Up from the last column: 2026, then Yield, which is over it.
+    for _ in 0..5 {
+        b.key(KeyCode::Tab);
+    }
+    b.key(KeyCode::Up);
+    b.key(KeyCode::Up);
+    b.type_text("X");
+    let text = b.text();
+    let yields = text.lines().find(|l| l.contains("ield")).unwrap_or("");
+    assert!(yields.contains('X'), "{text}");
+    Ok(())
+}

@@ -457,14 +457,17 @@ impl Page {
         let x = *self.goal.get_or_insert(x);
         // In a table, stay in the column.
         let cell = self.editor.doc().get(head.block).and_then(|b| {
-            let is_table = matches!(b.kind, BlockKind::Table(_));
-            is_table.then(|| (b, table::cell_at(&b.text, head.offset).1))
+            let BlockKind::Table(t) = &b.kind else {
+                return None;
+            };
+            Some((b, t, t.place_of(&b.text, head.offset).col))
         });
         let from = self.rows[row].block;
         let at = |r: usize| {
             self.nearest(r, x, |s| match cell {
-                Some((b, column)) if self.rows[r].block == from => {
-                    table::cell_at(&b.text, s.start).1 == column
+                Some((b, t, column)) if self.rows[r].block == from => {
+                    let a = t.place_of(&b.text, s.start);
+                    (a.col..a.right()).contains(&column)
                 }
                 _ => true,
             })
@@ -874,6 +877,9 @@ impl Page {
             }
             Command::FollowLink => self.follow_link(caret),
             Command::CopyBlockLink => self.copy_block_link(now),
+            Command::Table(a) if let Some(why) = self.editor.table_refusal(a) => {
+                self.notice = Some(why.to_owned());
+            }
             Command::Table(_) if !cmd.run(&mut self.editor, now) => {
                 self.say(tr(
                     "This works in a table: put the caret in one of its cells first.",

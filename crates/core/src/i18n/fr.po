@@ -245,6 +245,27 @@ msgstr "Trier le tableau selon cette colonne, ordre croissant"
 msgid "Sort table by this column, descending"
 msgstr "Trier le tableau selon cette colonne, ordre décroissant"
 
+msgid "Merge the selected cells"
+msgstr "Fusionner les cellules sélectionnées"
+
+msgid "Split the merged cell"
+msgstr "Scinder la cellule fusionnée"
+
+msgid "Select from one cell to another to merge them."
+msgstr "Sélectionnez d’une cellule à une autre pour les fusionner."
+
+msgid "There is no merged cell here."
+msgstr "Il n’y a pas de cellule fusionnée ici."
+
+msgid "Cells"
+msgstr "Cellules"
+
+msgid "Merge"
+msgstr "Fusionner"
+
+msgid "Split"
+msgstr "Scinder"
+
 msgid "Default column alignment"
 msgstr "Alignement par défaut de la colonne"
 

@@ -1,20 +1,21 @@
 //! Commands that change a table's grid. Each one reads the table into cells, changes those, and writes back
-//! the text that differs, so it is one undo step and marks stay with their cell. The grid stays rectangular.
+//! the text that differs, so it is one undo step and marks stay with their cell. The grid stays rectangular:
+//! here a merged cell is where it starts, and the places it covers are empty cells.
 
 use std::cmp::Ordering;
-use std::ops::RangeInclusive;
 
 use crate::attrs::{self, Attrs};
 use crate::editor::Editor;
 use crate::find::fold;
 use crate::history::EditKind;
+use crate::i18n::tr;
 use crate::id::BlockId;
 use crate::model::{Block, BlockKind, NewBlock};
 use crate::numbering;
 use crate::ops::{Op, OpError};
 use crate::selection::{Pos, Selection};
 use crate::spans::{self, Span};
-use crate::table::{self, Align, CELL_BREAK, CELL_SEP, ROW_SEP, Table};
+use crate::table::{self, Align, Area, CELL_BREAK, CELL_SEP, ROW_SEP, Table};
 use crate::text::char_len;
 
 /// What a table command does, at the caret's cell or to the rows and columns the selection touches.
@@ -38,6 +39,10 @@ pub enum TableAction {
     SortAscending,
     SortDescending,
     Align(Align),
+    /// Makes one cell of those between the two ends of the selection, with the text of all of them.
+    MergeCells,
+    /// Undoes the merged cells the selection touches; the text stays in the first cell of each.
+    SplitCells,
 }
 
 /// Why a caption or a label was refused.
@@ -79,18 +84,180 @@ impl Cell {
 struct Grid {
     rows: Vec<Vec<Cell>>,
     aligns: Vec<Align>,
+    merged: Vec<Area>,
 }
 
 impl Grid {
-    fn of(text: &str, marks: &[Span], aligns: &[Align]) -> Grid {
-        let rows = cells(text, marks);
-        let cols = rows.iter().map(Vec::len).max().unwrap_or(1);
+    fn of(text: &str, marks: &[Span], t: &Table) -> Grid {
+        let mut rows = cells(text, marks);
+        let places = t.places(&rows);
+        let cols = places.iter().flatten().map(Area::right).max().unwrap_or(1);
+        if !t.merged.is_empty() {
+            for (row, places) in rows.iter_mut().zip(&places) {
+                let mut wide = vec![Cell::default(); cols];
+                for (cell, place) in std::mem::take(row).into_iter().zip(places) {
+                    wide[place.col] = cell;
+                }
+                *row = wide;
+            }
+        }
         let mut g = Grid {
             rows,
-            aligns: aligns.to_vec(),
+            aligns: t.aligns.clone(),
+            merged: t.merged.clone(),
         };
         g.fit(cols);
         g
+    }
+
+    /// The place of the cell at `(row, col)`, which may start before.
+    fn area_at(&self, row: usize, col: usize) -> Area {
+        let merged = self.merged.iter().find(|a| a.contains(row, col));
+        merged.copied().unwrap_or(Area::cell(row, col))
+    }
+
+    /// `area` with the whole of the merged cells it touches.
+    fn whole(&self, mut area: Area) -> Area {
+        loop {
+            let touched = self.merged.iter().filter(|a| a.overlaps(&area));
+            let wider = touched.fold(area, |all, a| all.union(a));
+            if wider == area {
+                return area;
+            }
+            area = wider;
+        }
+    }
+
+    /// The rows `from..to`, and those tied to them by merged cells.
+    fn row_group(&self, from: usize, to: usize) -> (usize, usize) {
+        let all = |row, rows| Area {
+            row,
+            col: 0,
+            rows,
+            cols: self.cols(),
+        };
+        let a = self.whole(all(from, to - from));
+        (a.row, a.bottom())
+    }
+
+    fn column_group(&self, from: usize, to: usize) -> (usize, usize) {
+        let all = |col, cols| Area {
+            row: 0,
+            col,
+            rows: self.rows.len(),
+            cols,
+        };
+        let a = self.whole(all(from, to - from));
+        (a.col, a.right())
+    }
+
+    fn insert_row(&mut self, at: usize) {
+        self.rows.insert(at, vec![Cell::default(); self.cols()]);
+        for a in &mut self.merged {
+            if a.row >= at {
+                a.row += 1;
+            } else if a.bottom() > at {
+                a.rows += 1;
+            }
+        }
+    }
+
+    /// Deletes the rows `from..to`. The text of a merged cell that goes on after them stays in it.
+    fn delete_rows(&mut self, from: usize, to: usize) {
+        for a in std::mem::take(&mut self.merged) {
+            if a.row >= from && a.row < to && a.bottom() > to {
+                self.rows[to][a.col] = std::mem::take(&mut self.rows[a.row][a.col]);
+            }
+            if let Some((row, rows)) = left_of(a.row, a.bottom(), from, to) {
+                self.merged.push(Area { row, rows, ..a });
+            }
+        }
+        self.rows.drain(from..to);
+    }
+
+    /// Deletes the columns `from..to`, in the same way.
+    fn delete_columns(&mut self, from: usize, to: usize) {
+        for a in std::mem::take(&mut self.merged) {
+            if a.col >= from && a.col < to && a.right() > to {
+                let row = &mut self.rows[a.row];
+                row[to] = std::mem::take(&mut row[a.col]);
+            }
+            if let Some((col, cols)) = left_of(a.col, a.right(), from, to) {
+                self.merged.push(Area { col, cols, ..a });
+            }
+        }
+        self.aligns.drain(from..to);
+        for r in &mut self.rows {
+            r.drain(from..to);
+        }
+    }
+
+    /// Exchanges the rows `a..b` and `b..c`, which no merged cell ties together.
+    fn swap_rows(&mut self, a: usize, b: usize, c: usize) {
+        self.rows[a..c].rotate_left(b - a);
+        for m in &mut self.merged {
+            m.row = swapped(m.row, a, b, c);
+        }
+    }
+
+    fn swap_columns(&mut self, a: usize, b: usize, c: usize) {
+        self.aligns[a..c].rotate_left(b - a);
+        for r in &mut self.rows {
+            r[a..c].rotate_left(b - a);
+        }
+        for m in &mut self.merged {
+            m.col = swapped(m.col, a, b, c);
+        }
+    }
+
+    /// Makes one cell of `area`. Returns where the text of the cell at `(row, col)` starts in it.
+    fn merge(&mut self, area: Area, (row, col): (usize, usize)) -> usize {
+        let mut all = Cell::default();
+        let mut found = 0;
+        for r in area.row..area.bottom() {
+            for c in area.col..area.right() {
+                let cell = std::mem::take(&mut self.rows[r][c]);
+                if !cell.text.is_empty() && !all.text.is_empty() {
+                    all.text.push(CELL_BREAK);
+                }
+                let n = char_len(&all.text);
+                if (r, c) == (row, col) {
+                    found = n;
+                }
+                let shift = |s: Span| Span::new(s.start + n, s.end + n, s.mark);
+                all.spans.extend(cell.spans.into_iter().map(shift));
+                all.text.push_str(&cell.text);
+            }
+        }
+        self.rows[area.row][area.col] = all;
+        self.merged.retain(|a| !a.overlaps(&area));
+        self.merged.push(area);
+        found
+    }
+
+    /// Puts the merged cells in order and takes out the rows and columns where no cell starts: nobody can
+    /// see them, and they have no form in a file. Returns the place of the cell that was at `at`.
+    fn tidy(&mut self, at: (usize, usize)) -> (usize, usize) {
+        let start = self.area_at(at.0, at.1);
+        let (mut row, mut col) = (start.row, start.col);
+        if self.merged.is_empty() {
+            return (row, col);
+        }
+        for r in (1..self.rows.len()).rev() {
+            if (0..self.cols()).all(|c| self.area_at(r, c).row < r) {
+                self.delete_rows(r, r + 1);
+                row -= usize::from(row > r);
+            }
+        }
+        for c in (1..self.cols()).rev() {
+            if (0..self.rows.len()).all(|r| self.area_at(r, c).col < c) {
+                self.delete_columns(c, c + 1);
+                col -= usize::from(col > c);
+            }
+        }
+        self.merged.retain(Area::is_merged);
+        self.merged.sort_by_key(|a| (a.row, a.col));
+        (row, col)
     }
 
     fn cols(&self) -> usize {
@@ -110,6 +277,13 @@ impl Grid {
         for r in &mut self.rows {
             r.insert(at, Cell::default());
         }
+        for a in &mut self.merged {
+            if a.col >= at {
+                a.col += 1;
+            } else if a.right() > at {
+                a.cols += 1;
+            }
+        }
     }
 
     /// The text and marks of the block, and the offset where cell `(row, col)` starts.
@@ -117,11 +291,17 @@ impl Grid {
         let (mut text, mut marks) = (String::new(), Vec::new());
         let (mut n, mut start) = (0, 0);
         for (r, row) in self.rows.iter().enumerate() {
+            let mut first = true;
             for (c, cell) in row.iter().enumerate() {
+                let area = self.area_at(r, c);
+                if (area.row, area.col) != (r, c) {
+                    continue;
+                }
                 if (r, c) != (0, 0) {
-                    text.push(if c == 0 { ROW_SEP } else { CELL_SEP });
+                    text.push(if first { ROW_SEP } else { CELL_SEP });
                     n += 1;
                 }
+                first = false;
                 if (r, c) == at {
                     start = n;
                 }
@@ -134,6 +314,92 @@ impl Grid {
         spans::normalize(&mut marks);
         (text, marks, start)
     }
+}
+
+/// What is left of `start..end` (as a start and a length) without `from..to`; `None` for nothing.
+fn left_of(start: usize, end: usize, from: usize, to: usize) -> Option<(usize, usize)> {
+    let after = |x: usize| {
+        if x <= from {
+            x
+        } else {
+            x.max(to) - (to - from)
+        }
+    };
+    let (a, b) = (after(start), after(end));
+    (a < b).then_some((a, b - a))
+}
+
+/// Where `x` goes when `a..b` and `b..c` are exchanged.
+fn swapped(x: usize, a: usize, b: usize, c: usize) -> usize {
+    if (a..b).contains(&x) {
+        x + (c - b)
+    } else if (b..c).contains(&x) {
+        x - (b - a)
+    } else {
+        x
+    }
+}
+
+/// A table block from its cells, each a text and its marks. Every row has a cell for every column; those a
+/// merged cell of `t` covers are left out.
+pub fn table_of(rows: Vec<Vec<(String, Vec<Span>)>>, mut t: Table) -> NewBlock {
+    let cell = |(text, spans)| Cell { text, spans };
+    let row = |r: Vec<_>| r.into_iter().map(cell).collect();
+    let mut grid = Grid {
+        rows: rows.into_iter().map(row).collect(),
+        aligns: std::mem::take(&mut t.aligns),
+        merged: Vec::new(),
+    };
+    if grid.rows.is_empty() {
+        grid.rows.push(Vec::new());
+    }
+    let cols = grid.rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    grid.fit(cols);
+    for a in t.merged {
+        let inside = a.bottom() <= grid.rows.len() && a.right() <= cols;
+        if inside && a.is_merged() && !grid.merged.iter().any(|b| b.overlaps(&a)) {
+            grid.merged.push(a);
+        }
+    }
+    grid.tidy((0, 0));
+    let (text, spans, _) = grid.join((0, 0));
+    (t.aligns, t.merged) = (grid.aligns, grid.merged);
+    NewBlock::new(BlockKind::Table(t), text).spans(spans)
+}
+
+/// A table without its merged cells: their text is in the first of the cells they covered.
+pub fn unmerged(b: &NewBlock) -> NewBlock {
+    let mut b = b.clone();
+    if let BlockKind::Table(t) = &mut b.kind
+        && !t.merged.is_empty()
+    {
+        let mut grid = Grid::of(&b.text, &b.spans, t);
+        grid.merged.clear();
+        t.merged.clear();
+        (b.text, b.spans, _) = grid.join((0, 0));
+    }
+    b
+}
+
+/// Part of a table with merged cells as text, for copying: with every column of its rows, so that what is
+/// pasted elsewhere stays under its header.
+pub(crate) fn part_as_text(b: &NewBlock, from: (usize, usize), to: (usize, usize)) -> NewBlock {
+    let mut out = NewBlock::new(BlockKind::Paragraph, "");
+    let BlockKind::Table(t) = &b.kind else {
+        return out;
+    };
+    let mut grid = Grid::of(&b.text, &b.spans, t);
+    grid.merged.clear();
+    grid.rows.truncate(to.0 + 1);
+    if let Some(last) = grid.rows.last_mut() {
+        last.truncate(to.1 + 1);
+    }
+    grid.rows.drain(..from.0);
+    if let Some(first) = grid.rows.first_mut() {
+        first.drain(..from.1.min(first.len()));
+    }
+    (out.text, out.spans, _) = grid.join((0, 0));
+    out
 }
 
 /// A text with separators as cells, row by row.
@@ -156,8 +422,7 @@ fn cells(text: &str, marks: &[Span]) -> Vec<Vec<Cell>> {
 struct Target {
     block: BlockId,
     /// Rows and columns the selection touches, the caret's among them.
-    rows: RangeInclusive<usize>,
-    cols: RangeInclusive<usize>,
+    area: Area,
     /// The caret's cell, and the caret's offset in it.
     row: usize,
     col: usize,
@@ -189,26 +454,54 @@ impl Editor {
         let head = self.selection().head;
         let b = self.doc().get(head.block)?;
         as_table(b)?;
-        let (row, col) = table::cell_at(&b.text, head.offset);
-        Some((b.id, row, col))
+        let a = as_table(b)?.place_of(&b.text, head.offset);
+        Some((b.id, a.row, a.col))
+    }
+
+    /// The table the caret is in, and the rows and columns its commands act on: from one end of the
+    /// selection to the other, with the whole of the merged cells between them.
+    pub fn table_area(&self) -> Option<(BlockId, Area)> {
+        let sel = self.selection();
+        let b = self.doc().get(sel.head.block)?;
+        let t = as_table(b)?;
+        let head = t.place_of(&b.text, sel.head.offset);
+        let anchor = if sel.anchor.block == b.id {
+            t.place_of(&b.text, sel.anchor.offset)
+        } else {
+            head
+        };
+        let area = head.union(&anchor);
+        if t.merged.is_empty() {
+            return Some((b.id, area));
+        }
+        Some((b.id, Grid::of(&b.text, &b.spans, t).whole(area)))
+    }
+
+    /// Why a table command would do nothing here, for the user; `None` when it works.
+    pub fn table_refusal(&self, action: TableAction) -> Option<&'static str> {
+        let (block, area) = self.table_area()?;
+        let t = as_table(self.doc().get(block)?)?;
+        match action {
+            TableAction::MergeCells if !area.is_merged() || t.merged.contains(&area) => {
+                Some(tr("Select from one cell to another to merge them."))
+            }
+            TableAction::SplitCells if !t.merged.iter().any(|a| a.overlaps(&area)) => {
+                Some(tr("There is no merged cell here."))
+            }
+            _ => None,
+        }
     }
 
     fn table_target(&self) -> Option<Target> {
         let (block, row, col) = self.table_cell()?;
-        let sel = self.selection();
-        let (r2, c2) = if sel.anchor.block == block {
-            let b = self.doc().get(block)?;
-            table::cell_at(&b.text, sel.anchor.offset)
-        } else {
-            (row, col)
-        };
+        let (_, area) = self.table_area()?;
+        let head = self.selection().head;
         Some(Target {
             block,
-            rows: row.min(r2)..=row.max(r2),
-            cols: col.min(c2)..=col.max(c2),
+            area,
             row,
             col,
-            offset: sel.head.offset - self.cell_bounds(sel.head).0,
+            offset: head.offset - self.cell_bounds(head).0,
         })
     }
 
@@ -218,16 +511,17 @@ impl Editor {
             return false;
         };
         match action {
+            _ if self.table_refusal(action).is_some() => {}
             TableAction::NextCell | TableAction::PreviousCell => {
                 self.go_to_cell(&t, action == TableAction::NextCell, now);
             }
             TableAction::Align(a) => {
                 self.edit(EditKind::Other, now, |ed| {
                     let mut grid = ed.grid(t.block)?;
-                    if let Some(cols) = grid.aligns.get_mut(t.cols.clone()) {
+                    if let Some(cols) = grid.aligns.get_mut(t.area.col..t.area.right()) {
                         cols.fill(a);
                     }
-                    ed.put_grid(t.block, &grid, (t.row, t.col))?;
+                    ed.put_grid(t.block, &mut grid, (t.row, t.col))?;
                     Ok(ed.selection())
                 });
             }
@@ -236,7 +530,7 @@ impl Editor {
                     let mut grid = ed.grid(t.block)?;
                     match change(&mut grid, action, &t) {
                         Some((row, col, offset)) => {
-                            let start = ed.put_grid(t.block, &grid, (row, col))?;
+                            let start = ed.put_grid(t.block, &mut grid, (row, col))?;
                             Ok(Selection::caret(Pos::new(t.block, start + offset)))
                         }
                         None => ed.remove_table(t.block),
@@ -268,7 +562,8 @@ impl Editor {
                 self.edit(EditKind::Other, now, |ed| {
                     let mut grid = ed.grid(t.block)?;
                     grid.rows.push(vec![Cell::default(); grid.cols()]);
-                    let start = ed.put_grid(t.block, &grid, (grid.rows.len() - 1, 0))?;
+                    let last = (grid.rows.len() - 1, 0);
+                    let start = ed.put_grid(t.block, &mut grid, last)?;
                     Ok(Selection::caret(Pos::new(t.block, start)))
                 });
             }
@@ -280,9 +575,15 @@ impl Editor {
     /// (a new paragraph when the table ends the document or its callout).
     pub(crate) fn table_newline(&mut self, caret: Pos) -> Result<Selection, OpError> {
         let b = self.block(caret.block)?;
-        let (row, col) = table::cell_at(&b.text, caret.offset);
-        if let Some(r) = table::grid(&b.text).get(row + 1) {
-            let to = r.get(col).or(r.last()).map_or(caret.offset, |c| c.end);
+        let t = as_table(b).ok_or(OpError::Mismatch)?;
+        let here = t.place_of(&b.text, caret.offset);
+        let grid = table::grid(&b.text);
+        if here.bottom() < grid.len() {
+            let places = t.places(&grid).into_iter().flatten();
+            let below = places
+                .zip(grid.iter().flatten())
+                .find(|(a, _)| a.contains(here.bottom(), here.col));
+            let to = below.map_or(caret.offset, |(_, c)| c.end);
             return Ok(Selection::caret(Pos::new(caret.block, to)));
         }
         let depth = b.depth;
@@ -333,7 +634,7 @@ impl Editor {
     fn grid(&self, block: BlockId) -> Result<Grid, OpError> {
         let b = self.block(block)?;
         let t = as_table(b).ok_or(OpError::Mismatch)?;
-        Ok(Grid::of(&b.text, &b.spans, &t.aligns))
+        Ok(Grid::of(&b.text, &b.spans, t))
     }
 
     /// Writes a changed grid back: only the text between the first and last difference. Returns the offset
@@ -341,9 +642,10 @@ impl Editor {
     fn put_grid(
         &mut self,
         block: BlockId,
-        grid: &Grid,
+        grid: &mut Grid,
         at: (usize, usize),
     ) -> Result<usize, OpError> {
+        let at = grid.tidy(at);
         let (text, marks, start) = grid.join(at);
         let b = self.block(block)?;
         let mut kind = as_table(b).ok_or(OpError::Mismatch)?.clone();
@@ -366,6 +668,7 @@ impl Editor {
         }
         self.set_spans_op(block, marks)?;
         kind.aligns.clone_from(&grid.aligns);
+        kind.merged.clone_from(&grid.merged);
         self.set_kind_op(block, BlockKind::Table(kind))?;
         Ok(start)
     }
@@ -373,12 +676,22 @@ impl Editor {
     /// Fills a table's cells from the caret's on, growing the grid to hold them all. The caret goes to the
     /// end of the last cell filled.
     fn fill_cells(&mut self, caret: Pos, pasted: Vec<Vec<Cell>>) -> Result<Pos, OpError> {
-        let (row, col) = table::cell_at(&self.block(caret.block)?.text, caret.offset);
+        let b = self.block(caret.block)?;
+        let t = as_table(b).ok_or(OpError::Mismatch)?;
+        let Area { row, col, .. } = t.place_of(&b.text, caret.offset);
         let mut grid = self.grid(caret.block)?;
         let wide = pasted.iter().map(Vec::len).max().unwrap_or(0);
         let rows = grid.rows.len().max(row + pasted.len());
         grid.rows.resize(rows, Vec::new());
         grid.fit(grid.cols().max(col + wide));
+        // Each pasted cell needs a place of its own.
+        let area = Area {
+            row,
+            col,
+            rows: pasted.len(),
+            cols: wide,
+        };
+        grid.merged.retain(|a| !a.overlaps(&area));
         let (mut last, mut len) = ((row, col), 0);
         for (r, line) in pasted.into_iter().enumerate() {
             for (c, cell) in line.into_iter().enumerate() {
@@ -387,7 +700,7 @@ impl Editor {
                 grid.rows[last.0][last.1] = cell;
             }
         }
-        let start = self.put_grid(caret.block, &grid, last)?;
+        let start = self.put_grid(caret.block, &mut grid, last)?;
         Ok(Pos::new(caret.block, start + len))
     }
 
@@ -420,7 +733,9 @@ impl Editor {
         }
         let mut rows = Vec::new();
         for b in blocks {
-            if has_cells(b) {
+            if let (true, BlockKind::Table(t)) = (has_cells(b), &b.kind) {
+                rows.extend(Grid::of(&b.text, &b.spans, t).rows);
+            } else if has_cells(b) {
                 rows.extend(cells(&b.text, &b.spans));
             } else if !b.text.is_empty() {
                 let spans = if b.kind.is_text() {
@@ -494,11 +809,12 @@ impl Editor {
 /// Changes the grid. Returns the caret's new cell and its offset in it, or `None` when the table is gone.
 fn change(grid: &mut Grid, action: TableAction, t: &Target) -> Option<(usize, usize, usize)> {
     let (rows, cols) = (grid.rows.len(), grid.cols());
-    let (r0, r1) = (*t.rows.start(), (*t.rows.end()).min(rows - 1));
-    let (c0, c1) = (*t.cols.start(), (*t.cols.end()).min(cols - 1));
+    let (r0, r1) = (t.area.row, t.area.bottom().min(rows));
+    let (c0, c1) = (t.area.col, t.area.right().min(cols));
     let end_of = |grid: &Grid, r: usize, c: usize| {
-        let (r, c) = (r.min(grid.rows.len() - 1), c.min(grid.cols() - 1));
-        Some((r, c, char_len(&grid.rows[r][c].text)))
+        let a = grid.area_at(r.min(grid.rows.len() - 1), c.min(grid.cols() - 1));
+        let text = &grid.rows[a.row][a.col].text;
+        Some((a.row, a.col, char_len(text)))
     };
     let stay = Some((t.row, t.col, t.offset));
     match action {
@@ -506,74 +822,101 @@ fn change(grid: &mut Grid, action: TableAction, t: &Target) -> Option<(usize, us
             let at = if action == TableAction::RowAbove {
                 r0
             } else {
-                r1 + 1
+                r1
             };
-            grid.rows.insert(at, vec![Cell::default(); cols]);
+            grid.insert_row(at);
             Some((at, t.col, 0))
         }
         TableAction::ColumnLeft | TableAction::ColumnRight => {
             let at = if action == TableAction::ColumnLeft {
                 c0
             } else {
-                c1 + 1
+                c1
             };
             grid.insert_column(at);
             Some((t.row, at, 0))
         }
         TableAction::DeleteRow => {
-            grid.rows.drain(r0..=r1);
-            if grid.rows.is_empty() {
+            if r1 - r0 == rows {
                 return None;
             }
+            grid.delete_rows(r0, r1);
             end_of(grid, r0, t.col)
         }
         TableAction::DeleteColumn => {
-            if c1 + 1 - c0 == cols {
+            if c1 - c0 == cols {
                 return None;
             }
-            grid.aligns.drain(c0..=c1);
-            for r in &mut grid.rows {
-                r.drain(c0..=c1);
-            }
+            grid.delete_columns(c0, c1);
             end_of(grid, t.row, c0)
         }
-        TableAction::MoveRowUp if r0 > 0 => {
-            grid.rows[r0 - 1..=r1].rotate_left(1);
-            Some((t.row - 1, t.col, t.offset))
+        TableAction::MoveRowUp | TableAction::MoveRowDown => {
+            let (from, to) = grid.row_group(r0, r1);
+            let (a, b, c) = if action == TableAction::MoveRowUp && from > 0 {
+                (grid.row_group(from - 1, from).0, from, to)
+            } else if action == TableAction::MoveRowDown && to < rows {
+                (from, to, grid.row_group(to, to + 1).1)
+            } else {
+                return stay;
+            };
+            grid.swap_rows(a, b, c);
+            Some((swapped(t.row, a, b, c), t.col, t.offset))
         }
-        TableAction::MoveRowDown if r1 + 1 < rows => {
-            grid.rows[r0..=r1 + 1].rotate_right(1);
-            Some((t.row + 1, t.col, t.offset))
-        }
-        TableAction::MoveColumnLeft if c0 > 0 => {
-            grid.aligns[c0 - 1..=c1].rotate_left(1);
-            for r in &mut grid.rows {
-                r[c0 - 1..=c1].rotate_left(1);
-            }
-            Some((t.row, t.col - 1, t.offset))
-        }
-        TableAction::MoveColumnRight if c1 + 1 < cols => {
-            grid.aligns[c0..=c1 + 1].rotate_right(1);
-            for r in &mut grid.rows {
-                r[c0..=c1 + 1].rotate_right(1);
-            }
-            Some((t.row, t.col + 1, t.offset))
+        TableAction::MoveColumnLeft | TableAction::MoveColumnRight => {
+            let (from, to) = grid.column_group(c0, c1);
+            let (a, b, c) = if action == TableAction::MoveColumnLeft && from > 0 {
+                (grid.column_group(from - 1, from).0, from, to)
+            } else if action == TableAction::MoveColumnRight && to < cols {
+                (from, to, grid.column_group(to, to + 1).1)
+            } else {
+                return stay;
+            };
+            grid.swap_columns(a, b, c);
+            Some((t.row, swapped(t.col, a, b, c), t.offset))
         }
         TableAction::SortAscending | TableAction::SortDescending => {
-            let down = action == TableAction::SortDescending;
-            let body = std::mem::take(&mut grid.rows);
-            let mut keyed: Vec<(usize, Key, Vec<Cell>)> = body
-                .into_iter()
-                .enumerate()
-                .map(|(i, r)| (i, Key::of(&r[t.col].text), r))
-                .collect();
-            keyed[1..].sort_by(|a, b| a.1.cmp(&b.1, down));
-            let row = keyed.iter().position(|(i, _, _)| *i == t.row);
-            grid.rows = keyed.into_iter().map(|(_, _, r)| r).collect();
-            Some((row.unwrap_or(t.row), t.col, t.offset))
+            let row = sort(grid, t.col, action == TableAction::SortDescending);
+            Some((row(t.row), t.col, t.offset))
+        }
+        TableAction::MergeCells => {
+            let start = grid.merge(t.area, (t.row, t.col));
+            Some((r0, c0, start + t.offset))
+        }
+        TableAction::SplitCells => {
+            grid.merged.retain(|a| !a.overlaps(&t.area));
+            stay
         }
         _ => stay,
     }
+}
+
+/// Sorts the rows under the header by a column. Rows that share a merged cell stay together, and are sorted
+/// by the first of them. Returns where each row went.
+fn sort(grid: &mut Grid, col: usize, down: bool) -> impl Fn(usize) -> usize + use<> {
+    let mut groups: Vec<(Key, usize, usize)> = Vec::new();
+    let mut at = grid.row_group(0, 1).1;
+    let mut order: Vec<usize> = (0..at).collect();
+    while at < grid.rows.len() {
+        let (_, end) = grid.row_group(at, at + 1);
+        let a = grid.area_at(at, col);
+        groups.push((Key::of(&grid.rows[a.row][a.col].text), at, end));
+        at = end;
+    }
+    groups.sort_by(|a, b| a.0.cmp(&b.0, down));
+    order.extend(groups.iter().flat_map(|(_, from, to)| *from..*to));
+    let mut to = vec![0; order.len()];
+    for (new, old) in order.iter().enumerate() {
+        to[*old] = new;
+    }
+    let mut rows = std::mem::take(&mut grid.rows);
+    grid.rows = order
+        .iter()
+        .map(|old| std::mem::take(&mut rows[*old]))
+        .collect();
+    for a in &mut grid.merged {
+        a.row = to[a.row];
+    }
+    move |row| to.get(row).copied().unwrap_or(row)
 }
 
 /// What a cell sorts by.

@@ -27,7 +27,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 **Science**
 - Formulas in LaTeX, tables, pictures with captions, code with syntax colours, footnotes.
 - Numbered figures, tables and equations, with references that follow them (`@fig:growth` shows as “Fig. 1”).
-- Citations from a BibTeX file, set in a CSL style when you export.
+- Citations from a BibTeX file, completed as you type and set in a CSL style, in the editor and when you export.
 
 **Your files**
 - One folder is your library, with links between documents (`[[Field notes]]`), backlinks, and search everywhere.

@@ -126,6 +126,27 @@ impl App {
         self.refresh_side();
     }
 
+    /// Keeps the citations up to date with the document and its bibliography, read in a thread.
+    pub(crate) fn update_citations(&mut self, now: f64) {
+        let path = self.path().map(Path::to_path_buf);
+        let dir = path.as_deref().and_then(Path::parent);
+        let (dir, library) = (dir.map(Path::to_path_buf), self.library.clone());
+        let load = || -> feuillet_interop::bibliography::Load {
+            Box::new(move |name| {
+                let dir = dir.as_deref()?;
+                feuillet_interop::load_from(dir)(name).or_else(|| {
+                    let name = name.replace('%', "%25");
+                    let file = feuillet_store::attachments::locate(dir, library.as_deref(), &name)?;
+                    std::fs::read(file).ok()
+                })
+            })
+        };
+        let doc = self.page.editor.doc();
+        let wake = self.wake.waker();
+        self.citations.update(doc, path.as_deref(), now, load, wake);
+        self.page.set_bibliography(self.citations.current());
+    }
+
     /// Whether the library has been read (used by tests).
     pub fn is_indexed(&self) -> bool {
         self.links.index.as_ref().is_some_and(|i| i.complete)

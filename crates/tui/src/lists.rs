@@ -160,6 +160,8 @@ pub enum Ask {
     Import,
     /// A picture's file, in place of what was typed between these places.
     Picture(Option<(Pos, Pos)>),
+    /// The document's bibliography.
+    Bibliography,
     ImageUrl(BlockId),
     ImageWidth(BlockId),
     ImageLabel(BlockId),
@@ -193,7 +195,7 @@ impl Prompt {
     fn takes_path(&self) -> bool {
         matches!(
             self.ask,
-            Ask::Library | Ask::Export(_) | Ask::Import | Ask::Picture(_)
+            Ask::Library | Ask::Export(_) | Ask::Import | Ask::Picture(_) | Ask::Bibliography
         )
     }
 }
@@ -640,6 +642,35 @@ impl App {
         }
         let hint = tr("Copied next to the document. Tab completes");
         self.ask(tr("Image file"), "", hint, Ask::Picture(typed));
+    }
+
+    pub(crate) fn ask_bibliography(&mut self) {
+        if self.path().is_none() {
+            self.say(tr("This document has no file yet."));
+            return;
+        }
+        let hint = tr("Tab completes");
+        self.ask(tr("Choose a bibliography"), "", hint, Ask::Bibliography);
+    }
+
+    /// Names the document's bibliography, and goes on to the citation.
+    fn set_bibliography(&mut self, text: &str, now: f64) -> Result<(), String> {
+        let file = self.typed_path(text);
+        std::fs::File::open(&file).map_err(|e| e.to_string())?;
+        let dir = self.path().and_then(Path::parent).map(Path::to_path_buf);
+        let dir = dir.ok_or_else(|| tr("This document has no file yet.").to_owned())?;
+        let library = self.library.as_deref();
+        let inside = file.starts_with(&dir) || library.is_some_and(|l| file.starts_with(l));
+        let name = feuillet_store::relink::between(&dir, &file).filter(|_| inside);
+        let name = name.ok_or_else(|| {
+            tr("The bibliography must be in the document's folder or in the library.").to_owned()
+        })?;
+        let value = feuillet_core::props::Value::Text(name);
+        let ed = &mut self.page.editor;
+        ed.set_property("bibliography", &value, now)
+            .map_err(|e| e.to_string())?;
+        self.page.insert_citation(now);
+        Ok(())
     }
 
     pub(crate) fn ask_note(&mut self, label: &str) {
@@ -1598,6 +1629,7 @@ server, and nothing else of your documents: not their names, their properties or
             }
             Ask::Import => return self.import_from(&self.typed_path(text), now),
             Ask::Picture(typed) => return self.add_picture(text, *typed, now),
+            Ask::Bibliography => return self.set_bibliography(text, now),
             Ask::ImageUrl(b) => {
                 if text.trim().is_empty() {
                     return Err(tr("An image needs a file or an address.").to_owned());

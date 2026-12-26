@@ -91,6 +91,7 @@ pub fn shown(token: &Token, numbers: &Numbers) -> String {
         Token::Wiki(w) => w.shown(),
         Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
         Token::Ref { label } => numbers.shown(label).unwrap_or_else(|| format!("@{label}")),
+        Token::Cite { source } => source.clone(),
         Token::Attrs(_) | Token::BlockId(_) => String::new(),
     }
 }

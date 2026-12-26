@@ -38,7 +38,9 @@ Images the document shows are copied into the exported file (except LaTeX), as t
 with any metadata they contain: images in the document's folder and in your library, images on the web, and an
 image anywhere else only after you asked to see it (below). An image that can't be read appears as its
 description. A bibliography and a citation style the document names (`bibliography:`, `csl:`) are read from the
-document's folder and your library only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing. The open
+document's folder and your library only, and the citation styles Feuillet offers are built in, so formatting citations downloads nothing.
+They are read when you export, and also while the document is open, to show its citations; what is read from them is
+kept in memory only. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
 

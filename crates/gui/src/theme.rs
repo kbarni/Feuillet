@@ -5,6 +5,7 @@ use egui::text::TextFormat;
 use egui::{Color32, FontFamily, FontId, Stroke};
 use feuillet_core::inline::Token;
 use feuillet_core::{BlockKind, Family, Mark};
+use feuillet_interop::bibliography::Shown;
 
 use crate::editor::highlight::Class;
 use crate::fonts::{self, Faces};
@@ -407,9 +408,23 @@ impl Tokens {
             }
             Token::Ref { .. } => f.color = self.link,
             Token::Image { .. } => f.color = self.muted,
-            Token::Math { .. } | Token::Attrs(_) | Token::BlockId(_) => {}
+            Token::Math { .. } | Token::Attrs(_) | Token::BlockId(_) | Token::Cite { .. } => {}
         }
         f
+    }
+
+    /// The format of a citation, from its text's: one with no form of its own looks like the text.
+    pub fn citation(&self, f: &mut TextFormat, shown: Option<&Shown>) {
+        match shown {
+            Some(Shown::Text(_)) => f.color = self.link,
+            Some(Shown::Raised(_)) => {
+                f.font_id.size *= 0.75;
+                f.valign = egui::Align::TOP;
+                f.color = self.link;
+            }
+            Some(Shown::Unknown) => self.missing_link(f),
+            None => {}
+        }
     }
 
     /// Changes the format of a link whose target doesn't exist: italic and not underlined as well as

@@ -102,6 +102,8 @@ pub enum Command {
     InsertFormula,
     /// Opens the label popover; handled by the view.
     EquationLabel,
+    /// Starts a citation and lists the works of the bibliography; handled by the view.
+    InsertCitation,
     /// Asks for picture files; handled by the view.
     InsertImage,
     /// Opens the popover of the caret's picture; handled by the view.
@@ -184,7 +186,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 112] = [
+pub const ALL: [Command; 113] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -261,6 +263,7 @@ pub const ALL: [Command; 112] = [
     Command::EditFootnote,
     Command::FollowFootnote,
     Command::DeleteUnusedFootnotes,
+    Command::InsertCitation,
     Command::InlineMath,
     Command::InsertFormula,
     Command::EquationLabel,
@@ -348,6 +351,7 @@ impl Command {
             Command::InlineMath => tr("Inline formula"),
             Command::InsertFormula => tr("Insert formula"),
             Command::EquationLabel => tr("Equation label…"),
+            Command::InsertCitation => tr("Insert citation…"),
             Command::InsertImage => tr("Insert image…"),
             Command::ImageProperties => tr("Image properties…"),
             Command::InsertTable => tr("Insert table"),
@@ -474,6 +478,7 @@ impl Command {
             | Command::DeleteUnusedFootnotes
             | Command::InsertFormula
             | Command::EquationLabel
+            | Command::InsertCitation
             | Command::InsertImage
             | Command::ImageProperties
             | Command::InsertTable

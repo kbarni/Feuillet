@@ -1,6 +1,7 @@
 //! Drives the app as a terminal does: key presses in, a grid of cells out.
 
 mod assistant;
+mod citations;
 mod library;
 mod page;
 mod panel;

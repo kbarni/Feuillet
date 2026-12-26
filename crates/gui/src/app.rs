@@ -85,6 +85,8 @@ pub struct App {
     pub(crate) source: Option<Source>,
     /// The library's index, and what uses it (links, backlinks, search).
     pub(crate) links: Links,
+    /// The open document's bibliography.
+    pub(crate) citations: feuillet_interop::bibliography::Reader,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
     /// The version on disk compared with the document, while the user looks at it.
@@ -137,6 +139,7 @@ impl App {
             history_view: None,
             source: None,
             links: Links::default(),
+            citations: Default::default(),
             notice: None,
             conflict: None,
             title: String::new(),
@@ -423,6 +426,7 @@ impl App {
         }
         self.update_title(ui);
         self.update_links(ui, now);
+        self.update_citations(ui, now);
         self.update_spelling(ui.ctx());
 
         self.status_bar(ui);

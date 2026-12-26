@@ -8,6 +8,7 @@ use egui::text::Galley;
 use egui::{Rect, Vec2, pos2, vec2};
 use feuillet_core::inline::Token;
 
+use super::cell_image::CellPictures;
 use super::math::MathPart;
 
 /// An inline element drawn in its final form: chars `start..end` of the document's text take `shown` chars
@@ -102,6 +103,8 @@ pub struct Part {
     pub map: Map,
     /// The formulas drawn in it.
     pub math: MathPart,
+    /// The pictures of a table cell.
+    pub pictures: CellPictures,
 }
 
 impl Part {
@@ -116,6 +119,7 @@ impl Part {
             galley,
             map,
             math: MathPart::default(),
+            pictures: CellPictures::default(),
         }
     }
 

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use craft_flow::Fmt;
 use feuillet_core::props::{self, Value};
-use feuillet_core::{Document, Mark};
+use feuillet_core::{Document, citations};
 use hayagriva::archive::ArchivedStyle;
 use hayagriva::citationberg::{
     CitationFormat, FontStyle, FontWeight, IndependentStyle, LocaleCode, Style, StyleCategory,
@@ -85,26 +85,10 @@ pub fn cite(
     problems: &mut Vec<Problem>,
 ) -> Cited {
     let p = props::properties(doc.front_matter.as_deref());
-    let get = |key: &str| p.iter().find(|p| p.key == key).map(|p| &p.value);
-    let text = |key: &str| match get(key) {
-        Some(Value::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_owned()),
-        _ => None,
-    };
-    let files: Vec<String> = match get("bibliography") {
-        Some(Value::Text(t)) if !t.trim().is_empty() => vec![t.trim().to_owned()],
-        Some(Value::List(l)) => l.clone(),
-        _ => Vec::new(),
-    };
+    let files = files(&p);
 
-    let found: Vec<(usize, Vec<Found>)> = doc
-        .blocks()
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (i, find(&b.text, &b.spans)))
-        .filter(|(_, f)| !f.is_empty())
-        .collect();
     if files.is_empty() {
-        let groups = found
+        let groups = found(doc)
             .iter()
             .flat_map(|(_, f)| f)
             .filter(|f| f.bracketed)
@@ -115,8 +99,38 @@ pub fn cite(
         return Cited::default();
     }
 
+    let library = library(&files, load, problems);
+    render(doc, &library, load, problems)
+}
+
+/// The citations of each block that has some.
+fn found(doc: &Document) -> Vec<(usize, Vec<Found>)> {
+    doc.blocks()
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, find(&b.text, &b.spans)))
+        .filter(|(_, f)| !f.is_empty())
+        .collect()
+}
+
+/// The files `bibliography:` names.
+pub fn files(properties: &[props::Property]) -> Vec<String> {
+    let value = properties.iter().find(|p| p.key == "bibliography");
+    match value.map(|p| &p.value) {
+        Some(Value::Text(t)) if !t.trim().is_empty() => vec![t.trim().to_owned()],
+        Some(Value::List(l)) => l.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The works in `files`, and what couldn't be read of them.
+pub fn library(
+    files: &[String],
+    load: &dyn Fn(&str) -> Option<Vec<u8>>,
+    problems: &mut Vec<Problem>,
+) -> Library {
     let mut library = Library::new();
-    for file in &files {
+    for file in files {
         match read_library(file, load) {
             Ok(lib) => lib.iter().for_each(|e| library.push(e)),
             Err(error) => problems.push(Problem::Bibliography {
@@ -125,6 +139,22 @@ pub fn cite(
             }),
         }
     }
+    library
+}
+
+/// The document's citations of the works in `library`.
+pub fn render(
+    doc: &Document,
+    library: &Library,
+    load: &dyn Fn(&str) -> Option<Vec<u8>>,
+    problems: &mut Vec<Problem>,
+) -> Cited {
+    let p = props::properties(doc.front_matter.as_deref());
+    let text = |key: &str| match p.iter().find(|p| p.key == key).map(|p| &p.value) {
+        Some(Value::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_owned()),
+        _ => None,
+    };
+    let found = found(doc);
     let style = match style(text("csl").as_deref(), load) {
         Ok(s) => s,
         Err(name) => {
@@ -322,137 +352,33 @@ fn style(
     }
 }
 
-// ---- finding citations -----------------------------------------------------------------------------
-
-/// The citations in a block's text, outside code and raw source.
+/// The citations in a block's text, their locators read.
 fn find(text: &str, spans: &[feuillet_core::Span]) -> Vec<Found> {
-    if !text.contains('@') {
-        return Vec::new();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let shielded = |a: usize, b: usize| {
-        spans.iter().any(|s| {
-            matches!(s.mark, Mark::Code | Mark::Raw | Mark::Link(_)) && s.start < b && a < s.end
-        })
-    };
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let close = (c == '[')
-            .then(|| (i + 1..chars.len()).find(|&j| chars[j] == ']' || chars[j] == '['))
-            .flatten()
-            .filter(|&j| chars[j] == ']');
-        // The text of a link or a reference (`[…](…)`, `[…][…]`) is not a citation.
-        if let Some(close) = close
-            && matches!(chars.get(close + 1), Some('(' | '['))
-        {
-            i = close + 1;
-            continue;
-        }
-        if let Some(close) = close
-            && !shielded(i, close + 1)
-        {
-            let inner: String = chars[i + 1..close].iter().collect();
-            if let Some(items) = group(&inner) {
-                out.push(Found {
-                    start: i,
-                    end: close + 1,
-                    items,
-                    bracketed: true,
-                });
-                i = close + 1;
-                continue;
-            }
-        }
-        if c == '@'
-            && i.checked_sub(1).is_none_or(|p| !chars[p].is_alphanumeric())
-            && let Some((key, len)) = key(&chars[i + 1..])
-            && !is_crossref(&key)
-            && !shielded(i, i + 1 + len)
-        {
-            out.push(Found {
-                start: i,
-                end: i + 1 + len,
-                items: vec![Item {
-                    key,
-                    ..Item::default()
-                }],
-                bracketed: false,
-            });
-            i += 1 + len;
-            continue;
-        }
-        i += 1;
-    }
-    out
+    let found = citations::find(text, spans).into_iter().map(|f| Found {
+        start: f.start,
+        end: f.end,
+        items: f.items.into_iter().map(item).collect(),
+        bracketed: f.bracketed,
+    });
+    found.collect()
 }
 
-/// The items of a bracketed citation group (`see @a, p. 4; -@b`), when every part cites a key.
-fn group(inner: &str) -> Option<Vec<Item>> {
-    inner
-        .split(';')
-        .map(|part| item(part).filter(|it| !is_crossref(&it.key)))
-        .collect()
-}
-
-/// A pandoc-crossref label (`@fig:x`, `@tbl:x`, `@eq:x`, `@sec:x`, `@lst:x`): not a citation.
-fn is_crossref(key: &str) -> bool {
-    ["fig:", "tbl:", "eq:", "sec:", "lst:"]
-        .iter()
-        .any(|p| key.starts_with(p))
-}
-
-fn item(part: &str) -> Option<Item> {
-    let chars: Vec<char> = part.chars().collect();
-    let at = (0..chars.len()).find(|&i| {
-        chars[i] == '@'
-            && i.checked_sub(1)
-                .is_none_or(|p| matches!(chars[p], ' ' | '-' | '\t'))
-    })?;
-    let (key, len) = key(&chars[at + 1..])?;
-    let year_only = at > 0 && chars[at - 1] == '-';
-    let prefix_end = if year_only { at - 1 } else { at };
-    let prefix: String = chars[..prefix_end].iter().collect();
-    let rest: String = chars[at + 1 + len..].iter().collect();
+fn item(from: citations::Item) -> Item {
     let mut it = Item {
-        key,
-        prefix: prefix.trim().to_owned(),
-        year_only,
+        key: from.key,
+        prefix: from.prefix,
+        year_only: from.year_only,
         ..Item::default()
     };
-    if let Some(after) = rest.trim_start().strip_prefix(',') {
+    if let Some(after) = from.rest.trim_start().strip_prefix(',') {
         match locator(after.trim()) {
             Some(l) => it.locator = Some(l),
             None => it.suffix = format!(", {}", after.trim()),
         }
-    } else if !rest.trim().is_empty() {
-        it.suffix = format!(" {}", rest.trim());
+    } else if !from.rest.trim().is_empty() {
+        it.suffix = format!(" {}", from.rest.trim());
     }
-    Some(it)
-}
-
-/// A citation key after `@`: `@{any key}`, or letters, digits and `_` with inner punctuation. Returns
-/// the key and how many chars it takes.
-fn key(chars: &[char]) -> Option<(String, usize)> {
-    if chars.first() == Some(&'{') {
-        let close = chars.iter().position(|&c| c == '}')?;
-        let key: String = chars[1..close].iter().collect();
-        return (!key.trim().is_empty()).then(|| (key.trim().to_owned(), close + 1));
-    }
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    if !chars.first().is_some_and(|&c| word(c)) {
-        return None;
-    }
-    let mut len = chars
-        .iter()
-        .position(|&c| !(word(c) || ":.#$%&-+?<>~/".contains(c)))
-        .unwrap_or(chars.len());
-    // Punctuation ends a key only when a word char follows it.
-    while len > 0 && !word(chars[len - 1]) {
-        len -= 1;
-    }
-    Some((chars[..len].iter().collect(), len))
+    it
 }
 
 /// A Pandoc locator: a term (`p.`, `chap.`, `sec.`…) and its value, or a bare number (a page).
@@ -579,6 +505,12 @@ mod tests {
             .collect()
     }
 
+    fn first(text: &str) -> Item {
+        let group = find(text, &[]).into_iter().next();
+        let item = group.and_then(|f| f.items.into_iter().next());
+        item.unwrap_or_default()
+    }
+
     #[test]
     fn finds_groups_prose_citations_and_their_parts() {
         let f = find(
@@ -604,15 +536,15 @@ mod tests {
     fn links_code_cross_references_and_text_in_brackets_are_not_citations() {
         assert!(find("[@a](https://x.org) [not @ a cite]", &[]).is_empty());
         assert!(find("See [@fig:gs] and @tbl:yield.", &[]).is_empty());
-        let spans = [feuillet_core::Span::new(0, 7, Mark::Code)];
+        let spans = [feuillet_core::Span::new(0, 7, feuillet_core::Mark::Code)];
         assert!(find("[@a] x", &spans).is_empty());
     }
 
     #[test]
     fn a_bare_number_is_a_page_and_other_text_is_a_suffix() {
-        let it = item("@a, 33-35").unwrap_or_default();
+        let it = first("[@a, 33-35]");
         assert_eq!(it.locator, Some((Locator::Page, "33-35".to_owned())));
-        let it = item("@a, and elsewhere").unwrap_or_default();
+        let it = first("[@a, and elsewhere]");
         assert_eq!(it.locator, None);
         assert_eq!(it.suffix, ", and elsewhere");
     }

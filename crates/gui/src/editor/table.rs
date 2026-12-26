@@ -19,7 +19,8 @@ use feuillet_core::{
 };
 
 use super::EditorView;
-use super::layout::{BlockText, Placed, shown};
+use super::cell_image::Room;
+use super::layout::{BlockText, Placed, look, shown};
 use super::parts::{self, Part};
 use crate::commands::{Command, EguiCommand as _};
 use crate::i18n::{mark, tr};
@@ -55,6 +56,8 @@ struct CellKey {
     preedit: Option<(usize, String)>,
     /// The size of its text, as bits.
     size: u32,
+    /// The room for its pictures, as bits, when it may have some.
+    pictures: Option<(u32, u32)>,
 }
 
 /// A cell's text on as few lines as it can be, and wrapped when its column is narrower.
@@ -89,11 +92,12 @@ const LONG_WORD: f32 = 9.0;
 type PlacedCell = (usize, CellKey, CellText);
 
 impl CellText {
-    /// Whether the formulas in it are drawn as they were when it was laid out.
-    fn is_current(&self, formulas: &super::math::Formulas) -> bool {
+    /// Whether the formulas in it are drawn as they were when it was laid out,
+    /// and its pictures are as large.
+    fn is_current(&self, text: &BlockText<'_>) -> bool {
         let wrapped = self.wrapped.iter().map(|(_, p)| p);
         let mut parts = std::iter::once(&self.natural).chain(wrapped);
-        parts.all(|p| p.math.is_current(formulas))
+        parts.all(|p| p.math.is_current(text.formulas) && p.pictures.is_current(text.pictures))
     }
 }
 
@@ -132,6 +136,12 @@ pub fn table_parts(
     let cols = grid.iter().map(Vec::len).max().unwrap_or(1).max(1);
     let align = |c: usize| t.aligns.get(c).copied().unwrap_or_default();
 
+    // Every column can hold a picture and the table still fits the page.
+    let room_of = |pad: f32| Room {
+        text: width,
+        cell: (width / cols as f32 - 2.0 * pad).floor().max(8.0),
+    };
+
     let mut tokens = text.tokens.clone();
     let mut placed = Vec::new();
     let mut needs = Vec::new();
@@ -140,6 +150,7 @@ pub fn table_parts(
         tokens.cell_pad = (text.tokens.cell_pad * room).round();
         let text = BlockText {
             tokens: &tokens,
+            picture_room: Some(room_of(tokens.cell_pad)),
             ..*text
         };
         (placed, needs) = measure(&text, t, &grid, cols, &old, &mut cells);
@@ -153,6 +164,7 @@ pub fn table_parts(
     let (caption, refs) = caption(text, t, width, 0.0);
     let text = &BlockText {
         tokens: &tokens,
+        picture_room: Some(room_of(tokens.cell_pad)),
         ..*text
     };
     let pad = tokens.cell_pad;
@@ -253,8 +265,16 @@ fn measure(
                     .filter(|(p, _)| inside(*p))
                     .map(|(p, s)| (p - cell.start, s.to_owned())),
                 size: text.tokens.body_size.to_bits(),
+                pictures: None,
             };
-            let current = |l: &&CellText| l.is_current(text.formulas);
+            let key = CellKey {
+                pictures: text
+                    .picture_room
+                    .filter(|_| key.text.contains("!["))
+                    .map(|r| (r.text.to_bits(), r.cell.to_bits())),
+                ..key
+            };
+            let current = |l: &&CellText| l.is_current(text);
             let laid = match cells.get(&key).or_else(|| old.get(&key)).filter(current) {
                 Some(l) => l.clone(),
                 None => natural(text, &key),
@@ -280,7 +300,7 @@ fn measure(
 fn numbered(t: &Token) -> bool {
     matches!(
         t,
-        Token::Ref { .. } | Token::Footnote { .. } | Token::Wiki(_)
+        Token::Ref { .. } | Token::Footnote { .. } | Token::Wiki(_) | Token::Cite { .. }
     )
 }
 
@@ -335,9 +355,12 @@ fn natural(text: &BlockText<'_>, key: &CellKey) -> CellText {
         let end = row.glyphs.last().map(|g| g.pos.x + g.advance_width);
         max = max.max(end.unwrap_or(first) - first);
     }
-    // A formula doesn't break.
+    // A formula doesn't break, and a picture isn't made smaller while there is room.
     for (_, fit, _) in &part.math.shown {
         min = min.max(fit.size.x);
+    }
+    for s in &part.pictures.shown {
+        min = min.max(s.rect.width());
     }
     CellText {
         natural: part,
@@ -455,7 +478,7 @@ fn caption(
     };
     let part = caption.part(0, block.char_len(), width, vec2(0.0, y));
     let shown_refs = part.map.atoms().iter().filter(|a| numbered(&a.token));
-    refs.extend(shown_refs.map(|a| (a.token.clone(), shown(&a.token, text.numbers))));
+    refs.extend(shown_refs.map(|a| (a.token.clone(), look(&a.token, text.numbers, text.targets))));
     (Some(part), refs)
 }
 

@@ -11,6 +11,7 @@ use feuillet_core::numbering::{Numbers, label_of};
 use feuillet_core::{Block, BlockId, BlockKind, Document, Mark, Pos, containers, spans, table};
 
 use super::callout::{Boxes, CalloutBox};
+use super::cell_image::Room;
 use super::code::code_parts;
 use super::footnote::notes_gap;
 use super::highlight;
@@ -24,6 +25,7 @@ use crate::fonts::Faces;
 use crate::theme::{Colours, Tokens};
 pub use feuillet_core::count::{Count, count_in};
 pub use feuillet_core::labels::shown;
+use feuillet_interop::bibliography::text_of;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Marker {
@@ -298,6 +300,7 @@ impl Layout {
                     && p.active == active
                     && p.quiet == quiet
                     && p.formulas_current(env.formulas)
+                    && p.parts.iter().all(|c| c.pictures.is_current(env.pictures))
                     && p.picture == picture
                     && p.refs
                         .iter()
@@ -332,6 +335,8 @@ impl Layout {
                     active,
                     highlight: &self.highlight,
                     formulas: env.formulas,
+                    pictures: env.pictures,
+                    picture_room: None,
                     quiet,
                 };
                 let (parts, height, table) = match &picture {
@@ -345,8 +350,11 @@ impl Layout {
                     .iter()
                     .flat_map(|p| p.map.atoms())
                     .filter(|a| {
-                        use Token::{Footnote, Ref, Wiki};
-                        matches!(a.token, Ref { .. } | Footnote { .. } | Wiki(_))
+                        use Token::{Cite, Footnote, Ref, Wiki};
+                        matches!(
+                            a.token,
+                            Ref { .. } | Footnote { .. } | Wiki(_) | Cite { .. }
+                        )
                     })
                     .map(|a| (a.token.clone(), look(&a.token, &self.numbers, &targets)))
                     .chain(table.iter().flat_map(|t| t.refs.iter().cloned()))
@@ -464,6 +472,9 @@ pub struct BlockText<'a> {
     /// Highlighted code, kept from one pass to the next.
     pub highlight: &'a RefCell<highlight::Cache>,
     pub formulas: &'a Formulas,
+    pub pictures: &'a Pictures,
+    /// In a table cell, which shows its pictures.
+    pub picture_room: Option<Room>,
     /// The formula being edited isn't finished: its error isn't shown.
     pub quiet: bool,
 }
@@ -578,11 +589,23 @@ impl BlockText<'_> {
                     if matches!(&f.token, Token::Wiki(w) if self.targets.missing(w)) {
                         tokens.missing_link(&mut format);
                     }
+                    if let Token::Cite { source } = &f.token {
+                        tokens.citation(&mut format, self.targets.cited(source));
+                    }
                     let count = if let Token::Math { tex, display } = &f.token {
                         let tex = (tex.as_str(), *display);
                         self.push_formula(&mut job, n, tex, format, width, &mut formulas)
+                    } else if let Some(count) =
+                        self.push_picture(&mut job, n, &f.token, &format, width, &mut formulas)
+                    {
+                        count
                     } else {
-                        let text = shown(&f.token, self.numbers);
+                        let text = match &f.token {
+                            Token::Cite { source } => {
+                                text_of(source, self.targets.cited(source)).to_owned()
+                            }
+                            t => shown(t, self.numbers),
+                        };
                         job.append(&text, 0.0, format);
                         text.chars().count()
                     };
@@ -620,9 +643,10 @@ impl BlockText<'_> {
 }
 
 /// What an inline element's look depends on besides its source.
-fn look(token: &Token, numbers: &Numbers, targets: &Targets<'_>) -> String {
+pub(super) fn look(token: &Token, numbers: &Numbers, targets: &Targets<'_>) -> String {
     match token {
         Token::Wiki(w) => targets.missing(w).to_string(),
+        Token::Cite { source } => format!("{:?}", targets.cited(source)),
         _ => shown(token, numbers),
     }
 }

@@ -1,6 +1,7 @@
 //! The page: the editor, how it is laid out in the window, and what keys and the mouse do in the text.
 //! Everything that changes the document goes through [`Editor`]'s commands.
 
+use feuillet_interop::bibliography::Bibliography;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -38,6 +39,8 @@ pub enum Request {
     Create(String),
     /// Ask for a picture, in place of the text typed between these places.
     Picture(Option<(Pos, Pos)>),
+    /// Ask for the document's bibliography.
+    Bibliography,
     /// Ask for the text of a footnote.
     Note(String),
     /// Put this on the clipboard.
@@ -106,6 +109,7 @@ pub struct Page {
     env: u64,
     index: Option<Arc<Index>>,
     path: Option<PathBuf>,
+    bibliography: Arc<Bibliography>,
     pub pictures: Pictures,
     /// The state of the pictures the blocks were laid out for.
     pictured: u64,
@@ -163,6 +167,7 @@ impl Page {
             env: 0,
             index: None,
             path: None,
+            bibliography: Arc::default(),
             pictures: Pictures::default(),
             pictured: 0,
             popup: None,
@@ -173,6 +178,19 @@ impl Page {
             current_match: None,
             drag: None,
         }
+    }
+
+    /// Tells the page about the document's bibliography, as of now.
+    pub(crate) fn set_bibliography(&mut self, now: &Arc<Bibliography>) {
+        if !Arc::ptr_eq(&self.bibliography, now) {
+            self.bibliography = Arc::clone(now);
+            self.env += 1;
+            self.update_popup();
+        }
+    }
+
+    pub(crate) fn bibliography(&self) -> &Bibliography {
+        &self.bibliography
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -300,6 +318,7 @@ impl Page {
             numbers: &self.numbers,
             missing: &missing,
             pictures: &self.pictures,
+            bibliography: &self.bibliography,
         };
         let sel = self.editor.selection();
         let mut rows: Vec<Row> = Vec::with_capacity(self.rows.len());
@@ -838,6 +857,7 @@ impl Page {
                 }
                 _ => self.say(tr("The caret isn't in a code block.")),
             },
+            Command::InsertCitation => self.insert_citation(now),
             Command::InsertImage => self.request = Some(Request::Picture(None)),
             Command::Footnote => match self.editor.insert_footnote(now) {
                 Some(at) => self.edit_note(at),

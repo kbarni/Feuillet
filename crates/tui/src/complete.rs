@@ -15,6 +15,9 @@ use feuillet_math::complete::{suggest, typed as typed_command};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
+use feuillet_core::citations;
+use feuillet_interop::bibliography::{self, Work};
+
 use crate::page::{Page, Request};
 
 /// Entries listed at most.
@@ -40,6 +43,8 @@ enum Choice {
     Source(String),
     /// The same, and the document of this name is created.
     Create(String),
+    /// A citation of the work with this key.
+    Cite(String),
     /// A command of a formula, and where in it the caret goes.
     Command(String, usize),
 }
@@ -77,8 +82,18 @@ pub fn ranked<T>(
     most: usize,
     text: impl Fn(&T) -> String,
 ) -> Vec<T> {
+    matching(all, query, most, AtomKind::Fuzzy, text)
+}
+
+fn matching<T>(
+    all: impl Iterator<Item = T>,
+    query: &str,
+    most: usize,
+    how: AtomKind,
+    text: impl Fn(&T) -> String,
+) -> Vec<T> {
     let ignore = CaseMatching::Ignore;
-    let pattern = Pattern::new(query, ignore, Normalization::Smart, AtomKind::Fuzzy);
+    let pattern = Pattern::new(query, ignore, Normalization::Smart, how);
     if pattern.atoms.is_empty() {
         return all.take(most).collect();
     }
@@ -376,9 +391,57 @@ impl Page {
             }
             source(text, format!("@{label}"), format!("@{label}"))
         });
-        ranked(entries, query, MAX_ENTRIES, |e| {
+        let mut entries = ranked(entries, query, MAX_ENTRIES, |e| {
             format!("{} {}", e.detail, e.label)
-        })
+        });
+        let works = self.works(query);
+        let at = self.popup.as_ref().map(|p| p.at);
+        let before = at.and_then(|at| Some(self.around(at, at)?.0));
+        if before.is_some_and(|b| citations::in_brackets(&b)) {
+            entries.splice(0..0, works);
+        } else {
+            entries.extend(works);
+        }
+        entries
+    }
+
+    /// The text of a block before `from` and after `to`.
+    fn around(&self, from: Pos, to: Pos) -> Option<(String, String)> {
+        let text = &self.editor.doc().get(from.block)?.text;
+        let before = text.chars().take(from.offset).collect();
+        Some((before, text.chars().skip(to.offset).collect()))
+    }
+
+    /// The works of the bibliography. Only what holds the typed text itself: `@word` may be no citation.
+    fn works(&self, query: &str) -> Vec<Entry> {
+        let works = self.bibliography().works().iter();
+        let how = AtomKind::Substring;
+        let found = matching(works, query, MAX_ENTRIES, how, |w| {
+            format!("{} {} {}", w.key, w.name(), w.title)
+        });
+        let entry = |w: &Work| Entry {
+            label: w.name(),
+            detail: format!("{} · @{}", w.title, w.key),
+            choice: Choice::Cite(w.key.clone()),
+        };
+        found.into_iter().map(entry).collect()
+    }
+
+    /// Starts a citation and lists the works; asks for the bibliography first when there is none.
+    pub(crate) fn insert_citation(&mut self, now: f64) {
+        if !bibliography::is_named(self.editor.doc()) {
+            self.request = Some(Request::Bibliography);
+            return;
+        }
+        if let Some(p) = self.bibliography().problems.first() {
+            self.notice = Some(feuillet_interop::problem_text(p));
+        }
+        if self.editor.begin_citation(now) {
+            self.after_edit();
+            self.open_popup("");
+        } else {
+            self.notice = Some(tr("A citation can't go here.").to_owned());
+        }
     }
 
     /// Keys for the open list. Returns whether the key was used.
@@ -455,6 +518,10 @@ impl Page {
                 return;
             }
             Choice::Source(s) => s,
+            Choice::Cite(key) => {
+                let (before, after) = self.around(from, to).unwrap_or_default();
+                citations::completed(&before, &after, &key)
+            }
             Choice::Create(name) => {
                 let source = format!("[[{name}]]");
                 self.request = Some(Request::Create(name));

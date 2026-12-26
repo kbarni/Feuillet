@@ -126,6 +126,35 @@ impl App {
             .set_links(self.links.index.as_ref(), path.as_deref());
     }
 
+    /// Keeps the citations up to date with the document and its bibliography, read in a thread.
+    pub(crate) fn update_citations(&mut self, ui: &Ui, now: f64) {
+        let path = self.path().map(Path::to_path_buf);
+        let dir = path.as_deref().and_then(Path::parent);
+        let (dir, library) = (dir.map(Path::to_path_buf), self.library_root());
+        let load = || -> feuillet_interop::bibliography::Load {
+            Box::new(move |name| {
+                let dir = dir.as_deref()?;
+                feuillet_interop::load_from(dir)(name).or_else(|| {
+                    let name = name.replace('%', "%25");
+                    let file = feuillet_store::attachments::locate(dir, library.as_deref(), &name)?;
+                    std::fs::read(file).ok()
+                })
+            })
+        };
+        let ctx = ui.ctx().clone();
+        let doc = self.view.editor.doc();
+        let next = self
+            .citations
+            .update(doc, path.as_deref(), now, load, move || {
+                ctx.request_repaint()
+            });
+        if let Some(next) = next {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(next));
+        }
+        self.view.set_bibliography(self.citations.current());
+    }
+
     /// Whether the library has been read (used by tests).
     pub fn is_indexed(&self) -> bool {
         self.links.index.as_ref().is_some_and(|i| i.complete)

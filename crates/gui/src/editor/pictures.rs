@@ -18,6 +18,7 @@ use feuillet_store::attachments;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use resvg::{tiny_skia, usvg};
 
+use super::cell_image;
 use crate::web::{self, Web};
 
 /// The longest side of a texture, in pixels: enough for the text column on a dense screen.
@@ -175,7 +176,7 @@ pub struct Pictures {
     /// Counts what changes the layout: a size known, a picture gone.
     rev: u64,
     /// The pictures of the document, as of a revision.
-    sources: Vec<(BlockId, Source)>,
+    sources: Vec<Source>,
     sources_rev: Option<u64>,
     /// A picture being resized: its width in percent of the text's.
     resizing: Option<(BlockId, f32)>,
@@ -343,29 +344,31 @@ impl Pictures {
         &mut self,
         ctx: &Context,
         doc: &feuillet_core::Document,
-        visible: &[BlockId],
+        visible: &HashSet<Source>,
         now: f64,
     ) {
         self.receive(ctx);
         if self.sources_rev != Some(doc.revision()) {
             self.sources_rev = Some(doc.revision());
+            let mut seen = HashSet::new();
             self.sources = doc
                 .blocks()
                 .iter()
-                .filter_map(|b| Some((b.id, Source::of(b)?)))
+                .flat_map(|b| Source::of(b).into_iter().chain(cell_image::sources(b)))
+                .filter(|s| seen.insert(s.clone()))
                 .collect();
         }
         if self.sources.is_empty() {
             return;
         }
         let mut shown = false;
-        for (block, source) in std::mem::take(&mut self.sources) {
-            let on_screen = visible.contains(&block);
+        for source in std::mem::take(&mut self.sources) {
+            let on_screen = visible.contains(&source);
             if let Ok(place) = self.place(&source) {
                 shown |= on_screen && matches!(place, Place::Files(_));
                 self.request(ctx, &source, place, on_screen, now);
             }
-            self.sources.push((block, source));
+            self.sources.push(source);
         }
         self.free_memory(now);
         if shown {

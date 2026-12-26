@@ -2260,3 +2260,21 @@ msgstr "Togli questo testo"
 
 msgid "Frames in the proportions of the pictures"
 msgstr "Cornici con le proporzioni delle immagini"
+
+msgid "Insert citation…"
+msgstr "Inserisci una citazione…"
+
+msgid "Choose a bibliography"
+msgstr "Scegli una bibliografia"
+
+msgid "Bibliographies"
+msgstr "Bibliografie"
+
+msgid "The bibliography must be in the document's folder or in the library."
+msgstr "La bibliografia deve trovarsi nella cartella del documento o nella biblioteca."
+
+msgid "A citation can't go here."
+msgstr "Qui non può andare una citazione."
+
+msgid "Not in the bibliography"
+msgstr "Non presente nella bibliografia"

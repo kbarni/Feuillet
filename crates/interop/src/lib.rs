@@ -5,7 +5,9 @@
 //! Export never changes the document. Import builds a new document and reports what it couldn't bring
 //! over, so the UI can say so instead of dropping it silently.
 
+pub mod bibliography;
 mod brand;
+mod cells;
 mod cite;
 mod epub;
 mod equations;

@@ -117,6 +117,8 @@ pub struct App {
     pub(crate) overlay: Option<Overlay>,
     pub(crate) find: Option<FindBar>,
     pub(crate) links: Links,
+    /// The open document's bibliography.
+    pub(crate) citations: feuillet_interop::bibliography::Reader,
     pub(crate) spelling: Spelling,
     pub(crate) assistant: Assistant,
     pub(crate) wake: Wake,
@@ -175,6 +177,7 @@ impl App {
             overlay: None,
             find: None,
             links: Links::default(),
+            citations: Default::default(),
             spelling: Spelling::default(),
             assistant: Assistant::default(),
             wake: Wake::default(),
@@ -339,6 +342,7 @@ impl App {
         }
         let woken = self.wake.take();
         self.update_links(Some(now));
+        self.update_citations(now);
         self.update_spelling();
         let framed = self.update_pictures(now);
         let listed = self.update_lists();
@@ -530,6 +534,7 @@ impl App {
                 self.create_linked(&name);
             }
             Some(Request::Picture(typed)) => self.ask_picture(typed),
+            Some(Request::Bibliography) => self.ask_bibliography(),
             Some(Request::Note(label)) => self.ask_note(&label),
             Some(Request::Copy(text)) => {
                 self.clipboard.copy(text);

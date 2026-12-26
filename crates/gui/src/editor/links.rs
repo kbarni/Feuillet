@@ -10,9 +10,11 @@ use std::sync::Arc;
 
 use egui::{Pos2, Rect, Role, Sense, Ui, WidgetInfo};
 use feuillet_core::anchors::{self, anchors};
+use feuillet_core::citations;
 use feuillet_core::inline::{self, Token, Wiki};
 use feuillet_core::numbering::label_of;
 use feuillet_core::{BlockId, Document, Pos, Selection};
+use feuillet_interop::bibliography::{Bibliography, Shown, text_of};
 use feuillet_store::Index;
 use feuillet_store::index::{Doc, is_attachment};
 
@@ -36,6 +38,7 @@ pub enum Request {
 pub struct Links {
     index: Option<Arc<Index>>,
     path: Option<PathBuf>,
+    bibliography: Arc<Bibliography>,
     /// Counts changes, so the layout knows when to look again.
     rev: u64,
 }
@@ -51,6 +54,10 @@ impl Links {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    pub fn bibliography(&self) -> &Bibliography {
+        &self.bibliography
     }
 
     /// The document `target` names, and whether it is the open one.
@@ -76,6 +83,11 @@ impl<'a> Targets<'a> {
             doc,
             own: OnceCell::new(),
         }
+    }
+
+    /// What the citation written `source` shows, when the bibliography says.
+    pub fn cited(&self, source: &str) -> Option<&'a Shown> {
+        self.links.bibliography.shown(source)
     }
 
     fn own_has(&self, anchor: &str) -> bool {
@@ -120,8 +132,17 @@ impl EditorView {
             self.links = Links {
                 index: index.cloned(),
                 path: path.map(Path::to_path_buf),
+                bibliography: Arc::clone(&self.links.bibliography),
                 rev: self.links.rev + 1,
             };
+        }
+    }
+
+    /// Tells the view about the document's bibliography, as of now.
+    pub fn set_bibliography(&mut self, now: &Arc<Bibliography>) {
+        if !Arc::ptr_eq(&self.links.bibliography, now) {
+            self.links.bibliography = Arc::clone(now);
+            self.links.rev += 1;
         }
     }
 
@@ -168,8 +189,10 @@ impl EditorView {
     fn link_token(&self, pos: Pos) -> Option<inline::Found> {
         let b = self.editor.doc().get(pos.block)?;
         inline::tokens(b).into_iter().find(|f| {
-            matches!(f.token, Token::Wiki(_) | Token::Ref { .. })
-                && f.start <= pos.offset
+            matches!(
+                f.token,
+                Token::Wiki(_) | Token::Ref { .. } | Token::Cite { .. }
+            ) && f.start <= pos.offset
                 && pos.offset <= f.end
         })
     }
@@ -263,6 +286,12 @@ impl EditorView {
         let Some((_, f)) = self.link_under(at) else {
             return;
         };
+        if let Token::Cite { source } = &f.token {
+            if let Some(tip) = self.works_cited(source) {
+                response.clone().on_hover_text_at_pointer(tip);
+            }
+            return;
+        }
         if ui.input(|i| i.modifiers.command) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -288,7 +317,24 @@ impl EditorView {
         response.clone().on_hover_text_at_pointer(tip);
     }
 
-    /// The links of a visible block as nodes for assistive technology, with whether they lead anywhere.
+    /// The works a citation is about, a line for each; `None` for what isn't known to be a citation.
+    fn works_cited(&self, source: &str) -> Option<String> {
+        let bibliography = self.links.bibliography();
+        bibliography.shown(source)?;
+        let lines = citations::find(source, &[])
+            .into_iter()
+            .flat_map(|f| f.items)
+            .map(|item| {
+                let work = bibliography.works().iter().find(|w| w.key == item.key);
+                match work {
+                    Some(w) => format!("{} {}", w.name(), w.title).trim().to_owned(),
+                    None => format!("{}: {}", tr("Not in the bibliography"), item.key),
+                }
+            });
+        Some(lines.collect::<Vec<_>>().join("\n"))
+    }
+
+    /// The links and citations of a visible block as nodes for assistive technology, with whether they lead anywhere.
     pub(super) fn expose_links(&self, ui: &Ui, editor: egui::Id, index: usize) {
         let (Some(b), Some(p)) = (
             self.editor.doc().blocks().get(index),
@@ -299,7 +345,19 @@ impl EditorView {
         let targets = Targets::new(&self.links, self.editor.doc());
         let corner = pos2_of(p) + self.origin.to_vec2();
         for f in inline::tokens(b) {
-            let Token::Wiki(w) = &f.token else { continue };
+            let name = match &f.token {
+                Token::Wiki(w) if targets.missing(w) => {
+                    format!("{} ({})", w.shown(), tr("target missing"))
+                }
+                Token::Wiki(w) => w.shown(),
+                Token::Cite { source } => match (targets.cited(source), self.works_cited(source)) {
+                    (Some(shown), Some(works)) => {
+                        format!("{} ({works})", text_of(source, Some(shown)))
+                    }
+                    _ => continue,
+                },
+                _ => continue,
+            };
             let part = &p.parts[parts::part_of(&p.parts, f.start)];
             let rect = parts::selection_rects(part, f.start, f.end, None)
                 .into_iter()
@@ -309,11 +367,6 @@ impl EditorView {
             }
             let node = editor.with(("link", b.id.0, f.start));
             let r = ui.interact(rect.translate(corner.to_vec2()), node, Sense::hover());
-            let name = if targets.missing(w) {
-                format!("{} ({})", w.shown(), tr("target missing"))
-            } else {
-                w.shown()
-            };
             r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &name));
         }
     }

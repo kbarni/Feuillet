@@ -4,6 +4,7 @@
 //! final form, and show the source when the caret is on them.
 
 use crate::attrs::Attrs;
+use crate::citations;
 use crate::model::{Block, BlockKind};
 use crate::spans::{Mark, Span};
 
@@ -23,6 +24,9 @@ pub enum Token {
     },
     /// `@fig:x`, `@tbl:x`, `@eq:x` or `@sec:x`; `label` is without the `@`.
     Ref { label: String },
+    /// `[@smith2020, p. 4]`, or `@smith2020` in prose: `source` is all of it. Front ends show it as
+    /// written unless the bibliography has it.
+    Cite { source: String },
     /// Attributes at the end of a heading: `{#sec:intro}`.
     Attrs(Attrs),
     /// ` ^id` at the end of a paragraph or list item: the name links to the block use.
@@ -140,6 +144,13 @@ pub fn tokens_in(kind: &BlockKind, text: &str, spans: &[Span]) -> Vec<Found> {
             i += 1;
         }
     }
+    out.extend(citations::find(text, spans).into_iter().map(|c| Found {
+        start: c.start,
+        end: c.end,
+        token: Token::Cite {
+            source: chars[c.start..c.end].iter().collect(),
+        },
+    }));
     if matches!(kind, BlockKind::Heading(_))
         && let Some((head, attrs)) = Attrs::split_trailing(text)
     {
@@ -349,7 +360,8 @@ mod tests {
     fn references_end_before_punctuation_and_need_a_known_kind() {
         let got = found("Voir @fig:gs-1. Et a@fig:x, @smith2020 ou (@eq:m).", &[]);
         let sources: Vec<&str> = got.iter().map(|(s, _)| s.as_str()).collect();
-        assert_eq!(sources, ["@fig:gs-1", "@eq:m"]);
+        assert_eq!(sources, ["@fig:gs-1", "@smith2020", "@eq:m"]);
+        assert!(matches!(got[1].1, Token::Cite { .. }), "{got:?}");
     }
 
     #[test]

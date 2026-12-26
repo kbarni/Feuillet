@@ -3,6 +3,7 @@
 //! [`feuillet_core::Editor`] commands only (CLAUDE.md, rule 12).
 
 mod callout;
+mod cell_image;
 mod code;
 mod complete;
 mod find;
@@ -295,7 +296,7 @@ impl EditorView {
                 let left = ((full_w - width) / 2.0).max(tokens.page_margin.min(full_w / 2.0));
 
                 let page = viewport.translate(vec2(0.0, -tokens.page_margin));
-                let in_view = self.pictures_in_view(page);
+                let in_view = self.sources_in_view(page);
                 self.pictures
                     .update(ui.ctx(), self.editor.doc(), &in_view, now);
                 self.relayout(ui, width, tokens);
@@ -495,6 +496,7 @@ impl EditorView {
         match cmd {
             Command::Link => self.open_link_editor(),
             Command::EquationLabel => self.open_label_editor(),
+            Command::InsertCitation => self.insert_citation(now),
             Command::InsertImage => self.insert_image_dialog(now),
             Command::ImageProperties => self.open_image_properties(),
             Command::Table(_) | Command::TableMenu if !self.in_table() => self.not_in_table(),
@@ -1584,6 +1586,7 @@ impl EditorView {
                 _ => {}
             });
             self.expose_formulas(&mut a11y, node, p, at);
+            self.expose_cell_pictures(&mut a11y, node, p, at);
             if let Some(t) = &p.table {
                 self.expose_table(&mut a11y, id, p, t, (top, bottom));
                 continue;
@@ -1731,6 +1734,8 @@ impl EditorView {
                     None => painter.galley(at + p.at, galley, tokens.text),
                 }
                 math::paint(painter, at + p.at, p, aside, tokens);
+                let range = sel.range_in_block(doc, i).map(|(a, z, _)| (a, z));
+                self.paint_cell_pictures(&faded, p, at, range, tokens);
             }
             self.paint_misspelled(painter, b, at, tokens);
         }

@@ -63,6 +63,18 @@ impl Desk {
         }
     }
 
+    /// The bibliography the user chooses.
+    pub(super) fn pick_bibliography(&self, start: &Path) -> Option<PathBuf> {
+        match self {
+            Desk::System => rfd::FileDialog::new()
+                .set_title(tr("Choose a bibliography"))
+                .add_filter(tr("Bibliographies"), &["bib", "yml", "yaml"])
+                .set_directory(start)
+                .pick_file(),
+            _ => self.pick(Some(start)).into_iter().next(),
+        }
+    }
+
     /// Files copied in the file manager.
     fn copied(&self) -> Vec<PathBuf> {
         match self {
@@ -151,8 +163,11 @@ fn align_of(attrs: &Attrs) -> Align {
 
 /// `![[plan.png|300]]`: Obsidian's width in pixels.
 fn embed_attrs(b: &Block) -> Attrs {
+    alias_attrs(pictures::embed(b).and_then(|w| w.alias).as_deref())
+}
+
+pub(super) fn alias_attrs(alias: Option<&str>) -> Attrs {
     let mut attrs = Attrs::default();
-    let alias = pictures::embed(b).and_then(|w| w.alias);
     if let Some(n) = alias.and_then(|a| a.split('x').next()?.parse::<u32>().ok()) {
         attrs.set("width", Some(&n.to_string()));
     }
@@ -161,7 +176,12 @@ fn embed_attrs(b: &Block) -> Attrs {
 
 /// A picture's size on the page: what its attributes say, its own size otherwise, never wider than the
 /// text.
-fn shown_size(attrs: &Attrs, resized: Option<f32>, natural: Vec2, text_width: f32) -> Vec2 {
+pub(super) fn shown_size(
+    attrs: &Attrs,
+    resized: Option<f32>,
+    natural: Vec2,
+    text_width: f32,
+) -> Vec2 {
     let natural = natural.max(Vec2::splat(1.0));
     let given = |key| attrs.get(key).and_then(|v| length(v, text_width));
     let size = match (resized.or(given("width")), given("height")) {
@@ -856,7 +876,16 @@ impl EditorView {
         blocks
     }
 
+    /// Puts pictures at the caret: in the text of a table's cell, as blocks elsewhere.
     fn insert_images(&mut self, blocks: Vec<NewBlock>, now: f64) {
+        if self.in_table() {
+            self.insert_in_cell(&blocks, now);
+        } else {
+            self.insert_image_blocks(blocks, now);
+        }
+    }
+
+    fn insert_image_blocks(&mut self, blocks: Vec<NewBlock>, now: f64) {
         for b in blocks {
             self.editor.insert_block(b, now);
             self.after_edit();
@@ -905,6 +934,12 @@ impl EditorView {
                 head: to,
             });
             self.editor.delete_selection(now);
+        } else if self.in_table() {
+            self.editor.set_selection(Selection {
+                anchor: from,
+                head: to,
+            });
+            self.insert_in_cell(&blocks, now);
         } else {
             let first = BlockAction::Insert(blocks.remove(0));
             self.editor.convert_typed(from, to, first, now);
@@ -989,7 +1024,7 @@ impl EditorView {
             let end = self.editor.doc().get(id).map_or(0, Block::char_len);
             self.editor
                 .set_selection(Selection::caret(Pos::new(id, end)));
-            self.insert_images(blocks, now);
+            self.insert_image_blocks(blocks, now);
             self.refocus = true;
         }
     }

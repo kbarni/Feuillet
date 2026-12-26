@@ -2,6 +2,7 @@
 
 mod assistant;
 mod blocks;
+mod citations;
 mod containers;
 mod editing;
 mod files;

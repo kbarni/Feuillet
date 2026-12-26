@@ -2,6 +2,11 @@
 //! headings and named blocks of one, `@` the figures, tables, equations and sections of this document.
 //! Keys as in the `/` menu: arrows move, Enter or Tab chooses, Escape closes.
 
+use feuillet_core::citations;
+use feuillet_core::props::Value;
+use feuillet_interop::bibliography::{self, Work};
+use feuillet_store::relink::between;
+use std::path::Path;
 use std::sync::Arc;
 
 use egui::{Area, Frame, Key, Modifiers, Order, RichText, Ui, vec2};
@@ -48,6 +53,8 @@ pub(super) struct Item {
     source: String,
     /// The document to create, named so.
     create: Option<String>,
+    /// The key of the work it cites, instead of `source`.
+    cite: Option<String>,
 }
 
 /// What the entries were made for: the query, the state of the library, the revision of the document.
@@ -67,12 +74,16 @@ pub(super) struct Complete {
 
 /// The entries matching `query`, best first; all in order for an empty query. `text` is what is searched.
 fn ranked<T>(all: impl Iterator<Item = T>, query: &str, text: impl Fn(&T) -> String) -> Vec<T> {
-    let pattern = Pattern::new(
-        query,
-        CaseMatching::Ignore,
-        Normalization::Smart,
-        AtomKind::Fuzzy,
-    );
+    matching(all, query, AtomKind::Fuzzy, text)
+}
+
+fn matching<T>(
+    all: impl Iterator<Item = T>,
+    query: &str,
+    how: AtomKind,
+    text: impl Fn(&T) -> String,
+) -> Vec<T> {
+    let pattern = Pattern::new(query, CaseMatching::Ignore, Normalization::Smart, how);
     if pattern.atoms.is_empty() {
         return all.take(MAX_ITEMS).collect();
     }
@@ -237,6 +248,7 @@ impl EditorView {
                 detail: detail.join(" · "),
                 source: format!("[[{}]]", index.link_name(&d.path, from)?),
                 create: None,
+                cite: None,
             })
         })
         .collect();
@@ -251,6 +263,7 @@ impl EditorView {
                 detail: tr("new document").to_owned(),
                 source: format!("[[{name}]]"),
                 create: Some(name.to_owned()),
+                cite: None,
             });
         }
         items
@@ -302,6 +315,7 @@ impl EditorView {
                     detail,
                     source: format!("[[{}#{name}]]", target.trim()),
                     create: None,
+                    cite: None,
                 })
             });
         ranked(items, query, |i| format!("{} {}", i.label, i.detail))
@@ -332,9 +346,84 @@ impl EditorView {
                 detail: format!("@{label}"),
                 source: format!("@{label}"),
                 create: None,
+                cite: None,
             }
         });
-        ranked(items, query, |i| format!("{} {}", i.detail, i.label))
+        let mut items = ranked(items, query, |i| format!("{} {}", i.detail, i.label));
+        let works = self.works(query);
+        let at = self.complete.as_ref().map(|c| c.at);
+        let before = at.and_then(|at| Some(self.around(at, at)?.0));
+        if before.is_some_and(|b| citations::in_brackets(&b)) {
+            items.splice(0..0, works);
+        } else {
+            items.extend(works);
+        }
+        items
+    }
+
+    /// The text of a block before `from` and after `to`.
+    fn around(&self, from: Pos, to: Pos) -> Option<(String, String)> {
+        let text = &self.editor.doc().get(from.block)?.text;
+        let before = text.chars().take(from.offset).collect();
+        Some((before, text.chars().skip(to.offset).collect()))
+    }
+
+    /// The works of the bibliography. Only what holds the typed text itself: `@word` may be no citation.
+    fn works(&self, query: &str) -> Vec<Item> {
+        let works = self.links.bibliography().works().iter();
+        let found = matching(works, query, AtomKind::Substring, |w| {
+            format!("{} {} {}", w.key, w.name(), w.title)
+        });
+        let item = |w: &Work| Item {
+            label: w.name(),
+            detail: format!("{} · @{}", w.title, w.key),
+            source: String::new(),
+            create: None,
+            cite: Some(w.key.clone()),
+        };
+        found.into_iter().map(item).collect()
+    }
+
+    /// *Insert citation…*: asks for the bibliography when the document names none, then lists its works.
+    pub(super) fn insert_citation(&mut self, now: f64) {
+        if !bibliography::is_named(self.editor.doc()) && !self.choose_bibliography(now) {
+            return;
+        }
+        if let Some(p) = self.links.bibliography().problems.first() {
+            self.notice = Some(feuillet_interop::problem_text(p));
+        }
+        if self.editor.begin_citation(now) {
+            self.after_edit();
+            self.update_completion();
+        } else {
+            self.notice = Some(tr("A citation can't go here.").to_owned());
+        }
+        self.refocus = true;
+    }
+
+    /// Returns whether the document names a bibliography now.
+    fn choose_bibliography(&mut self, now: f64) -> bool {
+        let Some(dir) = self.pictures.dir().map(Path::to_path_buf) else {
+            self.notice = Some(tr("This document has no file yet.").to_owned());
+            return false;
+        };
+        let Some(file) = self.desk.pick_bibliography(&dir) else {
+            return false;
+        };
+        let library = self.links.index().map(|i| i.root().to_path_buf());
+        let inside = file.starts_with(&dir) || library.is_some_and(|l| file.starts_with(l));
+        let Some(name) = between(&dir, &file).filter(|_| inside) else {
+            let text = tr("The bibliography must be in the document's folder or in the library.");
+            self.notice = Some(text.to_owned());
+            return false;
+        };
+        let set = self
+            .editor
+            .set_property("bibliography", &Value::Text(name), now);
+        if let Err(e) = &set {
+            self.notice = Some(e.to_string());
+        }
+        set.is_ok()
     }
 
     /// Keys for the open list. Returns true when the key was used.
@@ -389,6 +478,10 @@ impl EditorView {
         let mut from = c.at;
         let mut to = self.editor.selection().head;
         let mut source = item.source.clone();
+        if let Some(key) = &item.cite {
+            let (before, after) = self.around(from, to).unwrap_or_default();
+            source = citations::completed(&before, &after, key);
+        }
         if c.kind == Kind::Link
             && let Some(b) = self.editor.doc().get(from.block)
         {

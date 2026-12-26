@@ -111,3 +111,49 @@ fn pictures_load_from_the_document_folder_only() -> Res {
     assert_eq!(page.matches("<img ").count(), 2);
     Ok(())
 }
+
+const IN_TABLE: &str = "| Nom | Image |\n|---|---|\n| Une | avant ![coupe $x$](attachments/fig.png){width=90%} après |\n\
+                        | Deux | ![absente](attachments/nope.png){width=3cm} |\n";
+
+#[test]
+fn a_picture_in_a_table_cell_goes_in_every_format() -> Res {
+    let doc = feuillet_md::read(IN_TABLE);
+    let holds = |bytes: &[u8], what: &[u8]| bytes.windows(what.len()).any(|w| w == what);
+    for format in [Format::Docx, Format::Odt, Format::Epub] {
+        // File names in a ZIP are as they are.
+        let with = export(&doc, format, &fig)?.bytes;
+        let without = export(&doc, format, &no_images)?.bytes;
+        assert!(holds(&with, b".png"), "{format:?}");
+        assert!(!holds(&without, b".png"), "{format:?}");
+    }
+    let (page, absent) = html(IN_TABLE, &fig)?;
+    assert_eq!((page.matches("<img ").count(), absent), (1, 1));
+    assert!(page.contains("avant") && page.contains("après") && page.contains("absente"));
+    assert!(!page.contains("width=90%") && !page.contains("width=3cm"));
+    let tex = String::from_utf8(export(&doc, Format::Latex, &fig)?.bytes)?;
+    assert!(tex.contains("\\includegraphics") && tex.contains("attachments/fig.png"));
+    let pdf = export(&doc, Format::Pdf, &fig)?.bytes;
+    let without = export(&doc, Format::Pdf, &no_images)?.bytes;
+    assert!(holds(&pdf, b"/Subtype/Image") && !holds(&without, b"/Subtype/Image"));
+    Ok(())
+}
+
+#[test]
+fn pictures_in_a_table_leave_room_for_the_other_columns() -> Res {
+    let width = |cols: usize| -> Res<f32> {
+        let cell = "![x](attachments/fig.png){width=100%} |";
+        let md = format!(
+            "|{}\n|{}\n|{}\n",
+            " a |".repeat(cols),
+            "---|".repeat(cols),
+            cell.repeat(cols)
+        );
+        let (page, _) = html(&md, &fig)?;
+        assert_eq!(page.matches("<img ").count(), cols);
+        let at = page.find(" width=\"").ok_or("no width")? + 8;
+        Ok(page[at..].split('"').next().unwrap_or("").parse::<f32>()?)
+    };
+    let (one, four) = (width(1)?, width(4)?);
+    assert!(four * 4.0 <= one, "{one} {four}");
+    Ok(())
+}

@@ -10,6 +10,7 @@ use feuillet_core::labels::shown;
 use feuillet_core::numbering::{Numbers, label_of};
 use feuillet_core::table::{self, Align, CELL_BREAK, Table};
 use feuillet_core::{Block, BlockKind, Family, Mark, code};
+use feuillet_interop::bibliography::{Bibliography, Shown, text_of};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
@@ -200,6 +201,10 @@ fn glyphs(b: &Block, base: Look, place: &Place, page: &Shared<'_>) -> Vec<Glyph>
         if f.start < done || revealed(&f) {
             continue;
         }
+        if matches!(&f.token, Token::Cite { source } if page.bibliography.shown(source).is_none()) {
+            // The text as it is, with its own marks.
+            continue;
+        }
         plain(&mut out, done..f.start);
         let mut look = base;
         for s in b
@@ -221,6 +226,19 @@ fn glyphs(b: &Block, base: Look, place: &Place, page: &Shared<'_>) -> Vec<Glyph>
             Token::Wiki(w) if (page.missing)(w) => Look::MISSING,
             Token::Ref { label } if page.numbers.target(label).is_none() => Look::MISSING,
             Token::Wiki(_) | Token::Ref { .. } => Look::LINK,
+            Token::Cite { source } => {
+                let shown = page.bibliography.shown(source);
+                text = text_of(source, shown).to_owned();
+                match shown {
+                    Some(Shown::Text(_)) => Look::LINK,
+                    Some(Shown::Raised(_)) => {
+                        text = format!("[{text}]");
+                        Look::NOTE_NUMBER
+                    }
+                    Some(Shown::Unknown) => Look::MISSING,
+                    None => base,
+                }
+            }
             Token::Image { .. } | Token::Attrs(_) | Token::BlockId(_) => Look::WEAK,
         };
         push_glyphs(&mut out, &text, |_, _| (f.start, f.end, look));
@@ -298,6 +316,8 @@ pub struct Shared<'a> {
     pub missing: &'a dyn Fn(&Wiki) -> bool,
     /// The frames of the pictures.
     pub pictures: &'a Pictures,
+    /// What the citations show.
+    pub bibliography: &'a Bibliography,
 }
 
 /// The name of a callout's kind: "Warning".
@@ -706,6 +726,7 @@ mod tests {
             numbers: &numbers,
             missing: &|_| false,
             pictures: &Pictures::default(),
+            bibliography: &Bibliography::default(),
         };
         let lines = lay_out(&doc.blocks()[0], &place, &page);
         (doc, lines)

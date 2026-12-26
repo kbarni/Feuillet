@@ -13,6 +13,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use feuillet_core::{BlockId, BlockKind, Pos, Selection};
 use feuillet_gui::app::App;
+use feuillet_gui::commands::Command;
 use feuillet_gui::editor::Desk;
 use feuillet_gui::web::Web;
 use feuillet_interop::Format;
@@ -435,5 +436,85 @@ fn a_file_that_is_not_a_picture_or_not_there_leaves_a_message() -> Res {
         h.state().view.editor.doc().blocks()[2].kind,
         BlockKind::Image { .. }
     ));
+    Ok(())
+}
+
+/// The pictures a screen reader finds in cells, which are where they are drawn.
+fn in_cells(h: &Harness<'_, App>) -> Vec<egui::Rect> {
+    let all = h.query_all_by_role(Role::Image);
+    all.map(|n| n.rect()).collect()
+}
+
+#[test]
+fn a_table_shows_the_pictures_of_its_cells_inside_their_columns() -> Res {
+    let dir = tempfile::tempdir()?;
+    picture(&dir.path().join("large.png"), 3000, 1500)?;
+    picture(&dir.path().join("attachments/petite.png"), 60, 30)?;
+    let text = "Avant.\n\n\
+                | A                 | B                |\n\
+                |-------------------|------------------|\n\
+                | ![Vue](large.png) | ![[petite.png]]  |\n\
+                | x                 | ![C](absent.png) |\n\n\
+                Après.\n";
+    let mut h = open(dir.path(), text)?;
+    let found = in_cells(&h);
+    assert_eq!(found.len(), 2, "the missing one is its description");
+    let (large, small) = (found[0], found[1]);
+    assert!((large.width() - 2.0 * large.height()).abs() < 1.0);
+    assert_eq!(small.size().round(), egui::vec2(60.0, 30.0));
+    assert!(large.right() < small.left(), "each in its column");
+    let below = h.state().view.screen_pos(Pos::new(id(&h, 2), 0));
+    assert!(below.is_some_and(|p| p.y > large.bottom()));
+    h.get_by_label("Vue");
+    // The caret on a picture shows its source, to edit it.
+    let doc = h.state().view.editor.doc();
+    let at = doc.blocks()[1].text.find("large").ok_or("no picture")?;
+    caret(&mut h, 1, at);
+    assert_eq!(in_cells(&h).len(), 1);
+    // A file that arrives is shown.
+    caret(&mut h, 0, 0);
+    picture(&dir.path().join("absent.png"), 20, 20)?;
+    h.state_mut().view.editor.insert_text("!", 0.0);
+    for _ in 0..200 {
+        settle(&mut h);
+        if in_cells(&h).len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(in_cells(&h).len(), 3);
+    Ok(())
+}
+
+#[test]
+fn a_picture_inserted_in_a_cell_stays_in_it() -> Res {
+    let dir = tempfile::tempdir()?;
+    let text = "| A  | B |\n|----|---|\n| un |   |\n";
+    let source = tempfile::tempdir()?;
+    let file = source.path().join("mon plan.png");
+    picture(&file, 60, 30)?;
+    let mut h = open(dir.path(), text)?;
+    let other = source.path().join("autre.png");
+    picture(&other, 20, 20)?;
+    pick(&mut h, &[file, other], &[]);
+    let end = h.state().view.editor.doc().blocks()[0].char_len();
+    caret(&mut h, 0, end);
+    let ctx = h.ctx.clone();
+    let view = &mut h.state_mut().view;
+    view.run_command(&ctx, Command::InsertImage, 0.0);
+    settle(&mut h);
+    let now = written(&h);
+    assert_eq!(now.lines().count(), text.lines().count(), "{now}");
+    let row = now.lines().last().unwrap_or_default();
+    assert!(
+        row.starts_with("| un ") && row.contains("](") && row.contains("plan"),
+        "{now}"
+    );
+    caret(&mut h, 0, 0);
+    settle(&mut h);
+    assert_eq!(in_cells(&h).len(), 2, "{now}");
+    while h.state().view.editor.can_undo() {
+        h.state_mut().view.editor.undo();
+    }
+    assert_eq!(written(&h), text);
     Ok(())
 }

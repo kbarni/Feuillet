@@ -177,7 +177,7 @@ impl Place<'_> {
 }
 
 /// The relative path from the folder `dir` to `file`, with `/` on every system.
-fn between(dir: &Path, file: &Path) -> Option<String> {
+pub fn between(dir: &Path, file: &Path) -> Option<String> {
     let shared = dir.components().zip(file.components());
     let shared = shared.take_while(|(a, b)| a == b).count();
     if shared == 0 {

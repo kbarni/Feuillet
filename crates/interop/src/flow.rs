@@ -63,7 +63,9 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
     let mut lists = Lists::default();
     let mut problems = Vec::new();
     let mut cited = cite::cite(doc, load, &mut problems);
-    let mut missing = 0;
+    let cells = std::mem::take(&mut refs.cells);
+    sources.extend(cells.sources());
+    let mut missing = cells.missing;
     for (i, b) in doc.blocks().iter().enumerate() {
         let from = blocks.len();
         if cited.refs_at == Some(i) {
@@ -187,6 +189,7 @@ pub(crate) fn build(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> B
         blocks,
         meta: meta_of(doc.front_matter.as_deref()),
     };
+    cells.place(&mut flow);
     math::place(&mut flow, &formulas);
     Built {
         flow,
@@ -289,21 +292,25 @@ fn merge(base: &Fmt, add: &Fmt) -> Fmt {
 }
 
 /// An image of a block's text: chars `start..end` hold its source and its attributes.
-struct Picture {
-    start: usize,
-    end: usize,
-    alt: String,
+pub(crate) struct Picture {
+    pub start: usize,
+    pub end: usize,
+    pub alt: String,
     /// The path (or URL) the document gives.
-    dest: String,
+    pub dest: String,
     /// The picture, or `None` when it couldn't be loaded.
-    img: Option<craft_flow::Img>,
+    pub img: Option<craft_flow::Img>,
     /// The image (with blanks around it) is the whole text.
     alone: bool,
 }
 
 /// The images of a block's text: `Raw` spans that are exactly one image, with the attribute block
 /// right after them.
-fn pictures(text: &str, marks: &[Span], load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Vec<Picture> {
+pub(crate) fn pictures(
+    text: &str,
+    marks: &[Span],
+    load: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Vec<Picture> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     for s in marks.iter().filter(|s| s.mark == Mark::Raw) {

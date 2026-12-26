@@ -17,6 +17,7 @@ use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
 use feuillet_md::write_blocks;
 
 use crate::Problem;
+use crate::cells::Cells;
 
 /// Footnote `n` stands in the text as this char plus `n` (private use, plane 15) until the paragraphs are
 /// built: a char goes through every Markdown reader and mark untouched.
@@ -47,6 +48,8 @@ pub struct Prepared {
     places: Vec<Place>,
     notes: Vec<Vec<FBlock>>,
     unknown: Vec<String>,
+    /// The pictures in tables.
+    pub cells: Cells,
 }
 
 pub fn prepare(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Prepared {
@@ -68,6 +71,7 @@ pub fn prepare(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Prepar
         out: Vec::new(),
         places: Vec::new(),
         unknown: Vec::new(),
+        cells: Cells::default(),
     };
     w.run(0..blocks.len(), &Ctx::default());
     w.write_notes();
@@ -79,6 +83,7 @@ pub fn prepare(doc: &Document, load: &dyn Fn(&str) -> Option<Vec<u8>>) -> Prepar
         places: w.places,
         notes,
         unknown: w.unknown,
+        cells: w.cells,
     }
 }
 
@@ -216,6 +221,7 @@ struct Writer<'a> {
     out: Vec<NewBlock>,
     places: Vec<Place>,
     unknown: Vec<String>,
+    cells: Cells,
 }
 
 impl Writer<'_> {
@@ -375,6 +381,7 @@ impl Writer<'_> {
                 self.push(c, role, ctx);
             }
         }
+        self.cells.extract(&mut b, self.load);
         let raw = NewBlock::new(BlockKind::Raw, source(&b));
         self.push(raw, Role::Text, ctx);
     }
@@ -508,7 +515,7 @@ fn source(b: &NewBlock) -> String {
 
 /// Replaces chars `start..end` of a block's text. Marks over all of it cover the new text; text put
 /// between two marks, or at the start of one, is outside them.
-fn replace(b: &mut NewBlock, start: usize, end: usize, with: &str) {
+pub(crate) fn replace(b: &mut NewBlock, start: usize, end: usize, with: &str) {
     let chars: Vec<char> = b.text.chars().collect();
     let (start, end) = (start.min(chars.len()), end.min(chars.len()));
     let new = start + with.chars().count();

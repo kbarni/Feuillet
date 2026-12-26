@@ -20,8 +20,10 @@ use feuillet_core::math::offset_in;
 use feuillet_core::numbering::Target;
 use feuillet_math::{Bitmap, ErrorKind, MathError, RenderError};
 
+use super::cell_image::{CellPictures, Shown};
 use super::layout::BlockText;
 use super::parts::{Atom, Map, Part};
+use super::pictures::Source;
 use crate::i18n::{mark, tr};
 use crate::theme::Tokens;
 
@@ -33,7 +35,7 @@ const STACK: usize = 32 << 20;
 const GAP: f32 = 6.0;
 /// Stands for a drawn formula in the text: two of these, the room between them set by letter spacing. A
 /// line never breaks at one.
-const PLACEHOLDER: &str = "\u{a0}\u{a0}";
+pub const PLACEHOLDER: &str = "\u{a0}\u{a0}";
 
 /// What a drawing depends on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -457,6 +459,9 @@ impl MathPart {
 pub struct Inline {
     fits: Vec<(usize, String, Fit, Color32)>,
     uses: Vec<(Key, State)>,
+    /// Pictures of a table cell, and what their sizes were.
+    pub pictures: Vec<(usize, Shown)>,
+    pub picture_uses: Vec<(Source, Option<Vec2>)>,
 }
 
 impl Inline {
@@ -464,6 +469,9 @@ impl Inline {
     pub fn after(mut self, lead: usize) -> Self {
         for f in &mut self.fits {
             f.0 += lead;
+        }
+        for p in &mut self.pictures {
+            p.0 += lead;
         }
         self
     }
@@ -583,6 +591,7 @@ impl BlockText<'_> {
             let inline = Inline {
                 fits: vec![(0, b.text.clone(), fit.clone(), self.tokens.text)],
                 uses: found.uses,
+                ..Inline::default()
             };
             place(&mut part, inline);
             part.math.drawn = true;
@@ -670,7 +679,8 @@ impl BlockText<'_> {
 /// than its line.
 pub fn place(part: &mut Part, inline: Inline) {
     part.math.uses = inline.uses;
-    if inline.fits.is_empty() {
+    part.pictures = CellPictures::new(inline.picture_uses);
+    if inline.fits.is_empty() && inline.pictures.is_empty() {
         return;
     }
     let galley = Arc::make_mut(&mut part.galley);
@@ -687,7 +697,15 @@ pub fn place(part: &mut Part, inline: Inline) {
                 Some((g.pos, tex, fit, *color))
             })
             .collect();
+        // Pictures stand on the line.
+        let standing: Vec<_> = inline
+            .pictures
+            .iter()
+            .filter(|(at, _)| (first..end).contains(at))
+            .filter_map(|(at, s)| Some((row.glyphs.get(at - first)?.pos, s)))
+            .collect();
         let above = here.iter().map(|(p, _, f, _)| f.baseline - p.y);
+        let above = above.chain(standing.iter().map(|(p, s)| s.rect.height() - p.y));
         let above = above.fold(0.0, f32::max);
         let height = row.size.y;
         let below = here
@@ -700,6 +718,13 @@ pub fn place(part: &mut Part, inline: Inline) {
             let corner = row.pos + p.to_vec2() - vec2(0.0, fit.baseline);
             part.math.shown.push((corner.to_vec2(), fit.clone(), color));
             part.math.sources.push(tex.clone());
+        }
+        for (p, s) in standing {
+            let corner = row.pos + p.to_vec2() - vec2(0.0, s.rect.height());
+            part.pictures.shown.push(Shown {
+                rect: s.rect.translate(corner.to_vec2()),
+                ..s.clone()
+            });
         }
         moved += below;
         first = end;

@@ -120,7 +120,7 @@ fn inlines(
 }
 
 /// Calls `f` on every inline of the blocks, notes and tables included; what it returns replaces it.
-fn replace(blocks: &mut [FBlock], f: &mut dyn FnMut(Inline) -> Vec<Inline>) {
+pub(crate) fn replace(blocks: &mut [FBlock], f: &mut dyn FnMut(Inline) -> Vec<Inline>) {
     for b in blocks {
         match b {
             FBlock::Para(p) => {

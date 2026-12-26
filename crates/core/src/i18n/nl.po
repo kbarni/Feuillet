@@ -2260,3 +2260,21 @@ msgstr "Deze tekst weghalen"
 
 msgid "Frames in the proportions of the pictures"
 msgstr "Kaders in de verhoudingen van de afbeeldingen"
+
+msgid "Insert citation…"
+msgstr "Citaat invoegen…"
+
+msgid "Choose a bibliography"
+msgstr "Bibliografie kiezen"
+
+msgid "Bibliographies"
+msgstr "Bibliografieën"
+
+msgid "The bibliography must be in the document's folder or in the library."
+msgstr "De bibliografie moet in de map van het document of in de bibliotheek staan."
+
+msgid "A citation can't go here."
+msgstr "Hier kan geen citaat staan."
+
+msgid "Not in the bibliography"
+msgstr "Niet in de bibliografie"

@@ -6,7 +6,7 @@ lang: en-GB
 
 # Writing in blocks
 
-*Part of the [[Feuillet manual]]. Next: [[Formatting text]].*
+*Part of the [[Feuillet manual]]. Next: [[Mind map]].*
 
 A page is a stack of [[Glossary#^block|blocks]]: a paragraph, a heading, an item of a list, a table, a picture. You can change the kind of a block, or move it, without retyping it.
 

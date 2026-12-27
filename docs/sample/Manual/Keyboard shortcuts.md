@@ -34,6 +34,7 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | `Ctrl+Shift+Y` | Version history          |
 | `F8`           | Focus mode               |
 | `Shift+F8`     | Typewriter mode          |
+| `Ctrl+M`       | Mind map                 |
 | `Ctrl+/`       | Markdown source          |
 | `Ctrl+,`       | Settings                 |
 
@@ -68,6 +69,21 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | `Ctrl+Shift+D`              | Duplicate                            |
 | `Ctrl+Shift+K`              | Delete                               |
 | `Ctrl+Shift+T`              | Fold or unfold a toggle              |
+
+## Mind map
+
+| Shortcut                    | Action                                 |
+|:----------------------------|:---------------------------------------|
+| `Enter`                     | New idea beside this one               |
+| `Tab`                       | New idea under this one                |
+| Arrows                      | Next idea, from the edge of the text   |
+| `Alt+↑` `Alt+↓`             | Move the idea                          |
+| `Alt+Shift+→` `Alt+Shift+←` | Put under the idea above, move out     |
+| `Ctrl+Shift+8` `9`          | Turn into a list item, into a checkbox |
+| `Ctrl+Alt+1`                | Turn into a heading                    |
+| `Ctrl+Enter`                | Tick or untick                         |
+| `Ctrl+Shift+K`              | Delete the idea and what is under it   |
+| `Shift+Tab` `Esc`           | Go to the buttons, go back to the page |
 
 ## Find and correct
 

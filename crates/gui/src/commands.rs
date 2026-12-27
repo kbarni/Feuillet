@@ -35,8 +35,17 @@ pub fn for_key(key: Key, modifiers: Modifiers) -> Option<Command> {
         to_egui(s).is_some_and(|s| s.logical_key == key && modifiers.matches_exact(s.modifiers))
     };
     ALL.into_iter()
+        .filter(|c| !c.is_idea())
         .find(|c| c.shortcut().is_some_and(hit))
         .or_else(|| ALIASES.iter().find(|(_, s)| hit(*s)).map(|(c, _)| *c))
+}
+
+/// The command for a key press in the mind map, which has some of its own.
+pub fn for_map_key(key: Key, modifiers: Modifiers) -> Option<Command> {
+    let hit = |s: KeyboardShortcut| s.logical_key == key && modifiers.matches_exact(s.modifiers);
+    ALL.into_iter()
+        .find(|c| c.is_idea() && c.keys().is_some_and(hit))
+        .or_else(|| for_key(key, modifiers))
 }
 
 /// What egui adds to a command.

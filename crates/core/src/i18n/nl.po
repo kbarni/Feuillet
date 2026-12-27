@@ -2311,3 +2311,39 @@ msgstr "Hier kan geen citaat staan."
 
 msgid "Not in the bibliography"
 msgstr "Niet in de bibliografie"
+
+msgid "Show the mind map or go back"
+msgstr "Mindmap tonen of teruggaan"
+
+msgid "Mind map: add an idea beside this one"
+msgstr "Mindmap: een idee naast dit toevoegen"
+
+msgid "Mind map: add an idea under this one"
+msgstr "Mindmap: een idee onder dit toevoegen"
+
+msgid "Mind map: put the idea under the one above it"
+msgstr "Mindmap: het idee onder het vorige plaatsen"
+
+msgid "Mind map: move the idea out, beside the one it is under"
+msgstr "Mindmap: het idee eruit halen, naast het bovenliggende"
+
+msgid "This idea has text of its own, which a list item can't hold."
+msgstr "Dit idee heeft eigen tekst, die een lijstitem niet kan bevatten."
+
+msgid "Headings have six levels at most. Turn this idea into a list first."
+msgstr "Koppen hebben hoogstens zes niveaus. Maak van dit idee eerst een lijst."
+
+msgid "Show the whole map"
+msgstr "De hele mindmap tonen"
+
+msgid "Enter adds an idea beside, Tab one under it. Drag an idea onto another to move it."
+msgstr "Enter voegt er een idee naast toe, Tab een eronder. Sleep een idee op een ander om het te verplaatsen."
+
+msgid "New idea"
+msgstr "Nieuw idee"
+
+msgid "Idea"
+msgstr "Idee"
+
+msgid "Mind map"
+msgstr "Mindmap"

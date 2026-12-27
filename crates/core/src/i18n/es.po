@@ -2311,3 +2311,39 @@ msgstr "Aquí no puede ir una cita."
 
 msgid "Not in the bibliography"
 msgstr "No está en la bibliografía"
+
+msgid "Show the mind map or go back"
+msgstr "Mostrar el mapa mental o volver"
+
+msgid "Mind map: add an idea beside this one"
+msgstr "Mapa mental: añadir una idea junto a esta"
+
+msgid "Mind map: add an idea under this one"
+msgstr "Mapa mental: añadir una idea debajo de esta"
+
+msgid "Mind map: put the idea under the one above it"
+msgstr "Mapa mental: poner la idea dentro de la anterior"
+
+msgid "Mind map: move the idea out, beside the one it is under"
+msgstr "Mapa mental: sacar la idea, junto a la que la contiene"
+
+msgid "This idea has text of its own, which a list item can't hold."
+msgstr "Esta idea tiene su propio texto, que un elemento de lista no puede contener."
+
+msgid "Headings have six levels at most. Turn this idea into a list first."
+msgstr "Los títulos tienen seis niveles como máximo. Convierta antes esta idea en una lista."
+
+msgid "Show the whole map"
+msgstr "Mostrar todo el mapa"
+
+msgid "Enter adds an idea beside, Tab one under it. Drag an idea onto another to move it."
+msgstr "Intro añade una idea al lado, Tab una dentro de ella. Arrastre una idea sobre otra para moverla."
+
+msgid "New idea"
+msgstr "Nueva idea"
+
+msgid "Idea"
+msgstr "Idea"
+
+msgid "Mind map"
+msgstr "Mapa mental"

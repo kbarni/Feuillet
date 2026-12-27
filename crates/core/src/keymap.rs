@@ -168,6 +168,13 @@ pub enum Command {
     TypewriterMode,
     /// The document as the Markdown of its file, to read.
     SourceView,
+    /// The document as a mind map ([`crate::map`]), and what only the map has: a new idea next to the chosen
+    /// one or under it, and the idea moved under the one above it or out of the one it is under.
+    MapView,
+    IdeaBeside,
+    IdeaUnder,
+    IdeaIn,
+    IdeaOut,
     /// Asks for the number of words the document should have ([`crate::props::WORD_GOAL`]).
     WordGoal,
     /// Asks for the number of words to write each day.
@@ -188,7 +195,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 116] = [
+pub const ALL: [Command; 121] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -232,6 +239,11 @@ pub const ALL: [Command; 116] = [
     Command::FocusMode,
     Command::TypewriterMode,
     Command::SourceView,
+    Command::MapView,
+    Command::IdeaBeside,
+    Command::IdeaUnder,
+    Command::IdeaIn,
+    Command::IdeaOut,
     Command::WordGoal,
     Command::DailyGoal,
     Command::Undo,
@@ -420,6 +432,11 @@ impl Command {
             Command::FocusMode => tr("Focus mode: only the current block stands out"),
             Command::TypewriterMode => tr("Typewriter mode: the current line stays in the middle"),
             Command::SourceView => tr("Show the Markdown source or go back"),
+            Command::MapView => tr("Show the mind map or go back"),
+            Command::IdeaBeside => tr("Mind map: add an idea beside this one"),
+            Command::IdeaUnder => tr("Mind map: add an idea under this one"),
+            Command::IdeaIn => tr("Mind map: put the idea under the one above it"),
+            Command::IdeaOut => tr("Mind map: move the idea out, beside the one it is under"),
             Command::WordGoal => tr("Set a word goal…"),
             Command::DailyGoal => tr("Set a daily goal…"),
             Command::ChooseLibrary => tr("Open another library folder…"),
@@ -538,6 +555,12 @@ impl Command {
             Command::FocusMode => plain(Key::F(8)),
             Command::TypewriterMode => plain(Key::F(8)).shift(),
             Command::SourceView => ctrl('/'),
+            Command::MapView => ctrl('M'),
+            // These work in the map only ([`Command::is_idea`]).
+            Command::IdeaBeside => plain(Key::Enter),
+            Command::IdeaUnder => plain(Key::Tab),
+            Command::IdeaIn => alt(Key::Right).shift(),
+            Command::IdeaOut => alt(Key::Left).shift(),
             Command::WordGoal | Command::DailyGoal => return None,
             Command::ChooseLibrary => ctrl('O'),
             Command::RenameDocument => plain(Key::F(2)),
@@ -594,6 +617,14 @@ impl Command {
         )
     }
 
+    /// Whether this is a command only the mind map has: its shortcut means something else on the page.
+    pub fn is_idea(self) -> bool {
+        matches!(
+            self,
+            Command::IdeaBeside | Command::IdeaUnder | Command::IdeaIn | Command::IdeaOut
+        )
+    }
+
     /// Whether the app runs this command, rather than the editor.
     pub fn is_app(self) -> bool {
         matches!(
@@ -614,6 +645,7 @@ impl Command {
                 | Command::FocusMode
                 | Command::TypewriterMode
                 | Command::SourceView
+                | Command::MapView
                 | Command::WordGoal
                 | Command::DailyGoal
                 | Command::ToggleOutline

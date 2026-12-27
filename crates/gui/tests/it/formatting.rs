@@ -369,6 +369,13 @@ fn no_shortcut_belongs_to_two_commands() {
         }
         assert_eq!(c.keys().is_some(), c.shortcut().is_some(), "{c:?}");
         let Some(s) = c.keys() else { continue };
+        if c.is_idea() {
+            // The mind map has keys of its own, which must never reach it from the page.
+            let (key, m) = (s.logical_key, s.modifiers);
+            assert_eq!(commands::for_map_key(key, m), Some(c), "{c:?}");
+            assert_ne!(commands::for_key(key, m), Some(c), "{c:?}");
+            continue;
+        }
         let other = seen.iter().find(|(o, _)| *o == s);
         assert!(other.is_none(), "{c:?} and {other:?}");
         seen.push((s, c));

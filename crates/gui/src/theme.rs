@@ -2,7 +2,7 @@
 
 use egui::style::TextCursorStyle;
 use egui::text::TextFormat;
-use egui::{Color32, FontFamily, FontId, Stroke};
+use egui::{Color32, FontFamily, FontId, Stroke, Vec2};
 use feuillet_core::inline::Token;
 use feuillet_core::{BlockKind, Family, Mark};
 use feuillet_interop::bibliography::Shown;
@@ -104,6 +104,18 @@ pub struct Tokens {
     /// The narrowest a table column gets when the page has room, so an empty cell can be clicked.
     pub table_min_col: f32,
     pub caret_width: f32,
+    /// The mind map: the widest and narrowest text of a card, the room around it, and what a checkbox takes.
+    pub map_text_width: f32,
+    pub map_text_min: f32,
+    pub map_pad: Vec2,
+    pub map_check: f32,
+    /// Between an idea and those under it, and between two of those.
+    pub map_gap: Vec2,
+    /// The width of the branches, and the cards' corners.
+    pub map_line: f32,
+    pub map_radius: f32,
+    /// Text of the centre, of a heading and of a list item.
+    pub map_sizes: [f32; 3],
     /// Caret blinking, from egui's text cursor settings; durations in seconds.
     pub caret_blink: bool,
     pub caret_on: f32,
@@ -213,6 +225,14 @@ impl Tokens {
             table_head: code_bg,
             table_min_col: 64.0,
             caret_width: 2.0,
+            map_text_width: 260.0,
+            map_text_min: 72.0,
+            map_pad: Vec2::new(10.0, 6.0),
+            map_check: 24.0,
+            map_gap: Vec2::new(48.0, 12.0),
+            map_line: 2.0,
+            map_radius: 8.0,
+            map_sizes: [20.0, 16.0, 14.5],
             caret_blink: cursor.blink,
             caret_on: cursor.on_duration,
             caret_off: cursor.off_duration,
@@ -316,6 +336,24 @@ impl Tokens {
             Class::Type => self.syntax[4],
             Class::Function => self.syntax[5],
         }
+    }
+
+    /// The same as [`Tokens::format`] in the mind map, where sizes are closer to each other.
+    pub fn map_format(&self, kind: &BlockKind, marks: &[Mark]) -> TextFormat {
+        let mut f = self.format(kind, marks);
+        let size = match kind {
+            BlockKind::Heading(1) => self.map_sizes[0],
+            BlockKind::Heading(_) => self.map_sizes[1],
+            _ => self.map_sizes[2],
+        };
+        f.font_id.size *= size / self.size(kind);
+        f.line_height = Some(size * 1.35);
+        f
+    }
+
+    /// The font of the text under a card's heading.
+    pub fn map_note_font(&self) -> FontId {
+        FontId::new(self.map_sizes[2] * NOTE_SCALE, self.page_family())
     }
 
     /// The text format for text of a block kind with these marks.

@@ -114,10 +114,15 @@ impl App {
     }
 
     /// Shows the page, with the checkers lent to it.
-    pub(crate) fn show_page(&mut self, ui: &mut Ui, tokens: &crate::theme::Tokens) {
-        self.view.swap_proof(&mut self.spelling.proof);
+    /// Gives the editor the typing rules of the document's language that the user chose.
+    pub(crate) fn use_typography(&mut self) {
         let typography = Typography::new(&self.document_language(), self.values.typography);
         self.view.editor.set_typography(typography);
+    }
+
+    pub(crate) fn show_page(&mut self, ui: &mut Ui, tokens: &crate::theme::Tokens) {
+        self.view.swap_proof(&mut self.spelling.proof);
+        self.use_typography();
         self.view.show(ui, tokens);
         self.view.swap_proof(&mut self.spelling.proof);
         if let Some(word) = self.view.spelling.added.take() {

@@ -9,6 +9,7 @@ mod figure;
 mod formatting;
 mod i18n;
 mod kinds;
+mod map;
 mod math;
 mod merge;
 mod props;

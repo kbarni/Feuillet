@@ -118,7 +118,8 @@ fn undo_after_typing_restores_the_text() {
 /// `$FEUILLET_SHOT_THEME` (its name in the preferences) and with the settings open if
 /// `$FEUILLET_SHOT_SETTINGS` is set. `$FEUILLET_SHOT_KEYS` are letters pressed with Ctrl+Shift, to open a tab of
 /// the sidebar (`O` for the outline). `$FEUILLET_SHOT_HEIGHT` is the window's height, and with
-/// `$FEUILLET_SHOT_PLAIN` nothing is selected. `$FEUILLET_SHOT_LANGUAGE` is the interface's (`fr`). Does nothing without the first variable.
+/// `$FEUILLET_SHOT_PLAIN` nothing is selected. `$FEUILLET_SHOT_LANGUAGE` is the interface's (`fr`).
+/// With `$FEUILLET_SHOT_MAP` the mind map is open. Does nothing without the first variable.
 #[test]
 fn screenshot_of_the_sample() {
     let Ok(path) = std::env::var("FEUILLET_SHOT") else {
@@ -167,6 +168,11 @@ fn screenshot_of_the_sample() {
     }
     if std::env::var("FEUILLET_SHOT_SETTINGS").is_ok() {
         h.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+        h.run();
+    }
+    if std::env::var("FEUILLET_SHOT_MAP").is_ok() {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::M);
+        h.run();
         h.run();
     }
     for c in std::env::var("FEUILLET_SHOT_KEYS")

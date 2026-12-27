@@ -19,6 +19,7 @@ use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView, Line, changed_lines, legend, show_lines};
 use crate::i18n::{mark, tr};
 use crate::links::Links;
+use crate::map::MapView;
 use crate::mover::Mover;
 use crate::outline::Outline;
 use crate::palette::{Doc, Item, Palette};
@@ -83,6 +84,8 @@ pub struct App {
     pub(crate) history_view: Option<HistoryView>,
     /// The document's Markdown, shown in place of the page.
     pub(crate) source: Option<Source>,
+    /// The document as a mind map, shown in place of the page.
+    pub(crate) map: Option<MapView>,
     /// The library's index, and what uses it (links, backlinks, search).
     pub(crate) links: Links,
     /// The open document's bibliography.
@@ -140,6 +143,7 @@ impl App {
             history: None,
             history_view: None,
             source: None,
+            map: None,
             links: Links::default(),
             citations: Default::default(),
             notice: None,
@@ -269,6 +273,7 @@ impl App {
     pub(crate) fn show_the_page(&mut self) {
         self.history_view = None;
         self.source = None;
+        self.map = None;
     }
 
     fn now(ui: &Ui) -> f64 {
@@ -341,6 +346,16 @@ impl App {
 
     pub(crate) fn palette_is_open(&self) -> bool {
         self.palette.is_open()
+    }
+
+    /// Whether something open over the page, or above it, has the keyboard.
+    pub(crate) fn something_has_the_keyboard(&self) -> bool {
+        self.palette.is_open()
+            || self.settings.is_open()
+            || self.mover.is_some()
+            || self.renaming.is_some()
+            || self.goal.is_some()
+            || self.notice.is_some()
     }
 
     pub(crate) fn has_doc(&self) -> bool {
@@ -461,6 +476,8 @@ impl App {
                     h.show_changes(ui, &tokens, self.view.editor.doc());
                 } else if self.source.is_some() {
                     self.show_source(ui, &tokens);
+                } else if self.map.is_some() {
+                    self.show_map(ui, &tokens);
                 } else if self.has_doc {
                     self.view.html_clipboard.clone_from(&self.html_clipboard);
                     self.view.desk.clone_from(&self.desk);
@@ -556,6 +573,7 @@ impl App {
             view.set_error(format!("{}: {e}", tr("The last version couldn't be kept")));
         }
         self.source = None;
+        self.map = None;
         Some(self.history_view.insert(view))
     }
 
@@ -588,6 +606,7 @@ impl App {
             Command::Settings => self.settings.open(),
             Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
             Command::SourceView => self.toggle_source(),
+            Command::MapView => self.toggle_map(),
             Command::WordGoal => self.ask_goal(),
             Command::DailyGoal => self.ask_daily_goal(),
             Command::NewDocument => self.new_document(),
@@ -701,6 +720,8 @@ impl App {
                     self.view.focus();
                 }
             }
+            // The map has its own way to do some of them.
+            Some(Item::Command(cmd)) if self.run_map_command(cmd, now) => {}
             Some(Item::Command(cmd)) => {
                 // Editing commands act on the page, so show it.
                 self.show_the_page();

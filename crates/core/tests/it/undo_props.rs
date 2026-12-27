@@ -2,6 +2,7 @@
 //! original document, and redoing everything gives back the edited one.
 
 use feuillet_core::containers::callout;
+use feuillet_core::map::Step;
 use feuillet_core::table::{self, Table};
 use feuillet_core::typography::{Options, Typography};
 use feuillet_core::{
@@ -52,6 +53,8 @@ enum Cmd {
     Caption(String, String),
     LinkAnchor,
     Complete((usize, usize)),
+    /// A command of the mind map on a block, and the block it is put under.
+    Idea((u8, usize, usize)),
 }
 
 const TABLE_ACTIONS: [TableAction; 18] = [
@@ -128,6 +131,7 @@ fn cmd() -> impl Strategy<Value = Cmd> {
         ("[a-c ]{0,4}", "[a-c:]{0,3}").prop_map(|(c, l)| Cmd::Caption(c, l)),
         Just(Cmd::LinkAnchor),
         (0usize..8, 0usize..12).prop_map(Cmd::Complete),
+        (0u8..9, 0usize..8, 0usize..8).prop_map(Cmd::Idea),
         // More of these too: there are twelve of them.
         (0u8..12).prop_map(Cmd::Block),
         (0u8..12).prop_map(Cmd::Block),
@@ -318,6 +322,25 @@ fn run(ed: &mut Editor, c: &Cmd, t: f64) {
         Cmd::Check => ed.toggle_checked(t),
         Cmd::MoveBlocks(up) => ed.move_blocks(*up, t),
         Cmd::MoveSection(up) => ed.move_section(None, *up, t),
+        Cmd::Idea((what, a, b)) => {
+            let at = |n: &usize| ed.doc().blocks()[n % ed.doc().len()].id;
+            let (a, b) = (at(a), at(b));
+            let task = BlockKind::ListItem {
+                ordered: false,
+                checked: Some(false),
+            };
+            // What is refused must change nothing, which the checks after each command see.
+            let _ = match what {
+                0 | 1 => ed.add_idea(Some(a), *what == 0, t).map(|_| ()),
+                2 => ed.put_idea(a, Some(b), t),
+                3 => ed.move_idea(a, Step::Up, t),
+                4 => ed.move_idea(a, Step::Down, t),
+                5 => ed.move_idea(a, Step::In, t),
+                6 => ed.move_idea(a, Step::Out, t),
+                7 => ed.turn_idea(a, &task, t),
+                _ => ed.turn_idea(a, &BlockKind::Heading(1), t),
+            };
+        }
         Cmd::DeleteBlocks => ed.delete_blocks(t),
         Cmd::Duplicate => ed.duplicate_blocks(t),
         Cmd::FrontMatter(f) => ed.set_front_matter(f.clone(), t),

@@ -21,6 +21,7 @@ Welcome. This manual is a small wiki: a folder of ordinary documents that link t
 ## Write
 
 - [[Writing in blocks]]: paragraphs, headings, lists, and how to move them.
+- [[Mind map]]: put your ideas in order before writing.
 - [[Formatting text]]: bold, highlight, links to the web.
 - [[Callouts and toggles]]: boxes that stand out, and boxes that fold.
 - [[Tables and pictures]]: with captions, numbers and merged cells.

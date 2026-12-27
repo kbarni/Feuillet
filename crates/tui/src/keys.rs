@@ -24,7 +24,9 @@ const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
 /// Every command, in the palette's order.
 pub fn all() -> impl Iterator<Item = Act> {
-    ALL.into_iter().map(Act::Core).chain(OWN)
+    // The mind map isn't built in the terminal.
+    let here = |c: &Command| *c != Command::MapView && !c.is_idea();
+    ALL.into_iter().filter(here).map(Act::Core).chain(OWN)
 }
 
 /// The second keys.

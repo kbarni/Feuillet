@@ -24,7 +24,9 @@ from a SHOULD, say so and why in your summary or PR.
 ## Product principles (from the design document, §1)
 
 5. **Simplicity first.** The test for any feature: does it make writing simpler? Databases, kanban boards,
-   canvases, plugins and collaboration are out of scope. Don't add them, even partly.
+   free-form canvases, plugins and collaboration are out of scope. Don't add them, even partly. The mind map is
+   in scope as a view of the document: its ideas are the headings and list items of the `.md` file, laid out
+   automatically. It has no placement by hand, no drawing, no arrows between ideas and no file format of its own.
 6. **The `.md` file holds the whole document.** Anything that changes the document is in the file. UI state
    (folds, scroll, cursor) goes in a disposable cache, never in the file and never in a sidecar next to it.
 7. **Never lose content.** Opening and saving a file MUST NOT change or drop content the user didn't edit.
@@ -201,6 +203,10 @@ The app is offline and private (design §1.4). These rules keep it that way.
   which mark it with dots (the terminal: slanted), and `Ctrl+.` and `F7` work on both. Not built: grammar in other
   languages. French typography while typing (« », no-break spaces, ’, …, dashes) is
   `core::typography`; the GUI gives it the document's language and the user's options.
+  The mind map (`Ctrl+M`): the document's headings and list items as a tree of cards, in place of the page, sharing
+  its caret. The tree and its commands (add, move, put under, turn into a list item or a heading, delete) are
+  `core::map`; the drawing, keys and mouse `gui/src/map.rs`. Text under a heading is shown shortened and is edited on
+  the page. Its own commands (`Command::is_idea`) have shortcuts that mean something else on the page.
   While writing: focus mode (`F8`) and typewriter mode (`Shift+F8`), both in `gui/src/editor/mod.rs`; the Markdown
   source, read-only (`Ctrl+/`, `gui/src/source.rs`, its syntax found by `md::source`); a word goal, the property
   `word-goal` (`core::props`, `gui/src/goal.rs`), and a daily goal for all documents, a preference (the words are
@@ -212,7 +218,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
   pictures as a frame in their proportions (`pictures.rs`, which reads only their size; a setting turns it off) with
   their name, and formulas as LaTeX, and pastes only text (read as Markdown). `source.rs` is the
-  Markdown source (`Alt+S`), a read-only `Page` of its own. Not built there: dragging blocks, editing
+  Markdown source (`Alt+S`), a read-only `Page` of its own. Not built there: the mind map, dragging blocks, editing
   properties as YAML, syntax colours in code, the preview of formulas.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the

@@ -297,3 +297,19 @@ fn the_chosen_idea_stays_in_view_in_a_large_map() -> Res {
     );
     Ok(())
 }
+
+#[test]
+fn the_status_bar_counts_the_words_written_in_the_map() -> Res {
+    let dir = tempfile::tempdir()?;
+    let mut h = open(dir.path(), "# Jardin\n\nDu texte ici.\n")?;
+    assert!(h.query_by_label("4 words").is_some());
+    write(&mut h, " en été");
+    assert!(h.query_by_label("6 words").is_some());
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert!(h.query_by_label("4 words").is_some());
+    // The page counts the same.
+    key(&mut h, Key::Y, Modifiers::COMMAND);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.query_by_label("6 words").is_some());
+    Ok(())
+}

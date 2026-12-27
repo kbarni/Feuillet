@@ -23,7 +23,7 @@ use super::pictures::Pictures;
 use super::table::{TableLayout, table_parts};
 use crate::fonts::Faces;
 use crate::theme::{Colours, Tokens};
-pub use feuillet_core::count::{Count, count_in};
+pub use feuillet_core::count::{Count, count_document, count_in};
 pub use feuillet_core::labels::shown;
 use feuillet_interop::bibliography::text_of;
 
@@ -164,6 +164,8 @@ pub struct Layout {
     blocks: Vec<Placed>,
     height: f32,
     count: Count,
+    /// The document revision `count` is for.
+    count_rev: Option<u64>,
     check_side: f32,
     inputs: Option<Inputs>,
     numbers: Numbers,
@@ -202,8 +204,13 @@ impl Layout {
         self.check_side
     }
 
-    /// Words and characters in the document, as of the last update.
-    pub fn count(&self) -> Count {
+    /// Words and characters in the document. An update counts them block by block; without one since the
+    /// last edit (the mind map is shown in place of the page), they are counted here.
+    pub fn count(&mut self, doc: &Document) -> Count {
+        if self.count_rev != Some(doc.revision()) {
+            self.count = count_document(doc);
+            self.count_rev = Some(doc.revision());
+        }
         self.count
     }
 
@@ -452,6 +459,7 @@ impl Layout {
         }
         self.height = self.callouts.close(0, y, tokens);
         self.count = count;
+        self.count_rev = Some(doc.revision());
         self.check_side = tokens.body_size * 0.85;
         laid_out
     }

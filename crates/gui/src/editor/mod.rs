@@ -551,9 +551,9 @@ impl EditorView {
         self.layout.numbers()
     }
 
-    /// Words in the document, kept up to date by the layout pass.
-    pub fn count(&self) -> Count {
-        self.layout.count()
+    /// Words and characters in the document. Counted again only when it changes.
+    pub fn count(&mut self) -> Count {
+        self.layout.count(self.editor.doc())
     }
 
     /// Words and characters selected; `None` when nothing is. Counted again only when that changes.

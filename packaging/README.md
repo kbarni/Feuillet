@@ -29,6 +29,7 @@ An AI agent starts the MCP server with that command followed by `mcp --library F
 2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`. The tag must match the version.
 3. The workflow runs the tests, builds the packages and makes a **draft** release with them and `SHA256SUMS`.
    Try the packages, edit the notes, then publish the draft on GitHub.
+4. Set `params.version` in `website/hugo.yaml`, so the website links to the new packages.
 
 To build the packages without a release, run the workflow by hand from the Actions tab; they are the run's
 artifacts. A pull request that changes `packaging/` or the workflow builds them too.

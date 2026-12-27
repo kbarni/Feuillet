@@ -1,0 +1,41 @@
+baseURL: https://kbarni.github.io/Feuillet/
+title: Feuillet
+defaultContentLanguage: en
+disableKinds: [taxonomy, term, rss, section]
+enableRobotsTXT: true
+
+# To add a language: see README.md.
+languages:
+  en:
+    label: English
+    locale: en-GB
+    contentDir: content/en
+    weight: 1
+
+params:
+  # The published release the download links lead to.
+  version: 1.4.0
+  repository: https://github.com/kbarni/Feuillet
+
+markup:
+  highlight:
+    noClasses: false
+  tableOfContents:
+    startLevel: 2
+    endLevel: 3
+  goldmark:
+    renderer:
+      unsafe: true
+    parser:
+      wrapStandAloneImageWithinParagraph: false
+      attribute:
+        block: true
+    extensions:
+      extras:
+        mark:
+          enable: true
+      passthrough:
+        enable: true
+        delimiters:
+          block: [["$$", "$$"]]
+          inline: [["$", "$"]]

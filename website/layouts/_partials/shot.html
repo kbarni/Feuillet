@@ -1,0 +1,13 @@
+{{- /* A picture of the app in the light and the dark theme. The page's language first, then English.
+       A picture without themes has no -light or -dark in its name. Arguments: name, alt, and first (loaded at once). */ -}}
+{{- $a := . -}}
+{{- with resources.Get (printf "shots/en/%s.webp" $a.name) -}}
+  <img src="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}" alt="{{ $a.alt }}" loading="lazy">
+{{- else -}}
+{{- range slice "light" "dark" -}}
+  {{- $file := printf "%s-%s.webp" $a.name . -}}
+  {{- $img := or (resources.Get (printf "shots/%s/%s" site.Language.Name $file)) (resources.Get (printf "shots/en/%s" $file)) -}}
+  {{- if not $img }}{{ errorf "no picture %s" $file }}{{ end -}}
+  <img class="on-{{ . }}" src="{{ $img.RelPermalink }}" width="{{ div $img.Width 2 }}" height="{{ div $img.Height 2 }}" alt="{{ $a.alt }}"{{ if not $a.first }} loading="lazy"{{ end }}>
+{{- end -}}
+{{- end -}}

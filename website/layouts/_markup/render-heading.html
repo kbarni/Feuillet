@@ -1,0 +1,6 @@
+{{- /* ## A title {#id key="Ctrl P"}: the key goes in the margin. */ -}}
+{{- if .Attributes.key -}}
+<div class="head"><h{{ .Level }} id="{{ .Anchor }}">{{ .Text }}</h{{ .Level }}><p class="keys">{{ range split .Attributes.key " " }}<kbd>{{ . }}</kbd> {{ end }}</p></div>
+{{- else -}}
+<h{{ .Level }}{{ if gt .Level 1 }} id="{{ .Anchor }}"{{ end }}>{{ .Text }}</h{{ .Level }}>
+{{- end }}

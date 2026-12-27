@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale }}" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if .IsHome }}{{ site.Title }}: {{ T "tagline" }}{{ else }}{{ .Title }}{{ end }}</title>
+  {{- with .Description }}
+  <meta name="description" content="{{ . }}">
+  <meta property="og:description" content="{{ . }}">
+  {{- end }}
+  <meta property="og:title" content="{{ .Title }}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{ .Permalink }}">
+  {{- with resources.Get "shots/en/theme-light.webp" }}{{ with .Fill "1200x630 TopLeft jpg q85" }}
+  <meta property="og:image" content="{{ .Permalink }}">
+  {{- end }}{{ end }}
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="{{ .Permalink }}">
+  {{- range .Translations }}
+  <link rel="alternate" hreflang="{{ .Language.Name }}" href="{{ .Permalink }}">
+  {{- end }}
+  <link rel="icon" type="image/png" href="{{ "icon-64.png" | relURL }}">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ "fonts/source-serif.woff2" | relURL }}">
+  <script>
+    (function (r) {
+      var t; try { t = localStorage.getItem("theme") } catch (e) {}
+      if (!/^(light|sepia|mist|dark|midnight|cocoa)$/.test(t)) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      r.dataset.theme = t; r.classList.add("js");
+    })(document.documentElement)
+  </script>
+  {{- with resources.Get "css/site.css" | resources.ExecuteAsTemplate "css/site.css" . | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">
+  {{- end }}
+  {{- with resources.Get "js/site.js" | minify | fingerprint }}
+  <script defer src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
+  {{- end }}
+</head>
+<body class="{{ if .IsHome }}home{{ else }}inner{{ end }}">
+  <a class="skip" href="#text">{{ T "skip" }}</a>
+  <header class="bar">
+    <a class="brand" href="{{ site.Home.RelPermalink }}"><img src="{{ "icon-64.png" | relURL }}" width="30" height="30" alt=""><span>Feuillet</span></a>
+    <nav>
+      {{- with site.GetPage "manual" }}
+      <a href="{{ .RelPermalink }}"{{ if eq $ . }} aria-current="page"{{ end }}>{{ T "manual" }}</a>
+      {{- end }}
+      <a href="{{ site.Home.RelPermalink }}#download">{{ T "download" }}</a>
+      {{- if .RawContent }}
+      <a class="to-source" href="#source" title="Ctrl+/">{{ T "markdown" }}</a>
+      <a class="to-page" href="#text" title="Ctrl+/">{{ T "page" }}</a>
+      {{- end }}
+      <a class="wide" href="{{ site.Params.repository }}">{{ partial "github.html" . }}{{ T "code" }}</a>
+      {{- range .Translations }}
+      <a href="{{ .RelPermalink }}" lang="{{ .Language.Name }}" hreflang="{{ .Language.Name }}">{{ .Language.Label }}</a>
+      {{- end }}
+    </nav>
+  </header>
+  {{ block "cover" . }}{{ end }}
+  <main id="text">
+    {{ block "main" . }}{{ end }}
+  </main>
+  {{- with .RawContent }}
+  <section id="source" aria-label="Markdown">{{ highlight (strings.TrimSpace (replace . "VERSION" site.Params.version)) "markdown" "" }}</section>
+  {{- end }}
+  <footer class="foot">
+    <p>{{ T "licence" }} {{ T "site_privacy" }}</p>
+    <p><a href="{{ site.Params.repository }}">{{ T "code" }}</a> <a href="{{ site.Params.repository }}/blob/main/PRIVACY.md">{{ T "privacy" }}</a></p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{{- /* ![What it shows](name): a film or a picture of the app, from assets/shots; or `themes`, to choose one. */ -}}
+{{- $a := dict "name" .Destination "alt" .PlainText -}}
+{{- if eq .Destination "themes" -}}{{ partial "themes.html" $a }}
+{{- else if resources.Get (printf "shots/en/%s.vtt" .Destination) -}}{{ partial "film.html" $a }}
+{{- else -}}<figure><div class="window">{{ partial "shot.html" $a }}</div></figure>
+{{- end -}}

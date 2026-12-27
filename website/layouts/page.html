@@ -1,0 +1,9 @@
+{{ define "main" }}
+<nav class="contents" aria-label="{{ T "contents" }}">
+  <details open><summary>{{ T "contents" }}</summary>{{ .TableOfContents }}</details>
+</nav>
+<article>
+  <h1>{{ .Title }}</h1>
+  {{ .Content }}
+</article>
+{{ end }}

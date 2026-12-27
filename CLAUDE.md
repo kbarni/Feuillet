@@ -256,6 +256,9 @@ The app is offline and private (design §1.4). These rules keep it that way.
   adapter; `FEUILLET_SHOT_THEME=midnight` chooses the theme, `FEUILLET_SHOT_LANGUAGE=fr` the interface's language, `FEUILLET_SHOT_MD` the document; `docs/screenshot.png` is
   `docs/sample` in the light theme). `cargo run --release -p feuillet-gui --example m0_bench [-- BLOCKS]` prints frame times for
   typing, Enter and scrolling.
+- **Website:** `website/`, a Hugo site (presentation and manual) published on GitHub Pages by
+  `.github/workflows/website.yml`; `website/README.md` explains it. Its pictures and films are made from the app by
+  `crates/gui/examples/site_shots.rs`.
 - **Docs to keep current:** `notes/rust-block-editor-idea.md` (design), `PRIVACY.md` (what the app stores and sends;
   checked for 1.0.0), `ATTRIBUTION.md` (with the first adapted code or asset).
 - **Markdown dialect** (design §4.2): CommonMark + GFM, Pandoc attributes, citations and grid tables,

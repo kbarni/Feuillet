@@ -1,0 +1,25 @@
+manual: Manual
+download: Download
+code: Source code
+skip: Skip to the text
+contents: Contents
+language: Language
+themes: Themes
+theme_light: Light
+theme_sepia: Sepia
+theme_mist: Mist
+theme_dark: Dark
+theme_midnight: Midnight
+theme_cocoa: Cocoa
+pause: Pause
+play: Play
+page: Back to the page
+markdown: See in Markdown
+not_found: This page doesn't exist
+home: Go to the start page
+licence: Free software under the GPL-3.0-or-later licence.
+privacy: Privacy policy of the app
+site_privacy: This site sets no cookies, counts no visits and loads nothing from other sites.
+tagline: a quiet word processor
+previous: Previous
+next: Next

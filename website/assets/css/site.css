@@ -1,0 +1,194 @@
+@font-face { font-family: "Source Serif"; src: url("{{ "fonts/source-serif.woff2" | relURL }}") format("woff2"); font-weight: 400 700; font-display: swap }
+@font-face { font-family: "Source Serif"; src: url("{{ "fonts/source-serif-italic.woff2" | relURL }}") format("woff2"); font-weight: 400 700; font-style: italic; font-display: swap }
+@font-face { font-family: "Inter"; src: url("{{ "fonts/inter.woff2" | relURL }}") format("woff2"); font-weight: 400 700; font-display: swap }
+@font-face { font-family: "Formulas"; src: url("{{ "fonts/libertinus-math.woff2" | relURL }}") format("woff2"); font-display: swap }
+
+/* Two colours come from the icon, and mean one thing each: mustard is the cover and the keys, black is its ink. */
+:root { --mustard: #cfb820; --ink: #000 }
+
+/* The app's six themes: crates/gui/src/theme/colours.rs */
+[data-theme="light"] { --page: #fefdfb; --panel: #f5f3ee; --popup: #fff; --text: #262422; --muted: #6a665f; --accent: #2b5f97; --line: #e3dfd7; --hover: #eae6de; --selected: #dfe7f0; --code: #f1eee8; --highlight: #fbe9a0; --shade: #0000001c }
+[data-theme="sepia"] { --page: #faf3e4; --panel: #f1e7d3; --popup: #fdf8ec; --text: #382d21; --muted: #695844; --accent: #87471a; --line: #dfd0b3; --hover: #e8dbc1; --selected: #e9d5b0; --code: #f1e6d0; --highlight: #f5db82; --shade: #0000001c }
+[data-theme="mist"] { --page: #f9fbfc; --panel: #ebf0f4; --popup: #fff; --text: #1f2a33; --muted: #556370; --accent: #1b617f; --line: #d5dde4; --hover: #dfe7ed; --selected: #cfe0e9; --code: #eaf0f4; --highlight: #fbe9a0; --shade: #0000001c }
+[data-theme="dark"] { --page: #1f1f1e; --panel: #181817; --popup: #292927; --text: #e4e1da; --muted: #a39f97; --accent: #9dbde2; --line: #373734; --hover: #31312f; --selected: #333d48; --code: #2d2d2b; --highlight: #5a4b17; --shade: #0000005a }
+[data-theme="midnight"] { --page: #16202e; --panel: #101824; --popup: #1f2b3c; --text: #dde5ef; --muted: #99a8bb; --accent: #8fbcf0; --line: #2c394c; --hover: #273549; --selected: #27405f; --code: #212e41; --highlight: #5a4f1e; --shade: #0000005a }
+[data-theme="cocoa"] { --page: #26201c; --panel: #1d1815; --popup: #312923; --text: #ebe0d4; --muted: #b3a292; --accent: #e3ad7e; --line: #44392f; --hover: #3a3029; --selected: #4b3a2a; --code: #342b25; --highlight: #63501a; --shade: #0000005a }
+
+/* What is written is in the serif; what is operated (menus, buttons, keys) in the sans.
+   Everything stands on one vertical axis. Left of it is the margin, for keys and the contents. */
+:root {
+  color-scheme: light;
+  --serif: "Source Serif", Georgia, serif;
+  --sans: "Inter", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  --edge: clamp(1.25rem, 4vw, 3.5rem);
+  --axis: clamp(17rem, 30vw, 36rem);
+  --gap: 2.25rem;
+  --bar: 3.75rem;
+}
+:root:is([data-theme="dark"], [data-theme="midnight"], [data-theme="cocoa"]) { color-scheme: dark }
+
+* { box-sizing: border-box }
+html { scroll-padding-top: calc(var(--bar) + 1.5rem); -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--page); color: var(--text); font: 400 1.1875rem/1.6 var(--serif) }
+img, video { display: block; max-width: 100%; height: auto }
+h1, h2, h3, h4 { margin: 0; line-height: 1.12; text-wrap: balance }
+p, ul, ol { margin: 0 0 1em }
+p, li { text-wrap: pretty }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: .2em }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+code { font: .84em var(--mono); background: var(--code); padding: .1em .3em; overflow-wrap: break-word }
+mark { background: var(--highlight); color: inherit }
+button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0 }
+.skip { position: absolute; left: -99rem }
+.skip:focus { left: 1rem; top: 1rem; z-index: 9; padding: .5rem 1rem; background: #fff; color: #000 }
+
+/* The bar, always on top, and the cover */
+.bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: var(--bar); padding: 0 var(--edge); background: var(--page); border-bottom: 1px solid var(--line); font: 500 .9375rem/1.4 var(--sans) }
+.bar nav { display: flex; gap: clamp(.9rem, 2.4vw, 2rem); white-space: nowrap }
+.bar a { color: var(--muted); text-decoration: none }
+.bar .mark { width: 1.125rem; height: 1.125rem; margin-right: .45rem; vertical-align: -.2rem; fill: currentColor }
+.bar a:hover, .bar a[aria-current] { color: var(--text) }
+.bar .brand { display: flex; align-items: center; gap: .65rem; font: 600 1.3125rem/1 var(--serif); color: var(--text) }
+.brand img { border-radius: 6px }
+.cover { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--mustard); color: var(--ink); min-height: min(42rem, calc(92vh - var(--bar))); padding: clamp(3rem, 10vh, 6.5rem) var(--edge) clamp(3rem, 9vh, 6rem) }
+.cover a { color: inherit }
+.cover :focus-visible { outline-color: var(--ink) }
+.cover > :is(h1, p) { max-width: 40vw }
+.cover h1 { font-size: clamp(2.75rem, 5.2vw, 5.75rem); font-weight: 400; line-height: 1; letter-spacing: -.028em; margin: 0 0 .5em -.04em }
+.cover p { font-size: clamp(1.1875rem, 1.5vw, 1.4375rem); line-height: 1.5; margin-bottom: 1.6em }
+.cover > p:last-of-type { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; margin: 0; font: 500 1rem var(--sans) }
+.cover > p:last-of-type a:first-child { padding: .85rem 1.6rem; background: var(--ink); color: #fff; text-decoration: none }
+.cover > p:last-of-type a:first-child:hover { background: #fff; color: var(--ink) }
+/* The app, larger than its place: the cover crops it. */
+.cover figure { position: absolute; left: 49vw; top: clamp(3rem, 10vh, 6.5rem); margin: 0; max-width: none; width: max(62vw, 60rem) }
+.cover .window { outline: 0; border-radius: 10px }
+
+/* The sheet */
+main { position: relative; padding: 4.5rem var(--edge) 0 var(--axis) }
+article > :is(p, ul, ol, h1, h2, h3, h4, blockquote, .callout, pre, .highlight), .head { max-width: 36rem }
+article > :first-child { margin-top: 0 }
+h2 { font-size: clamp(2rem, 3.4vw, 2.75rem); font-weight: 400; letter-spacing: -.018em }
+.head { position: relative }
+.home article > :is(h2, .head) { margin: clamp(5rem, 13vh, 8.5rem) 0 1.25rem }
+kbd { display: inline-block; padding: .3em .6em; background: var(--mustard); color: var(--ink); font: 600 .875rem/1.3 var(--sans); border-radius: 3px }
+.keys { margin: 0; display: flex; flex-wrap: wrap; gap: .3rem; justify-content: flex-end }
+.head .keys { position: absolute; right: calc(100% + var(--gap)); top: .55rem; width: max-content }
+
+/* The app. A film's keys are in the margin too, while they are pressed. */
+figure { position: relative; max-width: 62rem; margin: 2.25rem 0 0 }
+.home article > h2:first-child { margin-top: 0 }
+.window { position: relative; overflow: hidden; outline: 1px solid var(--line); border-radius: 6px }
+.window img { width: 100% }
+:root:is([data-theme="light"], [data-theme="sepia"], [data-theme="mist"]) .on-dark,
+:root:is([data-theme="dark"], [data-theme="midnight"], [data-theme="cocoa"]) .on-light { display: none }
+.film video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
+.film.running video { opacity: 1 }
+.film figcaption { position: absolute; right: calc(100% + var(--gap)); top: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; width: 11rem }
+.hold { font: 500 .875rem var(--sans); color: var(--muted); padding: .3rem 0; text-decoration: underline; text-underline-offset: .25em; text-decoration-color: var(--line) }
+.hold:hover { color: var(--text) }
+
+.themes .window img { display: none }
+{{ range $i, $t := slice "light" "sepia" "mist" "dark" "midnight" "cocoa" }}{{ if $i }}, {{ end }}[data-theme="{{ $t }}"] .themes .only-{{ $t }}{{ end }} { display: block !important }
+.swatches { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: 1.75rem; font: 500 .875rem var(--sans); color: var(--muted) }
+.swatches button { text-align: left }
+.swatch { display: block; width: 4rem; height: 5.25rem; margin-bottom: .5rem; border: 1px solid var(--muted); background: linear-gradient(var(--text) 0 0) .6rem .7rem / 1.5rem 4px, linear-gradient(var(--muted) 0 0) .6rem 1.35rem / 2.6rem 2px, linear-gradient(var(--muted) 0 0) .6rem 1.75rem / 2.6rem 2px, linear-gradient(var(--accent) 0 0) .6rem 2.15rem / 1.2rem 2px, var(--page); background-repeat: no-repeat }
+.swatches button:hover, .swatches button[aria-pressed="true"] { color: var(--text) }
+.swatches button[aria-pressed="true"] .swatch { outline: 4px solid var(--mustard); outline-offset: 0 }
+html:not(.js) .swatches { display: none }
+
+.table { max-width: 62rem; overflow-x: auto; margin: 1.75rem 0 }
+table { border-collapse: collapse; font-size: 1.0625rem; line-height: 1.45 }
+th { text-align: left; font-weight: 600; background: var(--code) }
+th, td { border: 1px solid var(--line); padding: .55rem .9rem; vertical-align: top }
+/* What Feuillet gives: a row of close-ups as wide as the window, which leaves the axis for it and is centred. */
+.home article > #short, article > .turn, .closeups ~ p:not(.closeups ~ figure ~ p) { max-width: none; margin-left: calc(var(--edge) - var(--axis)); text-align: center }
+article > .closeups { max-width: none; display: flex; gap: 2rem; margin: 2.25rem calc(-1 * var(--edge)) 0 calc(-1 * var(--axis)); padding: 2px var(--edge); list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 var(--edge); scrollbar-width: none }
+.closeups::-webkit-scrollbar { display: none }
+.closeups:focus-visible { outline-offset: -3px }
+.closeups li { flex: 0 0 min(20rem, 78vw); margin: 0; scroll-snap-align: start; font-size: 1.0625rem; line-height: 1.45; text-wrap: pretty }
+.closeups figure { margin: 0 0 1.1rem }
+.closeups strong { display: block; margin-bottom: .3rem; font-size: 1.25rem; font-weight: 600 }
+.closeups ~ p:not(.closeups ~ figure ~ p) { margin-top: 1.5rem }
+.closeups ~ p + figure { margin-top: 4.5rem }
+.turn:not([hidden]) { position: relative; display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 1.5rem }
+.turn .arrow { width: 2.75rem; height: 2.75rem }
+.turn .arrow:hover { background: var(--hover) }
+.turn [aria-disabled="true"] { opacity: .35 }
+.turn svg { display: block; width: 1.5rem; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.75 }
+.turn .hold { position: absolute; right: 0 }
+.dashes { display: flex; gap: .5rem }
+.dashes i { width: 2rem; height: 3px; background: var(--line) }
+.dashes .on { background: var(--text) }
+
+/* The Markdown of the page, in its place */
+#source, .to-page { display: none }
+#source:target { display: block; padding: 4rem var(--edge) 0 var(--axis) }
+body:has(#source:target) :is(main, .cover, .to-source) { display: none }
+body:has(#source:target) .to-page { display: inline }
+#source pre { max-width: 46rem; margin: 0; padding: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.0625rem; line-height: 1.65 }
+#source code { font-size: .9375rem }
+#source :is(.gh, .gu, .gs) { font-weight: 700 }
+#source .ge { font-style: italic }
+#source :is(.na, .sb, .k) { color: var(--muted) }
+
+/* The manual */
+article h1 { font-size: clamp(2.5rem, 5vw, 4rem); font-weight: 400; letter-spacing: -.025em; margin-bottom: 2rem }
+.contents { position: absolute; left: var(--edge); top: 0; bottom: 0; width: calc(var(--axis) - var(--edge) - var(--gap)); font: 400 .9375rem/1.4 var(--sans) }
+.contents details { position: sticky; top: var(--bar); max-height: calc(100vh - var(--bar)); overflow-y: auto; padding: 4.5rem 0 2rem; scrollbar-width: thin }
+.contents summary { display: none }
+.contents ul { list-style: none; margin: 0; padding: 0 }
+.contents li { margin: 0 }
+.contents a { display: block; padding: .26rem 0; color: var(--muted); text-decoration: none }
+.contents nav > ul > li > a { margin-top: 1rem; font-weight: 600; color: var(--text) }
+.contents nav > ul > li:first-child > a { margin-top: 0 }
+.contents a:hover { color: var(--text); text-decoration: underline }
+.contents ul ul a[aria-current] { color: var(--text); font-weight: 500 }
+.inner article h2 { margin: 7rem 0 0; font: 500 1rem var(--sans); letter-spacing: 0; color: var(--muted) }
+.inner article h3 { margin: 5rem 0 1.25rem; font-size: 2.375rem; font-weight: 400; letter-spacing: -.016em }
+.inner article h2 + h3 { margin-top: .75rem }
+.inner article h4 { margin: 2.5rem 0 .6rem; font-size: 1.3125rem; font-weight: 600 }
+.inner figure { max-width: 48rem; margin: 1.75rem 0 }
+article ul, article ol { padding-left: 1.3rem }
+li { margin: .3rem 0 }
+li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.3rem }
+.right { text-align: right }
+article pre { padding: 1rem 1.2rem; background: var(--code); overflow-x: auto; line-height: 1.55 }
+pre code { background: none; padding: 0 }
+math { font-family: "Formulas", math }
+math[display="block"] { margin: 1.5rem 0; font-size: 1.2em }
+blockquote { margin: 1.5rem 0; padding-left: 1.2rem; border-left: 3px solid var(--line) }
+.callout { --tone: #1f5a9c; margin: 1.5rem 0; padding: .9rem 1.2rem; border-left: 3px solid var(--tone); background: color-mix(in srgb, var(--tone) 9%, var(--page)) }
+.callout.tip { --tone: #0b6b50 }
+.callout.warning { --tone: #a35a00 }
+.callout > :last-child { margin-bottom: 0 }
+.callout .title { font-weight: 600; margin-bottom: .35rem }
+
+.foot { padding: clamp(5rem, 14vh, 9rem) var(--edge) 3.5rem var(--axis); font: 400 .875rem/1.6 var(--sans); color: var(--muted) }
+.foot p { max-width: 40rem }
+.foot a { color: inherit; margin-right: 1.5rem }
+
+/* Without room for a margin, its keys follow the title or the film. */
+@media (max-width: 56rem) {
+  :root { --axis: var(--edge) }
+  body { font-size: 1.125rem }
+  .cover { min-height: 0; padding: 2.5rem var(--edge) 0 }
+  .cover > :is(h1, p) { max-width: 34rem }
+  .cover figure { position: static; width: max(46rem, 100vw); margin-top: 2.5rem }
+  .cover .window { height: 21rem; border-radius: 10px 0 0 0 }
+  main { padding-top: 2.5rem }
+  .head { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: .8rem }
+  .head .keys { position: static }
+  .film figcaption { position: static; width: auto; flex-direction: row-reverse; align-items: center; min-height: 2.75rem }
+  .contents { position: static; width: auto; margin-bottom: 2.5rem }
+  .contents details { position: static; max-height: none; padding: 0 }
+  .contents summary { display: list-item; cursor: pointer; font-weight: 600; padding: .4rem 0 }
+}
+@media (max-width: 34rem) {
+  .bar .brand span { position: absolute; left: -99rem }
+  .bar nav { gap: 1.1rem; font-size: .875rem }
+  .bar .wide, .turn .arrow { display: none }
+  .turn:not([hidden]) { min-height: 2.75rem }
+  .dashes i { width: 1.25rem }
+}

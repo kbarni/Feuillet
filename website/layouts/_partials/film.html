@@ -1,0 +1,14 @@
+{{- /* A film of the app over its last picture, which stays when films don't play. Arguments: name, alt, first. */ -}}
+{{- $a := . -}}
+{{- $find := printf "shots/%s/%s" site.Language.Name .name -}}
+{{- if not (resources.Get (printf "%s-light.mp4" $find)) }}{{ $find = printf "shots/en/%s" .name }}{{ end -}}
+<figure class="film">
+  <div class="window">
+    {{ partial "shot.html" . }}
+    <video muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"
+      {{- range slice "light" "dark" }} data-{{ . }}="{{ (resources.Get (printf "%s-%s.mp4" $find .)).RelPermalink }}"{{ end }}>
+      <track kind="metadata" src="{{ (resources.Get (printf "%s.vtt" $find)).RelPermalink }}" default>
+    </video>
+  </div>
+  <figcaption><span class="keys" aria-hidden="true"></span><button class="hold" type="button" hidden data-pause="{{ T "pause" }}" data-play="{{ T "play" }}">{{ T "play" }}</button></figcaption>
+</figure>

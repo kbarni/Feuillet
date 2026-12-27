@@ -1,0 +1,15 @@
+{{- /* The app in each theme, and the buttons that put the whole site in it. */ -}}
+{{- $all := slice "light" "sepia" "mist" "dark" "midnight" "cocoa" -}}
+<figure class="themes">
+  <div class="swatches" role="group" aria-label="{{ T "themes" }}">
+    {{- range $all }}
+    <button type="button" data-set="{{ . }}"><span class="swatch" data-theme="{{ . }}" aria-hidden="true"></span>{{ T (printf "theme_%s" .) }}</button>
+    {{- end }}
+  </div>
+  <div class="window">
+    {{- range $all }}
+    {{- $img := or (resources.Get (printf "shots/%s/theme-%s.webp" site.Language.Name .)) (resources.Get (printf "shots/en/theme-%s.webp" .)) }}
+    <img class="only-{{ . }}" src="{{ $img.RelPermalink }}" width="{{ div $img.Width 2 }}" height="{{ div $img.Height 2 }}" alt="{{ $.alt }}" loading="lazy">
+    {{- end }}
+  </div>
+</figure>

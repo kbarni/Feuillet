@@ -1,5 +1,5 @@
 //! The request to an OpenAI-compatible chat API, and its answer. The answer is read as it is written, so
-//! that cancelling closes the connection and the server stops.
+//! that cancelling closes the connection (when the server next sends something) and the server stops.
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;

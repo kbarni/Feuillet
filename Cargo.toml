@@ -95,6 +95,8 @@ eframe = { version = "0.38.1", default-features = false, features = [
     "x11",
 ] }
 egui = "0.38.1"
+# The version eframe uses: only to ask it for X11 (`gui/src/display.rs`).
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
 egui_kittest = "0.38.1"
 fontique = "0.13"
 # The terminal front end. OSC 52 puts copied text on the clipboard of the terminal, over SSH too.

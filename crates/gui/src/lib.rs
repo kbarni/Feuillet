@@ -4,6 +4,8 @@ pub mod app;
 pub mod assistant;
 pub mod backlinks;
 pub mod commands;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub mod display;
 mod dragging;
 pub mod editor;
 pub mod files;

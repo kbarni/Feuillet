@@ -4,6 +4,8 @@ mod assistant;
 mod blocks;
 mod citations;
 mod containers;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod display;
 mod editing;
 mod files;
 mod find;

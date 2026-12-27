@@ -60,6 +60,8 @@ fn main() -> eframe::Result {
         viewport,
         ..Default::default()
     };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let options = feuillet_gui::display::choose(options);
     eframe::run_native(
         "Feuillet",
         options,

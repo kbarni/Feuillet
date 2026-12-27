@@ -196,3 +196,20 @@ fn dragged_blocks_land_before_the_target() {
     e.move_blocks_to(ids[0], ids[0], Some(ids[1]), 0.0); // right before the next one: no move
     assert_eq!(texts(&e), ["d", "a", "b", "c"]);
 }
+
+#[test]
+fn a_pasted_run_of_blocks_lands_in_order_and_undoes_in_one_step() {
+    let mut e = ed(vec![p("avant"), p("après")]);
+    caret(&mut e, 1);
+    let run: Vec<NewBlock> = (0..5).map(|i| h(2, &format!("t{i}"))).collect();
+    e.insert_fragment(&run, 0.0);
+    let after = ["avant", "t0", "t1", "t2", "t3", "t4après"];
+    assert_eq!(texts(&e), after);
+    for b in e.doc().blocks() {
+        assert_eq!(e.doc().get(b.id).map(|f| &f.text), Some(&b.text));
+    }
+    e.undo();
+    assert_eq!(texts(&e), ["avant", "après"]);
+    e.redo();
+    assert_eq!(texts(&e), after);
+}

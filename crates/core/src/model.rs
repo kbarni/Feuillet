@@ -358,6 +358,26 @@ impl Document {
         removed
     }
 
+    /// Inserts blocks in a row; what comes after is shifted once.
+    pub(crate) fn insert_blocks(&mut self, idx: usize, mut blocks: Vec<Block>) {
+        for b in &mut blocks {
+            b.rev = self.bump();
+            self.next_id = self.next_id.max(b.id.0);
+        }
+        self.blocks.splice(idx..idx, blocks);
+        self.reindex(idx);
+    }
+
+    /// Removes blocks in a row; what comes after is shifted once.
+    pub(crate) fn remove_blocks(&mut self, range: std::ops::Range<usize>) {
+        self.bump();
+        let from = range.start;
+        for b in self.blocks.drain(range) {
+            self.index.remove(&b.id);
+        }
+        self.reindex(from);
+    }
+
     /// Moves `count` blocks from index `from` so the first lands at index `to` (an index in the result).
     pub(crate) fn move_blocks(&mut self, from: usize, count: usize, to: usize) {
         self.bump();

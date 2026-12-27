@@ -475,9 +475,7 @@ impl Editor {
         if isolated(si) || isolated(ei) {
             return self.delete_across_isolated(start, end, si, ei);
         }
-        for i in (si + 1..ei).rev() {
-            self.remove_op(i)?;
-        }
+        self.remove_ops(si + 1..ei)?;
         let len = self.block(start.block)?.char_len();
         self.delete_text(start.block, start.offset, len)?;
         self.delete_text(end.block, 0, end.offset)?;
@@ -507,9 +505,7 @@ impl Editor {
         si: usize,
         ei: usize,
     ) -> Result<Pos, OpError> {
-        for i in (si + 1..ei).rev() {
-            self.remove_op(i)?;
-        }
+        self.remove_ops(si + 1..ei)?;
         let e = &self.doc.blocks()[si + 1];
         let end_gone = e.kind.is_isolated() && end.offset > 0 && end.offset == e.char_len();
         if end_gone {
@@ -1238,6 +1234,7 @@ impl Editor {
                 .index_of(tail.block)
                 .ok_or(OpError::NoSuchBlock(tail.block))?;
             let mut end = caret;
+            let mut new = Vec::with_capacity(whole.len());
             for b in &blocks[whole] {
                 let id = ed.doc.new_id();
                 let mut block = b.clone().depth(base.saturating_add(b.depth));
@@ -1247,10 +1244,12 @@ impl Editor {
                 if !b.kind.nests() {
                     block.indent = 0;
                 }
-                ed.run(Op::InsertBlock { at, id, block })?;
-                at += 1;
+                new.push((id, block));
                 end = Pos::new(id, len);
             }
+            let from = at;
+            at += new.len();
+            ed.insert_ops(from, new)?;
             if !last_joins {
                 if ed.block(tail.block)?.char_len() == 0 {
                     ed.remove_op(at)?;
@@ -1333,6 +1332,30 @@ impl Editor {
         Ok(())
     }
 
+    pub(crate) fn insert_ops(
+        &mut self,
+        at: usize,
+        blocks: Vec<(BlockId, NewBlock)>,
+    ) -> Result<(), OpError> {
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        self.run(Op::InsertBlocks { at, blocks })
+    }
+
+    /// Removes the blocks of a range, if any.
+    pub(crate) fn remove_ops(&mut self, range: std::ops::Range<usize>) -> Result<(), OpError> {
+        if range.is_empty() {
+            return Ok(());
+        }
+        let blocks = self.doc.blocks()[range.clone()].iter();
+        let blocks = blocks.map(|b| (b.id, NewBlock::from(b))).collect();
+        self.run(Op::RemoveBlocks {
+            at: range.start,
+            blocks,
+        })
+    }
+
     pub(crate) fn remove_op(&mut self, at: usize) -> Result<(), OpError> {
         let b = &self.doc.blocks()[at];
         let op = Op::RemoveBlock {
@@ -1359,9 +1382,7 @@ impl Editor {
                     block: NewBlock::new(BlockKind::Paragraph, ""),
                 })?;
             }
-            for i in (a..=b).rev() {
-                ed.remove_op(i)?;
-            }
+            ed.remove_ops(a..b + 1)?;
             let at = a.min(ed.doc.len() - 1);
             ed.clamp_indent(at)?;
             Ok(Selection::caret(Pos::new(ed.doc.blocks()[at].id, 0)))
@@ -1376,21 +1397,17 @@ impl Editor {
         };
         let (a, b) = (range.start, range.end - 1);
         self.edit(EditKind::Other, now, |ed| {
-            let mut ids = Vec::new();
-            for (k, i) in (a..=b).enumerate() {
-                let src = &ed.doc.blocks()[i];
-                let mut block = without_name(NewBlock::from(src));
+            let mut labels = crate::footnotes::free_labels(&ed.doc);
+            let mut copies = Vec::with_capacity(b + 1 - a);
+            for i in a..=b {
+                let mut block = without_name(NewBlock::from(&ed.doc.blocks()[i]));
                 if let BlockKind::FootnoteDef { label } = &mut block.kind {
-                    *label = crate::footnotes::free_label(&ed.doc);
+                    *label = labels.next().unwrap_or_default();
                 }
-                let id = ed.doc.new_id();
-                ed.run(Op::InsertBlock {
-                    at: b + 1 + k,
-                    id,
-                    block,
-                })?;
-                ids.push(id);
+                copies.push((ed.doc.new_id(), block));
             }
+            let ids: Vec<BlockId> = copies.iter().map(|(id, _)| *id).collect();
+            ed.insert_ops(b + 1, copies)?;
             let (Some(&first), Some(&last)) = (ids.first(), ids.last()) else {
                 return Ok(ed.sel);
             };

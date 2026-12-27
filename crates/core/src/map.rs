@@ -349,9 +349,7 @@ impl Editor {
                     block: NewBlock::new(BlockKind::Paragraph, ""),
                 })?;
             }
-            for i in range.clone().rev() {
-                ed.remove_op(i)?;
-            }
+            ed.remove_ops(range.clone())?;
             ed.clamp_indent(range.start)?;
             let caret = match next {
                 Some(b) => Pos::new(b, ed.block(b)?.char_len()),

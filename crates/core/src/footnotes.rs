@@ -55,7 +55,12 @@ pub fn reference_at(doc: &Document, pos: Pos) -> Option<(usize, usize, String)> 
 }
 
 /// The first number that no reference or definition uses.
-pub(crate) fn free_label(doc: &Document) -> String {
+fn free_label(doc: &Document) -> String {
+    free_labels(doc).next().unwrap_or_default()
+}
+
+/// The numbers that no reference or definition uses.
+pub(crate) fn free_labels(doc: &Document) -> impl Iterator<Item = String> + use<> {
     let mut used: HashSet<String> = HashSet::new();
     for b in doc.blocks() {
         used.extend(references(b).map(|(_, _, l)| l));
@@ -68,11 +73,9 @@ pub(crate) fn free_label(doc: &Document) -> String {
             used.extend(labels.filter_map(|s| s.split_once(']').map(|(l, _)| l.to_owned())));
         }
     }
-    let mut n = 1usize;
-    while used.contains(&n.to_string()) {
-        n += 1;
-    }
-    n.to_string()
+    (1usize..)
+        .map(|n| n.to_string())
+        .filter(move |n| !used.contains(n))
 }
 
 impl Editor {

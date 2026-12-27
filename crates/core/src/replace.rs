@@ -2,6 +2,7 @@
 //! as one undo step that edits only what changed: the other blocks keep their ids, so the caret, the folds
 //! and the layout of what didn't change stay as they are.
 
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
@@ -83,49 +84,59 @@ impl Editor {
         carets: &mut [Pos; 2],
     ) -> Result<(), OpError> {
         let ids: Vec<BlockId> = self.doc().blocks().iter().map(|b| b.id).collect();
-        let mut gone = Vec::new();
+        let mut gone = HashSet::new();
         // From the end, so the indices before a step still hold. Removals wait until everything new is
         // in place: a document always has a block.
         for (end, steps) in steps.iter().rev() {
             // The block a caret goes to when its own is removed: the next one in place.
             let mut at = *end;
+            // Blocks to insert at `at`, the last first.
+            let mut new = Vec::new();
             for step in steps.iter().rev() {
+                if !matches!(step, Step::Insert(_)) {
+                    new.reverse();
+                    self.insert_ops(at, std::mem::take(&mut new))?;
+                }
                 match *step {
                     Step::Edit(i, j) => {
                         self.change_block(ids[i], &target.blocks()[j], carets)?;
                         at = i;
                     }
                     Step::Insert(j) => {
-                        let id = self.new_block_id();
-                        self.run(Op::InsertBlock {
-                            at,
-                            id,
-                            block: NewBlock::from(&target.blocks()[j]),
-                        })?;
+                        new.push((self.new_block_id(), NewBlock::from(&target.blocks()[j])));
                     }
                     Step::Remove(i) => {
-                        gone.push(ids[i]);
+                        gone.insert(ids[i]);
                         at = i;
                     }
                 }
             }
+            new.reverse();
+            self.insert_ops(at, new)?;
         }
-        for id in &gone {
-            let Some(at) = self.doc().index_of(*id) else {
+        for c in carets.iter_mut().filter(|c| gone.contains(&c.block)) {
+            let blocks = self.doc().blocks();
+            let Some(at) = self.doc().index_of(c.block) else {
                 continue;
             };
-            if carets.iter().any(|c| c.block == *id) {
-                let blocks = self.doc().blocks();
-                let stays = |b: &&Block| !gone.contains(&b.id);
-                let next = blocks[at + 1..].iter().find(stays);
-                let to = next.or_else(|| blocks[..at].iter().rev().find(stays));
-                if let Some(to) = to.map(|b| (b.id, b.char_len())) {
-                    for c in carets.iter_mut().filter(|c| c.block == *id) {
-                        *c = Pos::new(to.0, c.offset.min(to.1));
-                    }
-                }
+            let stays = |b: &&Block| !gone.contains(&b.id);
+            let next = blocks[at + 1..].iter().find(stays);
+            let to = next.or_else(|| blocks[..at].iter().rev().find(stays));
+            if let Some(to) = to {
+                *c = Pos::new(to.id, c.offset.min(to.char_len()));
             }
-            self.remove_op(at)?;
+        }
+        // Runs of removed blocks, from the end.
+        let mut end = self.doc().len();
+        while end > 0 {
+            let blocks = self.doc().blocks();
+            let run = blocks[..end]
+                .iter()
+                .rev()
+                .take_while(|b| gone.contains(&b.id))
+                .count();
+            self.remove_ops(end - run..end)?;
+            end = (end - run).saturating_sub(1);
         }
         Ok(())
     }

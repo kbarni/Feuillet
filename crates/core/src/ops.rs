@@ -2,6 +2,8 @@
 //! inverse, which is what undo applies. Operations check their preconditions and refuse (without changing
 //! anything) when they don't hold.
 
+use std::collections::HashSet;
+
 use crate::id::BlockId;
 use crate::model::{Block, BlockKind, Document, NewBlock};
 use crate::spans::{self, Span};
@@ -83,6 +85,16 @@ pub enum Op {
         at: usize,
         id: BlockId,
         block: NewBlock,
+    },
+    /// Inserts whole blocks in a row, the first at index `at`. One by one, each would shift all that follows.
+    InsertBlocks {
+        at: usize,
+        blocks: Vec<(BlockId, NewBlock)>,
+    },
+    /// Removes the blocks in a row from index `at`, which are `blocks`.
+    RemoveBlocks {
+        at: usize,
+        blocks: Vec<(BlockId, NewBlock)>,
     },
     /// Replaces the YAML front matter (`None`: no front matter).
     SetFrontMatter {
@@ -198,6 +210,8 @@ impl Op {
             },
             Op::InsertBlock { at, id, block } => Op::RemoveBlock { at, id, block },
             Op::RemoveBlock { at, id, block } => Op::InsertBlock { at, id, block },
+            Op::InsertBlocks { at, blocks } => Op::RemoveBlocks { at, blocks },
+            Op::RemoveBlocks { at, blocks } => Op::InsertBlocks { at, blocks },
             Op::SetFrontMatter { from, to } => Op::SetFrontMatter { from: to, to: from },
         }
     }
@@ -345,39 +359,39 @@ impl Op {
                 doc.move_blocks(*from, *count, *to);
             }
             Op::InsertBlock { at, id, block } => {
-                if *at > doc.len() || doc.index_of(*id).is_some() {
-                    return Err(OpError::Mismatch);
-                }
-                let len = char_len(&block.text);
-                if block.spans.iter().any(|s| s.end > len) {
-                    return Err(OpError::OutOfRange);
-                }
-                doc.insert_block(
-                    *at,
-                    Block {
-                        id: *id,
-                        kind: block.kind.clone(),
-                        text: block.text.clone(),
-                        spans: block.spans.clone(),
-                        indent: block.indent,
-                        depth: block.depth,
-                        rev: 0,
-                    },
-                );
+                check_new(doc, *at, *id, block)?;
+                doc.insert_block(*at, whole(*id, block));
             }
             Op::RemoveBlock { at, id, block } => {
                 let b = doc.blocks().get(*at).ok_or(OpError::Mismatch)?;
-                let same = b.id == *id
-                    && b.kind == block.kind
-                    && b.text == block.text
-                    && b.spans == block.spans
-                    && b.indent == block.indent
-                    && b.depth == block.depth;
                 // A document always keeps one block.
-                if !same || doc.len() < 2 {
+                if !is_same(b, *id, block) || doc.len() < 2 {
                     return Err(OpError::Mismatch);
                 }
                 doc.remove_block(*at);
+            }
+            Op::InsertBlocks { at, blocks } => {
+                let mut ids = HashSet::new();
+                for (id, block) in blocks {
+                    check_new(doc, *at, *id, block)?;
+                    if !ids.insert(*id) {
+                        return Err(OpError::Mismatch);
+                    }
+                }
+                let new = blocks.iter().map(|(id, b)| whole(*id, b)).collect();
+                doc.insert_blocks(*at, new);
+            }
+            Op::RemoveBlocks { at, blocks } => {
+                let range = *at..*at + blocks.len();
+                let found = doc.blocks().get(range.clone()).ok_or(OpError::Mismatch)?;
+                let same = found
+                    .iter()
+                    .zip(blocks)
+                    .all(|(b, (id, block))| is_same(b, *id, block));
+                if !same || doc.len() <= blocks.len() {
+                    return Err(OpError::Mismatch);
+                }
+                doc.remove_blocks(range);
             }
             Op::SetFrontMatter { from, to } => {
                 if doc.front_matter != *from {
@@ -388,4 +402,37 @@ impl Op {
         }
         Ok(())
     }
+}
+
+/// Whether a block can be inserted at `at`.
+fn check_new(doc: &Document, at: usize, id: BlockId, block: &NewBlock) -> Result<(), OpError> {
+    if at > doc.len() || doc.index_of(id).is_some() {
+        return Err(OpError::Mismatch);
+    }
+    let len = char_len(&block.text);
+    if block.spans.iter().any(|s| s.end > len) {
+        return Err(OpError::OutOfRange);
+    }
+    Ok(())
+}
+
+fn whole(id: BlockId, block: &NewBlock) -> Block {
+    Block {
+        id,
+        kind: block.kind.clone(),
+        text: block.text.clone(),
+        spans: block.spans.clone(),
+        indent: block.indent,
+        depth: block.depth,
+        rev: 0,
+    }
+}
+
+fn is_same(b: &Block, id: BlockId, block: &NewBlock) -> bool {
+    b.id == id
+        && b.kind == block.kind
+        && b.text == block.text
+        && b.spans == block.spans
+        && b.indent == block.indent
+        && b.depth == block.depth
 }

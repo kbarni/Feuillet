@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use egui::{CentralPanel, Frame, Panel, RichText, Ui};
+use egui::{CentralPanel, Frame, Panel, RichText, Ui, ViewportCommand};
 use feuillet_core::sidebar::{Place, Sidebar, Tab};
 use feuillet_core::{Document, Editor};
 use feuillet_store::session::{Session, Status};
@@ -92,6 +92,9 @@ pub struct App {
     pub(crate) citations: feuillet_interop::bibliography::Reader,
     /// A message for the user (an error opening a file).
     notice: Option<String>,
+    /// The user is asked whether to quit with edits that can't be saved, and said yes.
+    quitting: bool,
+    quit_anyway: bool,
     /// The version on disk compared with the document, while the user looks at it.
     conflict: Option<Differences>,
     title: String,
@@ -147,6 +150,8 @@ impl App {
             links: Links::default(),
             citations: Default::default(),
             notice: None,
+            quitting: false,
+            quit_anyway: false,
             conflict: None,
             title: String::new(),
             counts: Default::default(),
@@ -246,10 +251,6 @@ impl App {
     }
 
     /// Whether the open document is saved; `None` without a file.
-    pub(crate) fn session_status(&self) -> Option<Status> {
-        self.session.as_ref().map(|s| s.status(&self.view))
-    }
-
     /// The open document's file was renamed.
     pub(crate) fn document_moved(&mut self, path: &Path) {
         if let Some(s) = &mut self.session {
@@ -297,9 +298,11 @@ impl App {
         Some((s.path().to_path_buf(), s.saved_rev()))
     }
 
-    /// Opens a document in place of the current one, which is saved.
+    /// Opens a document in place of the current one, which is saved; if it can't be, it stays.
     pub(crate) fn load(&mut self, path: &Path) -> bool {
-        self.close_document(0.0);
+        if !self.leave_document() {
+            return false;
+        }
         match Session::open(path) {
             Ok((session, editor)) => {
                 self.view = EditorView::new(editor);
@@ -319,6 +322,9 @@ impl App {
     }
 
     pub(crate) fn new_document(&mut self) {
+        if self.library.is_some() && !self.leave_document() {
+            return;
+        }
         let Some(lib) = &mut self.library else {
             self.notice = Some(tr("Choose a library folder first.").to_owned());
             return;
@@ -326,7 +332,6 @@ impl App {
         let path = feuillet_store::free_name(&lib.root, tr("Untitled"));
         lib.refresh();
         self.leave_place();
-        self.close_document(0.0);
         match Session::create(&path) {
             Ok((session, editor)) => {
                 self.view = EditorView::new(editor);
@@ -356,6 +361,7 @@ impl App {
             || self.renaming.is_some()
             || self.goal.is_some()
             || self.notice.is_some()
+            || self.quitting
     }
 
     pub(crate) fn has_doc(&self) -> bool {
@@ -394,6 +400,13 @@ impl App {
         if let Some(s) = &mut self.session {
             s.flush(&mut self.view, now);
         }
+    }
+
+    /// Whether the file holds every edit of the open document. One without a file has nothing to save.
+    pub(crate) fn is_saved(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_none_or(|s| s.saved_rev() == self.view.editor.doc().revision())
     }
 
     /// Saves the open document and keeps its version, before leaving it.
@@ -443,7 +456,12 @@ impl App {
         self.count_today();
         if ui.input(|i| i.viewport().close_requested()) {
             self.close_document(now);
+            if !self.quit_anyway && !self.is_saved() {
+                ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
+                self.quitting = true;
+            }
         }
+        self.quitting &= !self.is_saved();
         self.update_title(ui);
         self.update_links(ui, now);
         self.update_citations(ui, now);
@@ -745,7 +763,7 @@ impl App {
         };
         if title != self.title {
             ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+                .send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
         }
     }
@@ -814,7 +832,13 @@ impl App {
         let status = self.session.as_ref().map(|s| s.status(&self.view));
         let offer = self.links.offer();
         let relink = self.relink.as_ref().map(Relink::question);
+        let quitting = self.quitting;
         let (text, buttons): (String, Vec<&'static str>) = match (&status, &self.notice) {
+            _ if quitting => (
+                tr("The open document has changes that can't be saved. They are lost if you quit.")
+                    .to_owned(),
+                vec![mark("Stay"), mark("Quit without saving")],
+            ),
             (Some(Status::Conflict), _) => (
                 tr("This document was changed by another program while you were editing it.")
                     .to_owned(),
@@ -841,7 +865,7 @@ impl App {
             (_, None) if let Some(text) = offer => (text, vec![mark("Create it"), mark("Cancel")]),
             _ => return,
         };
-        let id = ui.make_persistent_id("feuillet-banner");
+        let id = ui.make_persistent_id(("feuillet-banner", quitting));
         let mut clicked = None;
         Panel::top("banner").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -857,7 +881,7 @@ impl App {
                     }
                 }
             });
-            if status == Some(Status::Conflict) {
+            if status == Some(Status::Conflict) && !quitting {
                 self.show_differences(ui, tokens);
             } else {
                 self.conflict = None;
@@ -875,8 +899,20 @@ impl App {
         let now = Self::now(ui);
         ui.data_mut(|d| d.remove::<bool>(id));
         match (b, &mut self.session) {
-            ("Keep my version" | "Save it again here", Some(s)) => s.keep_mine(&self.view),
-            ("Use the version on disk", Some(s)) => s.use_disk(&mut self.view, now),
+            ("Stay", _) => self.quitting = false,
+            ("Quit without saving", _) => {
+                self.quit_anyway = true;
+                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+            }
+            // The notice, if any, was that the document couldn't be left.
+            ("Keep my version" | "Save it again here", Some(s)) => {
+                s.keep_mine(&self.view);
+                self.notice = None;
+            }
+            ("Use the version on disk", Some(s)) => {
+                s.use_disk(&mut self.view, now);
+                self.notice = None;
+            }
             ("Update the links", _) => self.answer_relink(true),
             ("Leave them", _) => self.answer_relink(false),
             ("Move it to the trash", _) => self.answer_trash(true),

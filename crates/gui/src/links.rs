@@ -191,6 +191,16 @@ impl App {
         if to.path.as_deref() != self.path() {
             // A document that is gone says so, and its place is forgotten.
             let Some(path) = &to.path else { return };
+            if !self.leave_document() {
+                let links = &mut self.links;
+                let from = if forward {
+                    &mut links.forward
+                } else {
+                    &mut links.back
+                };
+                from.push(to);
+                return;
+            }
             if !self.load(path) {
                 return;
             }

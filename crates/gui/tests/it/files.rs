@@ -280,3 +280,116 @@ fn a_conflict_shows_its_differences_first() -> Res {
     assert!(h.query_by_label("− only on disk").is_none());
     Ok(())
 }
+
+/// A document with edits that conflict with what another program wrote.
+fn in_conflict(dir: &Path) -> Result<Harness<'static, App>, Box<dyn std::error::Error>> {
+    let path = dir.join("a.md");
+    fs::write(&path, "début\n")?;
+    fs::write(dir.join("b.md"), "autre\n")?;
+    let mut h = open(dir, Some("b.md"));
+    h.state_mut().open(&path);
+    h.run_steps(2);
+    type_str(&mut h, "mon ");
+    external_write(&path, "la leur\n")?;
+    h.run_steps(8);
+    Ok(h)
+}
+
+#[test]
+fn a_document_that_cannot_be_saved_is_not_left() -> Res {
+    let dir = tempfile::tempdir()?;
+    let mut h = in_conflict(dir.path())?;
+    let stays = |h: &Harness<'_, App>, after: &str| {
+        assert_eq!(first_text(h), "mon début", "after {after}");
+    };
+    assert!(!h.state_mut().open(&dir.path().join("b.md")));
+    stays(&h, "opening another document");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    h.run_steps(2);
+    stays(&h, "asking for a new document");
+    assert_eq!(fs::read_dir(dir.path())?.count(), 2, "no file is created");
+    h.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
+    h.run_steps(2);
+    stays(&h, "going back");
+
+    // Once decided, everything works again, and "Go back" still knows where it was going.
+    h.get_by_label("Keep my version").click();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
+    h.run_steps(2);
+    assert_eq!(first_text(&h), "autre");
+    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, "mon début\n");
+    Ok(())
+}
+
+#[test]
+fn a_deleted_file_with_unsaved_edits_is_not_left() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("a.md");
+    fs::write(&path, "début\n")?;
+    fs::write(dir.path().join("b.md"), "autre\n")?;
+    let mut h = open(dir.path(), Some("a.md"));
+    type_str(&mut h, "mon ");
+    fs::remove_file(&path)?;
+    h.run_steps(8);
+    assert!(!h.state_mut().open(&dir.path().join("b.md")));
+    assert_eq!(first_text(&h), "mon début");
+    Ok(())
+}
+
+/// Asks to close the window; returns what the app answered.
+fn close_window(h: &mut Harness<'_, App>) -> Vec<egui::ViewportCommand> {
+    let root = h.input_mut().viewports.entry(egui::ViewportId::ROOT);
+    root.or_default().events.push(egui::ViewportEvent::Close);
+    h.step();
+    let answer = commands(h);
+    if let Some(root) = h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT) {
+        root.events.clear();
+    }
+    answer
+}
+
+fn commands(h: &Harness<'_, App>) -> Vec<egui::ViewportCommand> {
+    h.output()
+        .viewport_output
+        .values()
+        .flat_map(|v| v.commands.clone())
+        .collect()
+}
+
+#[test]
+fn closing_the_window_asks_first_when_edits_cannot_be_saved() -> Res {
+    use egui::ViewportCommand::{CancelClose, Close};
+    let dir = tempfile::tempdir()?;
+    let mut h = in_conflict(dir.path())?;
+    assert!(close_window(&mut h).contains(&CancelClose));
+    h.step();
+    h.get_by_label("Stay").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Quit without saving").is_none());
+    assert_eq!(first_text(&h), "mon début");
+
+    close_window(&mut h);
+    h.step();
+    h.get_by_label("Quit without saving").click();
+    let mut closes = false;
+    for _ in 0..3 {
+        h.step();
+        closes |= commands(&h).contains(&Close);
+    }
+    assert!(closes);
+    assert!(!close_window(&mut h).contains(&CancelClose));
+    Ok(())
+}
+
+#[test]
+fn closing_the_window_saves_without_asking_when_it_can() -> Res {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("a.md");
+    fs::write(&path, "début\n")?;
+    let mut h = open(dir.path(), Some("a.md"));
+    type_str(&mut h, "mon ");
+    assert!(!close_window(&mut h).contains(&egui::ViewportCommand::CancelClose));
+    assert_eq!(fs::read_to_string(&path)?, "mon début\n");
+    Ok(())
+}

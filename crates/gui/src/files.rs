@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use egui::{Key, Panel, RichText, Ui};
 use feuillet_store::moves::{self, To, relocate};
 use feuillet_store::relink::{self, Names};
-use feuillet_store::session::Status;
 
 use crate::app::App;
 use crate::i18n::tr;
@@ -226,11 +225,9 @@ impl App {
 
     /// Saves the open document and keeps its version. False, saying why, when it has edits that can't be
     /// saved: it must stay open.
-    fn leave_document(&mut self) -> bool {
+    pub(crate) fn leave_document(&mut self) -> bool {
         self.close_document(0.0);
-        let saved = self
-            .session_status()
-            .is_none_or(|s| matches!(s, Status::Saved | Status::Missing));
+        let saved = self.is_saved();
         if !saved {
             let why = tr("The open document has changes that aren't saved.");
             self.set_notice(why.to_owned());

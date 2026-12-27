@@ -79,6 +79,23 @@ fn citations_are_rendered_and_the_bibliography_stands_where_refs_is() -> Res {
 }
 
 #[test]
+fn what_is_written_around_each_work_of_a_group_is_kept() -> Res {
+    let body = "[voir @doe2019, pour un; mais @smith2020, pour deux].\n";
+    for style in ["apa", "ieee", "chicago-notes"] {
+        let front = format!("bibliography: refs.bib\ncsl: {style}\n");
+        let (text, _) = html(&doc(&front, body))?;
+        for part in ["oir", "pour un", "mais", "pour deux"] {
+            assert_eq!(text.matches(part).count(), 1, "{part} in {style}: {text}");
+        }
+    }
+    let (text, _) = html(&doc("bibliography: refs.bib\n", body))?;
+    let (one, but) = (text.find("pour un"), text.find("mais"));
+    assert!(text.find("Doe") < one, "{text}");
+    assert!(but < text.find("Smith"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn without_a_refs_block_the_bibliography_goes_at_the_end_under_its_title() -> Res {
     let body = "Vu [@doe2019].\n\nFin.\n";
     let (text, _) = html(&doc(

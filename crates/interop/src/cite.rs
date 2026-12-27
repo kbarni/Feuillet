@@ -23,7 +23,7 @@ use hayagriva::citationberg::{
 };
 use hayagriva::{
     BibliographyDriver, BibliographyRequest, CitationItem, CitationRequest, CitePurpose, ElemChild,
-    ElemChildren, Formatting, Library, LocatorPayload, SpecificLocator,
+    ElemChildren, ElemMeta, Formatting, Library, LocatorPayload, SpecificLocator,
 };
 
 use crate::Problem;
@@ -258,7 +258,10 @@ pub fn render(
             runs
         };
         let author = named(f).then(|| runs_of(out.next()));
-        let mut runs = runs_of(out.next());
+        let mut runs = Runs::new();
+        if let Some(r) = out.next() {
+            push_items(&r.citation, &f.items, &mut runs);
+        }
         affix(&mut runs, f, note, author_date);
         let cite = if note {
             capitalize(&mut runs);
@@ -413,7 +416,37 @@ fn locator(s: &str) -> Option<(Locator, String)> {
 
 // ---- rendering -------------------------------------------------------------------------------------
 
-/// Adds what hayagriva doesn't place: the first item's prefix and the last item's suffix go inside the
+/// The rendered items of a citation, with what is written before and after each one, except the prefix of the
+/// first and the suffix of the last ([`affix`]). The style may have put the items in another order.
+fn push_items(children: &ElemChildren, items: &[Item], out: &mut Runs) {
+    for c in &children.0 {
+        let item = match c {
+            ElemChild::Elem(e) => match e.meta {
+                Some(ElemMeta::Entry(i)) => items.get(i).map(|it| (i, it)),
+                _ => {
+                    push_items(&e.children, items, out);
+                    continue;
+                }
+            },
+            _ => None,
+        };
+        if let Some((i, it)) = item
+            && i > 0
+            && !it.prefix.is_empty()
+        {
+            out.push((format!("{} ", it.prefix), Fmt::default()));
+        }
+        push_child(c, Fmt::default(), out);
+        if let Some((i, it)) = item
+            && i + 1 < items.len()
+            && !it.suffix.is_empty()
+        {
+            out.push((it.suffix.clone(), Fmt::default()));
+        }
+    }
+}
+
+/// Adds what is around the items: the first item's prefix and the last item's suffix go inside the
 /// citation's brackets, and a year-only citation in brackets (author-date styles) keeps parentheses.
 fn affix(runs: &mut Runs, f: &Found, note: bool, author_date: bool) {
     let year_only = author_date && f.bracketed && f.items.iter().all(|i| i.year_only);

@@ -16,6 +16,7 @@ use typst::foundations::{Bytes, Datetime, Duration};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
+use typst::visualize::{ExchangeFormat, RasterImage};
 use typst::{Library, LibraryExt as _, World};
 use typst_layout::PagedDocument;
 
@@ -36,6 +37,12 @@ const FONTS: &[&str] = &[
 /// Matches the DOCX export's highlight and link colours.
 const HIGHLIGHT: &str = "rgb(\"#fff078\")";
 const LINK: &str = "rgb(\"#0563c1\")";
+
+/// Whether a picture can go in the PDF.
+pub fn can_show(picture: &[u8]) -> bool {
+    ExchangeFormat::detect(picture)
+        .is_some_and(|f| RasterImage::plain(Bytes::new(picture.to_vec()), f).is_ok())
+}
 
 /// Compiles the flow to a PDF.
 pub fn pdf(flow: &Flow, formulas: &[Formula], lang: Option<&str>) -> Result<Vec<u8>, Error> {

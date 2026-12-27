@@ -157,3 +157,12 @@ fn pictures_in_a_table_leave_room_for_the_other_columns() -> Res {
     assert!(four * 4.0 <= one, "{one} {four}");
     Ok(())
 }
+
+#[test]
+fn a_damaged_picture_does_not_stop_a_pdf() -> Res {
+    let damaged = |_: &str| Some(PNG[..PNG.len() / 2].to_vec());
+    let out = export(&feuillet_md::read(FIGURE), Format::Pdf, &damaged)?;
+    assert!(out.bytes.starts_with(b"%PDF"));
+    assert_eq!(missing(&out.problems), 1);
+    Ok(())
+}

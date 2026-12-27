@@ -183,6 +183,14 @@ pub fn export(
 ) -> Result<Exported, Error> {
     // Block ids (` ^id`) name blocks for links between Markdown files; a reader never sees them.
     let doc = &feuillet_core::anchors::without_block_ids(doc);
+    // One picture typst can't read (damaged, or a BMP) would make the whole PDF fail: it counts as missing.
+    let readable =
+        |dest: &str| load(dest).filter(|b| craft_flow::image_px(b).is_none() || pdf::can_show(b));
+    let load = if format == Format::Pdf {
+        &readable
+    } else {
+        load
+    };
     let mut built = flow::build(doc, load);
     built
         .problems

@@ -33,11 +33,8 @@ pub struct Doc {
 const MAX_ITEMS: usize = 60;
 /// Recent documents listed before the commands when nothing is typed.
 const RECENT_SHOWN: usize = 8;
-/// The palette's distance from the top of the window, the height of its list when it scrolls, and the room
-/// left under it in a low window.
+/// The palette's distance from the top of the window.
 const TOP: f32 = 60.0;
-const LIST_HEIGHT: f32 = 360.0;
-const MARGIN: f32 = 16.0;
 
 /// The palette's entries for `query`, best first. With an empty query: recent documents, then every
 /// command in table order. The palette's own command is never listed.
@@ -193,50 +190,42 @@ impl Palette {
                     if items.is_empty() {
                         ui.label(RichText::new(tr("Nothing found.")).weak());
                     }
-                    // The popup keeps its last size, and the list gets only that room: it must ask for
-                    // more, or it stays as short as its shortest results.
-                    let above = TOP + ui.cursor().top() - ui.min_rect().top();
-                    let below = ctx.content_rect().height() - above - MARGIN;
-                    let height = below.clamp(64.0, LIST_HEIGHT);
-                    egui::ScrollArea::vertical()
-                        .max_height(height)
-                        .min_scrolled_height(height)
-                        .show(ui, |ui| {
-                            for (i, item) in items.iter().enumerate() {
-                                let on = i == self.selected;
-                                let r = ui
-                                    .horizontal(|ui| {
-                                        let r = match item {
-                                            Item::Command(c) => ui.selectable_label(on, c.name()),
-                                            Item::Document(d) => ui.selectable_label(on, &d.name),
-                                            Item::Library(l) => {
-                                                ui.selectable_label(on, library_label(l))
-                                            }
-                                        };
-                                        let detail = match item {
-                                            Item::Command(c) => {
-                                                c.shortcut_text(ui.ctx()).unwrap_or_default()
-                                            }
-                                            Item::Document(d) => d.folder.clone(),
-                                            Item::Library(l) => l.display().to_string(),
-                                        };
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                ui.label(RichText::new(detail).weak());
-                                            },
-                                        );
-                                        r
-                                    })
-                                    .inner;
-                                if on && moved {
-                                    r.scroll_to_me(None);
-                                }
-                                if r.clicked() {
-                                    chosen = Some(item.clone());
-                                }
+                    crate::popup::list(ui, TOP, 360.0).show(ui, |ui| {
+                        for (i, item) in items.iter().enumerate() {
+                            let on = i == self.selected;
+                            let r = ui
+                                .horizontal(|ui| {
+                                    let r = match item {
+                                        Item::Command(c) => ui.selectable_label(on, c.name()),
+                                        Item::Document(d) => ui.selectable_label(on, &d.name),
+                                        Item::Library(l) => {
+                                            ui.selectable_label(on, library_label(l))
+                                        }
+                                    };
+                                    let detail = match item {
+                                        Item::Command(c) => {
+                                            c.shortcut_text(ui.ctx()).unwrap_or_default()
+                                        }
+                                        Item::Document(d) => d.folder.clone(),
+                                        Item::Library(l) => l.display().to_string(),
+                                    };
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.label(RichText::new(detail).weak());
+                                        },
+                                    );
+                                    r
+                                })
+                                .inner;
+                            if on && moved {
+                                r.scroll_to_me(None);
                             }
-                        });
+                            if r.clicked() {
+                                chosen = Some(item.clone());
+                            }
+                        }
+                    });
                 });
             });
         if enter {

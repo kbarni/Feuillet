@@ -288,6 +288,25 @@ fn palette(h: &mut H, name: &str) {
 }
 
 #[test]
+fn the_list_of_folders_grows_back_after_a_short_one() -> Res {
+    let names: Vec<String> = (0..40).map(|n| format!("Parcelle {n}/x.md")).collect();
+    let mut files = vec![("Vigne.md", "x\n"), ("Été/x.md", "x\n")];
+    files.extend(names.iter().map(|n| (n.as_str(), "x\n")));
+    let f = Folder::new(&files)?;
+    let mut h = f.open("Vigne.md")?;
+    palette(&mut h, "Move the document or folder to another");
+    h.run();
+    let all = crate::popup_height(&h.ctx);
+    type_str(&mut h, "ete");
+    assert!(crate::popup_height(&h.ctx) < all);
+    for _ in 0..3 {
+        key(&mut h, Key::Backspace, Modifiers::NONE);
+    }
+    assert_eq!(crate::popup_height(&h.ctx), all);
+    Ok(())
+}
+
+#[test]
 fn a_document_moves_to_a_folder_chosen_or_typed_with_its_pictures_and_links() -> Res {
     let f = Folder::new(&[
         ("Vigne.md", "![Plan](attachments/plan.png)\n"),

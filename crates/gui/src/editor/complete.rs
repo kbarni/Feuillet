@@ -523,20 +523,18 @@ impl EditorView {
             .show(ui.ctx(), |ui| {
                 Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(360.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(240.0)
-                        .show(ui, |ui| {
-                            for (i, item) in items.iter().enumerate() {
-                                let on = i == selected;
-                                let r = entry(ui, tokens, item, on);
-                                if on && !ui.clip_rect().contains_rect(r.rect) {
-                                    r.scroll_to_me(None);
-                                }
-                                if r.clicked() {
-                                    chosen = Some(item.clone());
-                                }
+                    crate::popup::list(ui, 0.0, 240.0).show(ui, |ui| {
+                        for (i, item) in items.iter().enumerate() {
+                            let on = i == selected;
+                            let r = entry(ui, tokens, item, on);
+                            if on && !ui.clip_rect().contains_rect(r.rect) {
+                                r.scroll_to_me(None);
                             }
-                        });
+                            if r.clicked() {
+                                chosen = Some(item.clone());
+                            }
+                        }
+                    });
                 });
             });
         if let Some(item) = chosen {

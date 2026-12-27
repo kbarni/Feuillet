@@ -18,6 +18,7 @@ mod mover;
 pub mod outline;
 pub mod palette;
 pub mod panels;
+mod popup;
 pub mod properties;
 pub mod sample;
 pub mod search;

@@ -24,3 +24,15 @@ mod settings;
 mod spelling;
 mod tables;
 mod writing;
+
+/// The height of the popup on screen.
+fn popup_height(ctx: &egui::Context) -> Option<f32> {
+    ctx.memory(|m| {
+        let popup = m
+            .areas()
+            .visible_layer_ids()
+            .into_iter()
+            .find(|l| l.order == egui::Order::Foreground)?;
+        m.area_rect(popup.id).map(|r| r.height())
+    })
+}

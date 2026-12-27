@@ -10,6 +10,9 @@ use crate::app::App;
 use crate::i18n::tr;
 use crate::palette::folder_name;
 
+/// The distance from the top of the window.
+const TOP: f32 = 60.0;
+
 #[derive(Debug)]
 pub(crate) struct Mover {
     moving: PathBuf,
@@ -89,7 +92,7 @@ impl Mover {
         };
         let area = Area::new(egui::Id::unique("feuillet-mover"))
             .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 60.0))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, TOP))
             .show(ui.ctx(), |ui| {
                 Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(420.0);
@@ -128,19 +131,17 @@ impl Mover {
                         };
                         ui.label(RichText::new(none).weak());
                     }
-                    egui::ScrollArea::vertical()
-                        .max_height(360.0)
-                        .show(ui, |ui| {
-                            for (i, d) in found.iter().enumerate() {
-                                let r = ui.selectable_label(i == self.selected, name(d));
-                                if i == self.selected && (down || up) {
-                                    r.scroll_to_me(None);
-                                }
-                                if r.clicked() {
-                                    choice = Some(Choice::Folder(d.path.clone()));
-                                }
+                    crate::popup::list(ui, TOP, 360.0).show(ui, |ui| {
+                        for (i, d) in found.iter().enumerate() {
+                            let r = ui.selectable_label(i == self.selected, name(d));
+                            if i == self.selected && (down || up) {
+                                r.scroll_to_me(None);
                             }
-                        });
+                            if r.clicked() {
+                                choice = Some(Choice::Folder(d.path.clone()));
+                            }
+                        }
+                    });
                 });
             });
         if choice.is_some() {

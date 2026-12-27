@@ -110,23 +110,21 @@ impl Picker {
                     if found.is_empty() {
                         ui.label(RichText::new(tr("Nothing found.")).weak());
                     }
-                    egui::ScrollArea::vertical()
-                        .max_height(280.0)
-                        .show(ui, |ui| {
-                            for (row, &i) in found.iter().enumerate() {
-                                let on = row == self.selected;
-                                ui.horizontal(|ui| {
-                                    icon(ui, i);
-                                    let r = ui.selectable_label(on, &self.entries[i].label);
-                                    if on && reveal {
-                                        r.scroll_to_me(None);
-                                    }
-                                    if r.clicked() {
-                                        picked = Some(Picked::Entry(i));
-                                    }
-                                });
-                            }
-                        });
+                    crate::popup::list(ui, 0.0, 280.0).show(ui, |ui| {
+                        for (row, &i) in found.iter().enumerate() {
+                            let on = row == self.selected;
+                            ui.horizontal(|ui| {
+                                icon(ui, i);
+                                let r = ui.selectable_label(on, &self.entries[i].label);
+                                if on && reveal {
+                                    r.scroll_to_me(None);
+                                }
+                                if r.clicked() {
+                                    picked = Some(Picked::Entry(i));
+                                }
+                            });
+                        }
+                    });
                 });
             });
         if picked.is_some() {

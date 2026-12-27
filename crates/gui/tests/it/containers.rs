@@ -164,6 +164,21 @@ fn a_block_dropped_in_a_box_goes_into_the_callout() {
 }
 
 #[test]
+fn the_list_of_languages_grows_back_after_a_short_one() {
+    let mut h = harness("```rust\nlet a;\n```\n");
+    caret(&mut h, 0, 0);
+    h.get_by_label("Rust").click();
+    h.run();
+    let all = crate::popup_height(&h.ctx);
+    type_str(&mut h, "pyth");
+    assert!(crate::popup_height(&h.ctx) < all);
+    for _ in 0..4 {
+        key(&mut h, Key::Backspace, Modifiers::NONE);
+    }
+    assert_eq!(crate::popup_height(&h.ctx), all);
+}
+
+#[test]
 fn a_language_is_picked_and_the_code_copied() {
     let mut h = harness("```rust title=\"a\"\nlet a;\n```\n");
     caret(&mut h, 0, 0);

@@ -126,6 +126,24 @@ fn typing_a_link_completes_the_document_then_its_heading() -> Res {
 }
 
 #[test]
+fn the_list_of_documents_grows_back_after_a_short_one() -> Res {
+    let names: Vec<String> = (0..30).map(|n| format!("Parcelle {n}.md")).collect();
+    let mut files = vec![("Journal.md", "\n"), ("Vigne.md", "x\n")];
+    files.extend(names.iter().map(|n| (n.as_str(), "x\n")));
+    let (_dir, mut h) = library(&files)?;
+    type_str(&mut h, "[[");
+    let all = crate::popup_height(&h.ctx);
+    type_str(&mut h, "vig");
+    assert!(crate::popup_height(&h.ctx) < all);
+    for _ in 0..3 {
+        key(&mut h, Key::Backspace, Modifiers::NONE);
+    }
+    assert_eq!(text(&h, 0), "[[");
+    assert_eq!(crate::popup_height(&h.ctx), all);
+    Ok(())
+}
+
+#[test]
 fn escape_closes_the_list_and_enter_is_a_new_line_again() -> Res {
     let (_dir, mut h) = library(&[("Journal.md", "\n"), ("Autre.md", "x\n")])?;
     type_str(&mut h, "[[Aut");

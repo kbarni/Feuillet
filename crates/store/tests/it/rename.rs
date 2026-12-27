@@ -252,3 +252,26 @@ fn a_document_goes_to_a_folder_there_is_or_a_new_one_in_the_library() -> Res {
     }
     Ok(())
 }
+
+#[test]
+fn names_windows_keeps_for_itself_are_refused() {
+    for bad in ["con", "NUL", "com1", "Lpt9.v2", "aux.notes"] {
+        assert!(!feuillet_store::is_valid_name(bad), "{bad}");
+    }
+    for good in ["conte", "com", "com10", "Auxerre", "été"] {
+        assert!(feuillet_store::is_valid_name(good), "{good}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_moved_link_still_leads_to_its_document() -> Res {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.md"), "a")?;
+    let link = dir.path().join("lien.md");
+    std::os::unix::fs::symlink("a.md", &link)?;
+    let new = feuillet_store::library::move_into(&link, &dir.path().join("sous"))?;
+    assert_eq!(std::fs::read_to_string(&new)?, "a");
+    assert!(std::fs::symlink_metadata(&link).is_err());
+    Ok(())
+}

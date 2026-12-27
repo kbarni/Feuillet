@@ -179,12 +179,13 @@ fn bare(target: &str) -> &str {
 
 /// Whether a link's target is a picture, a PDF or another file that isn't a document.
 pub fn is_attachment(target: &str) -> bool {
-    const EXTENSIONS: [&str; 18] = [
-        "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "pdf", "mp3", "wav", "ogg", "mp4",
-        "webm", "csv", "bib", "docx", "odt", "canvas",
+    const OTHERS: [&str; 11] = [
+        "pdf", "mp3", "wav", "ogg", "mp4", "webm", "csv", "bib", "docx", "odt", "canvas",
     ];
     let ext = target.rsplit_once('.').map(|(_, e)| e.to_lowercase());
-    ext.is_some_and(|e| EXTENSIONS.contains(&e.as_str()))
+    ext.is_some_and(|e| {
+        crate::attachments::PICTURES.contains(&e.as_str()) || OTHERS.contains(&e.as_str())
+    })
 }
 
 impl Index {

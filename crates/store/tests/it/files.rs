@@ -44,6 +44,21 @@ fn atomic_writes_replace_the_file_and_leave_nothing_behind()
 }
 
 #[test]
+fn names_as_long_as_the_system_takes_can_be_saved() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    for name in ["x".repeat(250), "é".repeat(125)] {
+        let doc = dir.path().join(format!("{name}.md"));
+        std::fs::write(&doc, "avant")?;
+        write_atomic(&doc, b"apres")?;
+        assert_eq!(std::fs::read_to_string(&doc)?, "apres");
+    }
+    let picture = format!("{}.png", "日".repeat(120));
+    let path = feuillet_store::attachments::attach_bytes(dir.path(), &picture, b"x")?;
+    assert!(dir.path().join(path).is_file());
+    Ok(())
+}
+
+#[test]
 fn only_changes_by_other_programs_are_reported() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("note.md");

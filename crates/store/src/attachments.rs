@@ -149,7 +149,10 @@ fn clean_name(name: &str) -> (String, String) {
                 c => c,
             })
             .collect();
-        s.trim_matches([' ', '.']).chars().take(100).collect()
+        let s = s.trim_matches([' ', '.']);
+        // In bytes too: most systems limit names to 255.
+        let end = s.char_indices().take(100).map(|(i, c)| i + c.len_utf8());
+        s[..end.take_while(|e| *e <= 200).last().unwrap_or(0)].to_owned()
     };
     let part = |s: Option<&std::ffi::OsStr>| clean(&s.unwrap_or_default().to_string_lossy());
     let (stem, ext) = (part(path.file_stem()), part(path.extension()));

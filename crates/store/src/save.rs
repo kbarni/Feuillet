@@ -62,6 +62,9 @@ pub(crate) fn create_temp(dir: &Path, name: &str, private: bool) -> io::Result<(
     }
     #[cfg(not(unix))]
     let _ = private;
+    // The longest name most systems take is 255 bytes: with what is added, a long one wouldn't fit.
+    let end = (0..=name.len().min(150)).rfind(|&i| name.is_char_boundary(i));
+    let name = &name[..end.unwrap_or(0)];
     for n in 0..1000u32 {
         let path = dir.join(format!(".{name}.feuillet-{pid}-{n}.tmp"));
         match options.open(&path) {

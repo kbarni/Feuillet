@@ -116,6 +116,21 @@ pub fn is_valid_name(name: &str) -> bool {
         && !name.ends_with('.')
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         && !name.contains(char::is_control)
+        && !is_device(name)
+}
+
+/// Names Windows keeps for itself, whatever follows their first dot.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let numbered = |p: &str| {
+        let head = stem.get(..3).filter(|h| h.eq_ignore_ascii_case(p));
+        head.is_some() && matches!(stem.as_bytes()[3..], [b'1'..=b'9'])
+    };
+    ["con", "prn", "aux", "nul"]
+        .iter()
+        .any(|d| stem.eq_ignore_ascii_case(d))
+        || numbered("com")
+        || numbered("lpt")
 }
 
 /// Gives a document or a folder another name, in the same place, and returns its new path. Never replaces
@@ -179,6 +194,16 @@ fn shift(path: &Path, new: &Path) -> io::Result<()> {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
                 Err(_) => {}
             }
+        }
+    }
+    #[cfg(unix)]
+    if meta.is_symlink() && path.parent() != new.parent() {
+        // Its target is relative to the folder it was in.
+        let target = fs::read_link(path)?;
+        if target.is_relative() {
+            let from = path.parent().unwrap_or(Path::new("."));
+            std::os::unix::fs::symlink(std::path::absolute(from)?.join(target), new)?;
+            return fs::remove_file(path);
         }
     }
     fs::rename(path, new)

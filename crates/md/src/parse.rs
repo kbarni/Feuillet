@@ -110,26 +110,63 @@ fn with_footnotes(text: &str, closer: &str) -> String {
 /// A line that ends any HTML block that doesn't end at a blank line (a comment, a script…).
 const HTML_CLOSER: &str = "--></script></style></pre></textarea>?>]]>";
 
+/// A fence that closes any code block of `text` fenced with `c`.
+fn fence(text: &str, c: &str) -> Option<String> {
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim_start();
+            let n = l.len() - l.trim_start_matches(c).len();
+            (n >= 3).then_some(n)
+        })
+        .max()
+        .map(|n| c.repeat(n))
+}
+
+/// The line to put after source that would take in the blocks after it: a code fence or an HTML block it
+/// leaves open. `None` when it ends by itself.
+pub(crate) fn missing_end(source: &str) -> Option<String> {
+    if !["```", "~~~", "<"].iter().any(|c| source.contains(c)) {
+        return None;
+    }
+    let ends = |closer: &str| {
+        let full = format!("{source}\n{closer}\n\nx");
+        let arena = Arena::new();
+        let root = parse_document(&arena, &full, &options(false));
+        let last = full.split('\n').count();
+        root.children().any(|n| {
+            n.data().sourcepos.start.line == last && matches!(n.data().value, NodeValue::Paragraph)
+        })
+    };
+    if ends("") {
+        return None;
+    }
+    let html = [
+        "-->",
+        "</script>",
+        "</style>",
+        "</pre>",
+        "</textarea>",
+        "?>",
+        "]]>",
+        ">",
+    ];
+    [fence(source, "`"), fence(source, "~")]
+        .into_iter()
+        .flatten()
+        .chain(html.map(str::to_owned))
+        .find(|c| ends(c))
+}
+
 fn parse_blocks(text: &str, front: bool) -> Parsed {
     parse_checked(text, front, true)
 }
 
 fn parse_checked(text: &str, front: bool, check: bool) -> Parsed {
     // Something left open at the end (a code fence, a comment) would swallow what is added: close it.
-    let fence = |c: &str| {
-        text.lines()
-            .filter_map(|l| {
-                let l = l.trim_start();
-                let n = l.len() - l.trim_start_matches(c).len();
-                (n >= 3).then_some(n)
-            })
-            .max()
-            .map(|n| c.repeat(n))
-    };
     [
         Some(String::new()),
-        fence("`"),
-        fence("~"),
+        fence(text, "`"),
+        fence(text, "~"),
         Some(HTML_CLOSER.to_owned()),
     ]
     .into_iter()
@@ -158,8 +195,9 @@ fn parse_nodes(text: &str, full: &str, front: bool, check: bool) -> Option<Parse
             let arena = Arena::new();
             let root = parse_document(&arena, &masked, &options(front));
             let nodes: Vec<_> = root.children().collect();
-            let divs = fenced_divs(&src, &nodes, count);
-            let maths = math_blocks(&src, &nodes, &divs, count);
+            let places = Places::of(&nodes, count);
+            let divs = fenced_divs(&src, &places, count);
+            let maths = math_blocks(&src, &places, &divs, count);
             let div = |&(a, b): &(usize, usize)| {
                 (a, b, NewBlock::new(BlockKind::Raw, original.lines(a, b)))
             };
@@ -255,6 +293,13 @@ fn build(
         let value = node.data().value.clone();
         match value {
             NodeValue::FrontMatter(fm) => out.front_matter = Some(fm),
+            // comrak takes the notes defined in a list or a quote out of it: the source has them.
+            NodeValue::List(_) | NodeValue::BlockQuote
+                if !looks_like_callout(node, &src)
+                    && src.lines(line, end).split('\n').any(defines_footnote) =>
+            {
+                out.blocks.push(raw(node, &src));
+            }
             NodeValue::List(_) => match list_blocks(node, 0, &src) {
                 Some(items) => out.blocks.extend(items),
                 None => out.blocks.push(raw(node, &src)),
@@ -378,30 +423,70 @@ fn footnote<'a>(node: &'a AstNode<'a>, src: &Source<'_>) -> Option<Vec<NewBlock>
     Some(out)
 }
 
-/// Lines in code or HTML blocks, where nothing else is recognised.
-fn code_lines<'a>(nodes: &[&'a AstNode<'a>]) -> Vec<(usize, usize)> {
-    nodes
-        .iter()
-        .filter(|n| {
-            matches!(
-                n.data().value,
+/// What each line of the file is to the parser, looked up while going through the lines one by one.
+struct Places {
+    /// A block starts there.
+    starts: Vec<bool>,
+    /// In a block, after its first line.
+    inside: Vec<bool>,
+    /// In a code or HTML block, where nothing else is recognised.
+    code: Vec<bool>,
+}
+
+impl Places {
+    /// The places of the lines up to `count`, and of the one after.
+    fn of<'a>(nodes: &[&'a AstNode<'a>], count: usize) -> Self {
+        let none = vec![false; count + 2];
+        let mut p = Self {
+            starts: none.clone(),
+            inside: none.clone(),
+            code: none,
+        };
+        for n in nodes {
+            let data = n.data();
+            let (first, last) = (data.sourcepos.start.line, data.sourcepos.end.line);
+            if first > count + 1 {
+                continue;
+            }
+            let last = last.min(count + 1);
+            p.starts[first] = true;
+            if first < last {
+                p.inside[first + 1..=last].fill(true);
+            }
+            let code = matches!(
+                data.value,
                 NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_)
-            )
-        })
-        .map(|n| (n.data().sourcepos.start.line, n.data().sourcepos.end.line))
-        .collect()
+            );
+            if code && first <= last {
+                p.code[first..=last].fill(true);
+            }
+        }
+        p
+    }
+}
+
+/// Whether a line defines a footnote (`[^1]: …`), possibly in a quote or a list.
+fn defines_footnote(line: &str) -> bool {
+    let marker = |c: char| c.is_whitespace() || c.is_ascii_digit() || ">-*+.)".contains(c);
+    let label = line
+        .trim_start_matches(marker)
+        .strip_prefix("[^")
+        .and_then(|r| r.split_once("]:"));
+    label.is_some_and(|(label, _)| !label.is_empty() && !label.contains([']', '[', ' ']))
 }
 
 /// Display math on its own (`$$ … $$ {#eq:x}`, between blank lines), as line ranges with their block. Found
 /// line by line: to comrak it is part of a paragraph, which a formula line like `- b` would end.
-fn math_blocks<'a>(
+fn math_blocks(
     src: &Source<'_>,
-    nodes: &[&'a AstNode<'a>],
+    places: &Places,
     divs: &[(usize, usize)],
     count: usize,
 ) -> Vec<(usize, usize, NewBlock)> {
-    let code = code_lines(nodes);
-    let within = |ranges: &[(usize, usize)], l| ranges.iter().any(|&(a, b)| a <= l && l <= b);
+    let mut in_div = vec![false; count + 1];
+    for &(a, b) in divs {
+        in_div[a..=b].fill(true);
+    }
     let blank = |l: usize| l == 0 || l > count || src.lines(l, l).trim().is_empty();
     // A block can also start or end right against a list, a code block…
     // or a footnote definition: the parser has no node for one that is unused or repeated.
@@ -410,23 +495,18 @@ fn math_blocks<'a>(
         let label = line.strip_prefix("[^").and_then(|r| r.split_once("]:"));
         label.is_some_and(|(label, _)| !label.is_empty() && !label.contains([']', '[', ' ']))
     };
-    let starts =
-        |l: usize| definition(l) || nodes.iter().any(|n| n.data().sourcepos.start.line == l);
+    let starts = |l: usize| places.starts[l] || definition(l);
     let mut out = Vec::new();
     let mut l = 1;
     while l <= count {
         let first = src.lines(l, l);
         let start = first.trim_start_matches(' ');
-        let inside = nodes.iter().any(|n| {
-            let p = n.data().sourcepos;
-            p.start.line < l && l <= p.end.line
-        });
         if !start.starts_with("$$")
-            || inside
+            || places.inside[l]
             || first.len() - start.len() > 3
             || !(blank(l - 1) || starts(l))
-            || within(&code, l)
-            || within(divs, l)
+            || places.code[l]
+            || in_div[l]
         {
             l += 1;
             continue;
@@ -505,29 +585,19 @@ fn is_grid<'a>(node: &'a AstNode<'a>, src: &Source<'_>) -> bool {
 /// The top-level Pandoc fenced divs (`::: {#refs}` … `:::`, nested ones inside), as line ranges
 /// (1-based, inclusive). Lines inside code blocks are
 /// not fences, and an opening fence without a closing one is not a div.
-fn fenced_divs<'a>(
-    src: &Source<'_>,
-    nodes: &[&'a AstNode<'a>],
-    lines: usize,
-) -> Vec<(usize, usize)> {
-    let code = code_lines(nodes);
-    let in_code = |l: usize| code.iter().any(|&(a, b)| a <= l && l <= b);
+fn fenced_divs(src: &Source<'_>, places: &Places, lines: usize) -> Vec<(usize, usize)> {
     let line = |l: usize| src.lines(l, l);
     let mut divs = Vec::new();
     let mut l = 1;
     while l <= lines {
         // Not in the middle of a paragraph or another block.
-        let inside = nodes.iter().any(|n| {
-            let p = n.data().sourcepos;
-            p.start.line < l && l <= p.end.line
-        });
-        if inside || in_code(l) || !opens_div(line(l)) {
+        if places.inside[l] || places.code[l] || !opens_div(line(l)) {
             l += 1;
             continue;
         }
         let mut depth = 1;
         let close = (l + 1..=lines).find(|&m| {
-            if in_code(m) {
+            if places.code[m] {
                 return false;
             }
             if opens_div(line(m)) {
@@ -699,10 +769,7 @@ fn quote_blocks<'a>(quote: &'a AstNode<'a>, src: &Source<'_>) -> Option<Vec<NewB
 
 /// The text and marks of a block's inline content.
 fn inlines<'a>(node: &'a AstNode<'a>, src: &Source<'_>) -> (String, Vec<Span>) {
-    let mut w = InlineWriter::default();
-    for child in node.children() {
-        w.node(child, src);
-    }
+    let w = InlineWriter::default().read(node, src);
     let spans = crate::canonical_spans(&w.text, w.spans);
     (w.text, spans)
 }
@@ -716,8 +783,12 @@ pub(crate) struct InlineWriter {
     cell: bool,
     /// The cell is in a grid table, where a pipe is a pipe.
     grid: bool,
-    /// Marks open around the current position, with where they started.
-    open: Vec<(Mark, usize)>,
+    /// Marks open around the current position, with where they started and the number of their tag.
+    open: Vec<(Mark, usize, usize)>,
+    /// How many formatting tags were read.
+    tags: usize,
+    /// The numbers of the tags kept as source: those that are alone, or with nothing between them.
+    alone: Vec<usize>,
 }
 
 impl InlineWriter {
@@ -726,6 +797,26 @@ impl InlineWriter {
             cell: true,
             ..Self::default()
         }
+    }
+
+    /// Reads what a node holds. A tag that nothing closes is known only at the end, so when there is one the
+    /// content is read again, with it as source.
+    pub(crate) fn read<'a>(self, node: &'a AstNode<'a>, src: &Source<'_>) -> Self {
+        let (cell, grid) = (self.cell, self.grid);
+        let mut w = self;
+        w.children(node, src);
+        w.alone.extend(w.open.iter().map(|(_, _, tag)| *tag));
+        if w.alone.is_empty() {
+            return w;
+        }
+        let mut again = Self {
+            cell,
+            grid,
+            alone: w.alone,
+            ..Self::default()
+        };
+        again.children(node, src);
+        again
     }
 
     fn push(&mut self, s: &str) {
@@ -770,7 +861,7 @@ impl InlineWriter {
         }
     }
 
-    pub(crate) fn node<'a>(&mut self, node: &'a AstNode<'a>, src: &Source<'_>) {
+    fn node<'a>(&mut self, node: &'a AstNode<'a>, src: &Source<'_>) {
         let value = node.data().value.clone();
         match value {
             NodeValue::Text(t) => self.push(&t),
@@ -786,7 +877,11 @@ impl InlineWriter {
                 let source = src.span(node).unwrap_or("");
                 // Plain `[text](url)` links become a mark; autolinks, titled and reference links stay as
                 // written.
-                let plain = l.title.is_empty() && source.starts_with('[') && source.ends_with(')');
+                // So does a link around nothing: there is no text to mark.
+                let plain = l.title.is_empty()
+                    && source.starts_with('[')
+                    && source.ends_with(')')
+                    && node.first_child().is_some();
                 if plain {
                     self.with_mark(Mark::Link(l.url.clone()), |w| w.children(node, src));
                 } else {
@@ -799,12 +894,20 @@ impl InlineWriter {
                     self.push(&CELL_BREAK.to_string());
                     return;
                 }
-                if let Some(mark) = html_mark(&tag, true) {
-                    self.open.push((mark, self.len));
-                } else if let Some(mark) = html_mark(&tag, false)
-                    && let Some(i) = self.open.iter().rposition(|(m, _)| *m == mark)
+                let (opens, closes) = (html_mark(&tag, true), html_mark(&tag, false));
+                let number = self.tags;
+                self.tags += usize::from(opens.is_some() || closes.is_some());
+                if self.alone.contains(&number) && (opens.is_some() || closes.is_some()) {
+                    self.raw(&h);
+                } else if let Some(mark) = opens {
+                    self.open.push((mark, self.len, number));
+                } else if let Some(mark) = closes
+                    && let Some(i) = self.open.iter().rposition(|(m, _, _)| *m == mark)
                 {
-                    let (mark, start) = self.open.remove(i);
+                    let (mark, start, opening) = self.open.remove(i);
+                    if start == self.len {
+                        self.alone.extend([opening, number]);
+                    }
                     self.spans.push(Span::new(start, self.len, mark));
                 } else {
                     self.raw(&h);
@@ -882,14 +985,11 @@ pub(crate) fn grid_cell_parts(md: &str) -> Option<(String, Vec<Span>)> {
     if !whole || !matches!(para.data().value, NodeValue::Paragraph) {
         return None;
     }
-    let mut w = InlineWriter {
+    let w = InlineWriter {
         grid: true,
         ..InlineWriter::for_cell()
     };
-    let src = Source::new(&full);
-    for c in para.children() {
-        w.node(c, &src);
-    }
+    let w = w.read(para, &Source::new(&full));
     let text = w.text.replace(table::is_sep, " ");
     let spans = crate::canonical_spans(&text, w.spans);
     Some((text, spans))
@@ -906,11 +1006,7 @@ pub(crate) fn cell_parts(md: &str) -> Option<(String, Vec<Span>)> {
     }
     let row = table.first_child()?;
     let cell = row.first_child()?;
-    let mut w = InlineWriter::for_cell();
-    let src = Source::new(&full);
-    for c in cell.children() {
-        w.node(c, &src);
-    }
+    let w = InlineWriter::for_cell().read(cell, &Source::new(&full));
     let spans = crate::canonical_spans(&w.text, w.spans);
     Some((w.text, spans))
 }

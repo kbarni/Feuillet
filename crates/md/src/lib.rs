@@ -32,6 +32,8 @@ fn options(front: bool) -> Options<'static> {
     let mut o = Options::default();
     let e = &mut o.extension;
     e.strikethrough = true;
+    // Pandoc's `H~2~O`, kept as source: otherwise it would be read as struck out.
+    e.subscript = true;
     e.table = true;
     e.tasklist = true;
     e.footnotes = true;
@@ -54,6 +56,13 @@ pub fn canonical_spans(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
         .enumerate()
         .filter(|(_, c)| *c == '\n')
         .map(|(i, _)| i)
+        .filter(|i| {
+            let raw = |s: &&Span| s.mark == feuillet_core::Mark::Raw;
+            !spans
+                .iter()
+                .filter(raw)
+                .any(|s| s.start <= *i && *i < s.end)
+        })
         .collect();
     if !breaks.is_empty() {
         let mut out = Vec::with_capacity(spans.len());

@@ -82,10 +82,7 @@ fn pipes(line: &str) -> usize {
 }
 
 fn read_cell<'a>(cell: &'a AstNode<'a>, src: &Source<'_>) -> (String, Vec<Span>) {
-    let mut w = InlineWriter::for_cell();
-    for child in cell.children() {
-        w.node(child, src);
-    }
+    let w = InlineWriter::for_cell().read(cell, src);
     let text = w.text.replace([CELL_SEP, ROW_SEP], " ");
     let mut marks = w.spans;
     spans::normalize(&mut marks);

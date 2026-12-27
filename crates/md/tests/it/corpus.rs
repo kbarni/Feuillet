@@ -1,5 +1,5 @@
-use feuillet_core::{BlockKind, Mark};
-use feuillet_md::{read, write};
+use feuillet_core::{BlockKind, Mark, NewBlock, Span};
+use feuillet_md::{read, write, write_blocks};
 
 /// A file in canonical form: reading and writing it gives the same bytes.
 const CANONICAL: &str = "---
@@ -156,6 +156,68 @@ fn foreign_files_keep_their_content_and_a_second_save_is_stable() {
                 assert!(once.contains(keep), "{keep:?} lost from {src:?}:\n{once}");
             }
         }
+    }
+}
+
+/// Content that used to be dropped or changed by a save.
+#[test]
+fn what_the_editor_has_no_form_for_is_kept_as_written() {
+    for src in [
+        // Formatting tags that nothing closes in their block, or with nothing in them.
+        "a <b>bold\n",
+        "Press <b>Enter\n\nThen</b> go.\n",
+        "x <u></u> y <b>one <b></b> two\n",
+        "# A <mark>title\n",
+        "| a <i>b | c |\n|--------|---|\n| d      | e |\n",
+        // Notes defined in a quote or a list.
+        "> Quoted.[^1]\n>\n> [^1]: The note.\n",
+        "> [^1]: Alone.\n",
+        "- item[^1]\n\n  [^1]: The note.\n\nAfter.\n",
+        "- 1. [^1]: In a list in a list.\n",
+        // Pandoc's subscript, beside what is struck out.
+        "H~2~O, x^2^ and ~~gone~~.\n",
+        // Addresses that look like they hold a character reference, or an escape.
+        "[x](a&amp;copy;b) and [y](http://e.org/?a=1&copy=3)\n",
+        "[x](<a \\\\(b.md>)\n",
+        "![p](a&amp;lt;b.png)\n",
+        // Links around nothing.
+        "a [](http://e.org/x) b\n",
+        // Formatting around source on two lines.
+        "**bold <span\nclass=\"x\">more**\n",
+    ] {
+        assert_eq!(write(&read(src)), src);
+    }
+}
+
+#[test]
+fn formatting_part_of_a_link_does_not_break_it() {
+    let text = "Voir [[Une note]] ici";
+    let marks = |m: Mark| vec![Span::new(5, 17, Mark::Raw), Span::new(0, 9, m)];
+    for (mark, expected) in [
+        (Mark::Underline, "<u>Voir [[Une note]]</u> ici\n"),
+        (Mark::Bold, "**Voir [[Une note]]** ici\n"),
+    ] {
+        let b = NewBlock::new(BlockKind::Paragraph, text).spans(marks(mark));
+        assert_eq!(write_blocks(None, &[b]), expected);
+    }
+}
+
+#[test]
+fn source_left_open_by_an_edit_does_not_take_in_what_follows() {
+    let raw = |text: &str| NewBlock::new(BlockKind::Raw, text);
+    let after = NewBlock::new(BlockKind::Paragraph, "After.");
+    for text in ["code\n  ```\n\n  tail", "<!-- a note", "````\nx\n```"] {
+        let md = write_blocks(None, &[raw(text), after.clone()]);
+        assert!(md.contains(text), "{md}");
+        let doc = read(&md);
+        assert_eq!(doc.last().text, "After.", "{md}");
+        assert_eq!(doc.last().kind, BlockKind::Paragraph, "{md}");
+        let words = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        let again = write(&doc);
+        assert_eq!(words(&again), words(&md));
+        assert_eq!(write(&read(&again)), again);
+        // At the end of the file there is nothing to protect.
+        assert_eq!(write_blocks(None, &[raw(text)]), format!("{text}\n"));
     }
 }
 
@@ -341,6 +403,12 @@ const LINES: &[&str] = &[
     "[r]: https://example.org",
     "*open **marks",
     "$a$ and $b",
+    "a <b>open tag",
+    "closed</i> and <u></u>",
+    "- > [^3]: in a quote in an item",
+    "> [^4]: in a quote",
+    "  [^5]: in an item",
+    "H~2~O and ~~struck~~",
 ];
 
 proptest::proptest! {

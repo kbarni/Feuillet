@@ -151,7 +151,16 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
             // `---` on the first line would open front matter.
             BlockKind::Divider if out.is_empty() && depth == 0 => out.push_str("***"),
             BlockKind::Divider => out.push_str("---"),
-            BlockKind::Raw => out.push_str(b.text),
+            BlockKind::Raw => {
+                out.push_str(b.text);
+                // Source cut by an edit can leave a code fence open: the blocks after it would be read as code.
+                if next < blocks.len()
+                    && let Some(end) = crate::parse::missing_end(b.text)
+                {
+                    out.push('\n');
+                    out.push_str(&end);
+                }
+            }
             BlockKind::ListItem { ordered, checked } => {
                 let max = if in_list { levels.len() } else { 0 };
                 let level = usize::from(b.indent).min(max);
@@ -282,7 +291,7 @@ fn math_block(tex: &str, attrs: &Attrs) -> String {
 /// A picture without its attributes: the first way of writing its caption that is read back the same.
 fn image(caption: &str, spans: &[Span], url: &str) -> String {
     let caption = caption.replace('\n', " ");
-    let spans = canonical_spans(&caption, spans.to_vec());
+    let spans = around_source(canonical_spans(&caption, spans.to_vec()));
     let dest = link_destination(url);
     let write = |esc, emph| format!("![{}]({dest})", render(&caption, &spans, esc, emph));
     WAYS.into_iter()
@@ -307,7 +316,7 @@ pub(crate) fn cell(text: &str, spans: &[Span]) -> String {
             .map(|(esc, emph)| write(spans, esc, emph))
             .find(|md| crate::parse::cell_parts(md).is_some_and(|(t, s)| t == text && s == spans))
     };
-    let mut spans = canonical_spans(text, spans.to_vec());
+    let mut spans = around_source(canonical_spans(text, spans.to_vec()));
     if let Some(md) = checked(&spans) {
         return md;
     }
@@ -318,7 +327,7 @@ pub(crate) fn cell(text: &str, spans: &[Span]) -> String {
 
 /// The Markdown of a cell of a grid table, with a hard break for each line break.
 pub(crate) fn grid_cell(text: &str, spans: &[Span]) -> String {
-    let spans = canonical_spans(text, spans.to_vec());
+    let spans = around_source(canonical_spans(text, spans.to_vec()));
     let write = |esc, emph, br| render(text, &spans, esc, emph).replace(CELL_BREAK, br);
     // `<br>` where a line can't end, or start, with a break.
     ["\\\n", "<br>"]
@@ -400,7 +409,7 @@ pub fn collapse_breaks(text: &str, spans: &[Span]) -> (String, Vec<Span>) {
 fn inline(text: &str, spans: &[Span], cont: &str) -> String {
     let (text, spans) = collapse_breaks(text, spans);
     let text = text.as_str();
-    let spans = canonical_spans(text, spans);
+    let spans = around_source(canonical_spans(text, spans));
     let mut fallback = None;
     for (esc, emph) in WAYS {
         let md = render(text, &spans, esc, emph);
@@ -409,9 +418,52 @@ fn inline(text: &str, spans: &[Span], cont: &str) -> String {
         }
         fallback.get_or_insert(md);
     }
-    fallback
-        .unwrap_or_default()
-        .replace('\n', &format!("\n{cont}"))
+    let md = fallback.unwrap_or_default();
+    // Source that is no longer whole (an edit cut it): when the file would change again at the next save,
+    // it is written as the text it is.
+    let stable = crate::parse::parse_paragraph(&md)
+        .is_some_and(|(t, s)| as_read(&t, &s).is_some_and(|again| again == md));
+    let md = if !stable && spans.iter().any(|s| s.mark == Mark::Raw) {
+        let spans: Vec<Span> = spans.into_iter().filter(|s| s.mark != Mark::Raw).collect();
+        let (text, spans) = collapse_breaks(text, &spans);
+        as_read(&text, &canonical_spans(&text, spans)).unwrap_or(md)
+    } else {
+        md
+    };
+    md.replace('\n', &format!("\n{cont}"))
+}
+
+/// The lightest Markdown that gives back `text` with `spans`, if any does.
+fn as_read(text: &str, spans: &[Span]) -> Option<String> {
+    WAYS.into_iter()
+        .map(|(esc, emph)| render(text, spans, esc, emph))
+        .find(|md| verify(md, text, spans))
+}
+
+/// Marks that end inside source (`[[a link]]` underlined in part) taken to its ends: their delimiters would
+/// break it.
+fn around_source(mut spans: Vec<Span>) -> Vec<Span> {
+    let source: Vec<(usize, usize)> = spans
+        .iter()
+        .filter(|s| s.mark == Mark::Raw)
+        .map(|s| (s.start, s.end))
+        .collect();
+    let mut moved = false;
+    for s in spans.iter_mut().filter(|s| s.mark != Mark::Raw) {
+        let inside = |at: usize| source.iter().find(|(a, b)| *a < at && at < *b);
+        if let Some((a, _)) = inside(s.start) {
+            s.start = *a;
+            moved = true;
+        }
+        if let Some((_, b)) = inside(s.end) {
+            s.end = *b;
+            moved = true;
+        }
+    }
+    if moved {
+        feuillet_core::spans::normalize(&mut spans);
+    }
+    spans
 }
 
 /// Whether `md`, parsed as a paragraph, gives back `text` with `spans`.
@@ -473,15 +525,34 @@ fn delims(mark: &Mark, emph: Emphasis) -> (String, String) {
 }
 
 fn link_destination(url: &str) -> String {
+    let url = &literal_url(url);
     if url.is_empty() || url.contains([' ', '\t', '<', '>']) || url.contains(['(', ')']) {
-        let escaped = url
-            .replace('\\', "\\\\")
-            .replace('<', "\\<")
-            .replace('>', "\\>");
+        let escaped = url.replace('<', "\\<").replace('>', "\\>");
         format!("<{escaped}>")
     } else {
         url.to_owned()
     }
+}
+
+/// An address in which nothing is read as an escape or a character reference (`&copy;`).
+fn literal_url(url: &str) -> String {
+    let chars: Vec<char> = url.chars().collect();
+    let mut out = String::with_capacity(url.len());
+    for (i, c) in chars.iter().enumerate() {
+        match c {
+            '\\' if chars.get(i + 1).is_none_or(char::is_ascii_punctuation) => out.push_str("\\\\"),
+            '&' if is_reference(&chars[i + 1..]) => out.push_str("&amp;"),
+            c => out.push(*c),
+        }
+    }
+    out
+}
+
+/// Whether `rest`, after a `&`, makes a character reference with it.
+fn is_reference(rest: &[char]) -> bool {
+    let name = |c: &&char| c.is_ascii_alphanumeric() || **c == '#';
+    let len = rest.iter().take(32).take_while(name).count();
+    len > 0 && rest.get(len) == Some(&';')
 }
 
 /// Whether a mark is written per segment, innermost (its text isn't escaped and can't hold other marks).
@@ -609,14 +680,7 @@ fn escape(line: &[char], a: usize, b: usize, esc: Escape) -> String {
                 ':' => i == first_text && line[i..].starts_with(&[':'; 3]),
                 '=' => prev == Some('=') || next == Some('='),
                 '$' => dollars >= 2,
-                '&' => {
-                    let rest: String = line[i + 1..].iter().take(32).collect();
-                    let name: String = rest
-                        .chars()
-                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '#')
-                        .collect();
-                    !name.is_empty() && rest[name.len()..].starts_with(';')
-                }
+                '&' => is_reference(&line[i + 1..]),
                 // `1.` or `1)` starting a line would make a list: escape the delimiter, not the digit.
                 '.' | ')' => {
                     i > first_text

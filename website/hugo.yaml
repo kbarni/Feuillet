@@ -11,10 +11,20 @@ languages:
     locale: en-GB
     contentDir: content/en
     weight: 1
+  fr:
+    label: Français
+    locale: fr-FR
+    contentDir: content/fr
+    weight: 2
+  de:
+    label: Deutsch
+    locale: de-DE
+    contentDir: content/de
+    weight: 3
 
 params:
   # The published release the download links lead to.
-  version: 1.4.0
+  version: 1.5.0
   repository: https://github.com/kbarni/Feuillet
 
 markup:

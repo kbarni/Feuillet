@@ -11,7 +11,8 @@ hugo server --source website
 |---|---|
 | The main page | `content/en/_index.md`; its first `---` is where the mustard cover ends |
 | The manual | `content/en/manual.md`; when the app changes, `docs/sample/Manual` too |
-| Words of the menus and buttons | `i18n/en.yaml` |
+| The other languages | the same files in `content/fr` and `content/de`: change them together. Commands are named as in the app (`crates/core/src/i18n/*.po`) |
+| Words of the menus and buttons | `i18n/en.yaml`, `fr.yaml` and `de.yaml` |
 | The version the download links lead to (`VERSION` in the text) | `params.version` in `hugo.yaml`, **after** a release is published |
 
 ## Design
@@ -45,9 +46,9 @@ in a page, in the light and the dark theme; `![…](themes)` is the choice of th
 ## Adding a language
 
 1. In `hugo.yaml`, copy the `en` block under `languages` with the new code, label, locale, `contentDir` and `weight`.
-2. Copy `content/en` to `content/fr` (for French) and translate it. Leave the `{#…}` of the headings as they are: links use them.
-3. Copy `i18n/en.yaml` to `i18n/fr.yaml` and translate it.
-4. If you like, make the pictures in that language: `FEUILLET_SHOT_LANGUAGE=fr`, with `website/assets/shots/fr` as the
+2. Copy `content/en` to `content/es` (for Spanish) and translate it. Leave the `{#…}` of the headings as they are: links use them.
+3. Copy `i18n/en.yaml` to `i18n/es.yaml` and translate it.
+4. If you like, make the pictures in that language: `FEUILLET_SHOT_LANGUAGE=es`, with `website/assets/shots/es` as the
    folder. Without them, the English ones are shown.
 
 The language menu appears by itself as soon as there are two.

@@ -1,4 +1,4 @@
-# Feuillet
+# Feuillet [kbarni.github.io/Feuillet](https://kbarni.github.io/Feuillet/)
 
 A quiet word processor for your computer. You write in blocks, as in an online document editor, and every document
 is a plain Markdown file in a folder of yours. No account, no server, no telemetry.

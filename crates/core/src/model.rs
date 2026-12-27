@@ -189,7 +189,7 @@ impl From<(BlockKind, String)> for NewBlock {
 
 #[derive(Clone, Debug, Default)]
 pub struct Document {
-    /// YAML front matter, without the `---` delimiters, kept as is.
+    /// YAML front matter with its `---` delimiters, kept as is.
     pub front_matter: Option<String>,
     blocks: Vec<Block>,
     /// Block id → index in `blocks`, kept in step with every insert and remove.

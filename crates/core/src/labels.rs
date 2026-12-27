@@ -32,6 +32,8 @@ impl Words {
             "de" => ("Abb.", "Tabelle", "Gl."),
             "es" => ("Fig.", "Tabla", "Ec."),
             "it" => ("Fig.", "Tabella", "Eq."),
+            "nl" => ("Fig.", "Tabel", "Vgl."),
+            "pt" => ("Fig.", "Tabela", "Eq."),
             _ => ("Fig.", "Table", "Eq."),
         };
         Words {
@@ -108,6 +110,10 @@ mod tests {
         let words = Words::of(&doc);
         assert_eq!(words.shown(&Target::Table(1)), "Tableau\u{a0}1");
         assert_eq!(words.shown(&Target::Equation(3)), "Éq.\u{a0}3");
+        // The languages of the interface with a word of their own.
+        for tag in ["de", "es", "it", "nl", "pt-BR"] {
+            assert_ne!(Words::of_lang(tag).table, Words::default().table, "{tag}");
+        }
         assert_eq!(Words::of_lang("xx"), Words::default());
     }
 }

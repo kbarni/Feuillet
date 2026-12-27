@@ -277,6 +277,10 @@ fn write_scalar(s: &str, in_flow: bool) -> String {
         && s.trim() == s
         && !s.contains(['\n', '\r', '\t'])
         && !(in_flow && s.contains([',', '[', ']', '{', '}']))
+        // To YAML, a comment, a list item and a key.
+        && !s.starts_with('#')
+        && !["- ", "? "].iter().any(|p| s.starts_with(p))
+        && s != "?"
         && scalar(s).as_deref() == Some(s);
     if plain_ok {
         return s.to_owned();
@@ -448,6 +452,23 @@ mod tests {
         assert_eq!(get("author"), Some(Value::Complex));
         assert_eq!(get("lang"), Some(Value::Text("fr".into())));
         assert_eq!(props.len(), 4, "the comment is not a property");
+    }
+
+    #[test]
+    fn values_other_programs_would_misread_are_quoted() -> Result<(), PropError> {
+        let odd = ["#todo", "- x", "? a", "a # b"];
+        for v in odd {
+            let text = Value::Text(v.into());
+            let fm = set(None, "title", &text)?;
+            let line = format!("title: \"{v}\"\n");
+            assert!(fm.as_deref().is_some_and(|f| f.contains(&line)), "{fm:?}");
+            assert_eq!(properties(fm.as_deref())[0].value, text);
+        }
+        let list = Value::List(odd.map(str::to_owned).to_vec());
+        let fm = set(Some(FM), "tags", &list)?;
+        let written = fm.as_deref().unwrap_or_default();
+        assert!(written.contains("  - \"#todo\"\n"), "{written}");
+        Ok(())
     }
 
     #[test]

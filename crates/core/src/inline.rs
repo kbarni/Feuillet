@@ -276,17 +276,12 @@ pub fn token_at(chars: &[char], at: usize, end: usize) -> Option<Found> {
         (close + 2, Token::Wiki(wiki))
     } else if starts("![") {
         let mid = find(2, "](")?;
-        let close = (mid + 2..s.len()).find(|&i| s[i] == ')')?;
-        let url = text(mid + 2, close);
+        let (close, url) = address(s, mid + 2)?;
         (
             close + 1,
             Token::Image {
                 alt: text(2, mid),
-                url: url
-                    .strip_prefix('<')
-                    .and_then(|u| u.strip_suffix('>'))
-                    .unwrap_or(&url)
-                    .to_owned(),
+                url,
                 attrs: Attrs::default(),
             },
         )
@@ -298,6 +293,45 @@ pub fn token_at(chars: &[char], at: usize, end: usize) -> Option<Found> {
         end: at + len,
         token,
     })
+}
+
+/// The address of a link or picture, from just after its `(`, and where the closing `)` is: `x(1).png`,
+/// `<a b.png>`, and a title after either is left out.
+fn address(s: &[char], from: usize) -> Option<(usize, String)> {
+    let blank = |i: usize| s[i].is_whitespace();
+    let start = (from..s.len()).find(|&i| !blank(i))?;
+    let (url, mut i) = if s[start] == '<' {
+        let end = (start + 1..s.len()).find(|&i| s[i] == '>' && s[i - 1] != '\\')?;
+        (start + 1..end, end + 1)
+    } else {
+        let mut open = 0usize;
+        let end = (start..s.len()).find(|&i| {
+            match s[i] {
+                _ if i > start && s[i - 1] == '\\' => {}
+                '(' => open += 1,
+                ')' if open == 0 => return true,
+                ')' => open -= 1,
+                _ => {}
+            }
+            blank(i)
+        })?;
+        (start..end, end)
+    };
+    while i < s.len() && blank(i) {
+        i += 1;
+    }
+    if let Some(close) = match s.get(i)? {
+        '"' => Some('"'),
+        '\'' => Some('\''),
+        '(' => Some(')'),
+        _ => None,
+    } {
+        i = (i + 1..s.len()).find(|&j| s[j] == close && s[j - 1] != '\\')? + 1;
+        while i < s.len() && blank(i) {
+            i += 1;
+        }
+    }
+    (s.get(i) == Some(&')')).then(|| (i, s[url].iter().collect()))
 }
 
 /// The start of an element whose last char was just typed: `chars[start..offset]` is its whole source.
@@ -347,6 +381,24 @@ mod tests {
                 (s, f.token)
             })
             .collect()
+    }
+
+    #[test]
+    fn the_address_of_a_picture_ends_where_markdown_ends_it() {
+        for (source, address) in [
+            ("![a](x(1).png)", "x(1).png"),
+            ("![a](<my (1).png>)", "my (1).png"),
+            ("![a](x.png \"A (title)\")", "x.png"),
+            ("![a](x.png)", "x.png"),
+        ] {
+            let chars: Vec<char> = format!("{source} (b)").chars().collect();
+            let found = token_at(&chars, 0, chars.len());
+            assert!(
+                matches!(&found, Some(Found { end, token: Token::Image { url, .. }, .. })
+                    if url == address && *end == source.chars().count()),
+                "{source}: {found:?}"
+            );
+        }
     }
 
     #[test]

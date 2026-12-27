@@ -1,6 +1,6 @@
 //! Moving, deleting and duplicating whole blocks and sections, and the front matter.
 
-use feuillet_core::{BlockKind, Document, Editor, NewBlock, Pos, Selection};
+use feuillet_core::{Attrs, BlockKind, Document, Editor, NewBlock, Pos, Selection};
 
 const ITEM: BlockKind = BlockKind::ListItem {
     ordered: false,
@@ -123,6 +123,55 @@ fn deleting_and_duplicating_blocks_undo_in_one_step() {
     assert_eq!(texts(&e), [""]);
     e.undo();
     assert_eq!(texts(&e), ["un", "deux", "trois"]);
+}
+
+#[test]
+fn a_copy_does_not_take_the_name_of_the_original() {
+    let id = |l: &str| Attrs {
+        id: Some(l.to_owned()),
+        kv: vec![("width".to_owned(), "50%".to_owned())],
+        ..Attrs::default()
+    };
+    let note = |l: &str| BlockKind::FootnoteDef {
+        label: l.to_owned(),
+    };
+    let image = BlockKind::Image {
+        url: "x.png".to_owned(),
+        attrs: id("fig:x"),
+    };
+    let mut e = ed(vec![
+        h(1, "Titre {#sec:t}"),
+        p("Texte ^abcd"),
+        NewBlock::new(image, "Vigne"),
+        NewBlock::new(note("1"), "note"),
+        NewBlock::new(note("2"), "autre"),
+    ]);
+    e.select_all();
+    e.duplicate_blocks(0.0);
+    let copy = &e.doc().blocks()[5..];
+    assert_eq!(copy[0].text, "Titre");
+    assert_eq!(copy[1].text, "Texte");
+    assert!(matches!(&copy[2].kind, BlockKind::Image { attrs, .. }
+        if attrs.id.is_none() && attrs.kv.len() == 1));
+    assert_eq!([&copy[3].kind, &copy[4].kind], [&note("3"), &note("4")]);
+    e.undo();
+    assert_eq!(e.doc().len(), 5);
+}
+
+#[test]
+fn items_under_one_that_moves_out_follow_it() {
+    let item = |t: &str, i| NewBlock::new(ITEM, t).indent(i);
+    let indents = |e: &Editor| -> Vec<u8> { e.doc().blocks().iter().map(|b| b.indent).collect() };
+    let mut e = ed(vec![item("a", 0), item("b", 1), item("c", 2), item("d", 1)]);
+    caret(&mut e, 1);
+    e.indent(-1, 0.0);
+    assert_eq!(indents(&e), [0, 0, 1, 1]);
+    e.undo();
+    caret(&mut e, 0);
+    e.set_kind(BlockKind::Paragraph, 1.0);
+    assert_eq!(indents(&e), [0, 0, 1, 0]);
+    e.undo();
+    assert_eq!(indents(&e), [0, 1, 2, 1]);
 }
 
 #[test]

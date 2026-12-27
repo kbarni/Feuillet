@@ -287,7 +287,11 @@ impl Editor {
     ) -> bool {
         let before = self.sel;
         self.pending.clear();
-        let done = f(self).and_then(|sel| self.clamp_depths().map(|()| sel));
+        let done = f(self).and_then(|sel| {
+            self.clamp_depths()
+                .and_then(|()| self.clamp_indents())
+                .map(|()| sel)
+        });
         match done {
             Ok(sel) => {
                 let ops = std::mem::take(&mut self.pending);
@@ -326,6 +330,17 @@ impl Editor {
                 self.set_depth_op(id, max)?;
             }
             max = max_depth_after(&self.doc.blocks()[i]);
+        }
+        Ok(())
+    }
+
+    /// Lowers the nesting of list items deeper than the item above allows (it was moved out, or is no longer
+    /// an item): the file can't hold it, so it would be lost at the next opening.
+    fn clamp_indents(&mut self) -> Result<(), OpError> {
+        for i in 0..self.doc.len() {
+            if self.doc.blocks()[i].indent > 0 {
+                self.clamp_indent(i)?;
+            }
         }
         Ok(())
     }
@@ -1288,7 +1303,7 @@ impl Editor {
 
     // ---- deleting and duplicating blocks (moving is in `containers`) -----------------------------------
 
-    /// Lowers block `i`'s nesting to what the block above allows, and the following blocks after it.
+    /// Lowers block `i`'s nesting to what the block above allows, with the items next to it and under it.
     pub(crate) fn clamp_indent(&mut self, i: usize) -> Result<(), OpError> {
         let mut i = i;
         while let Some(b) = self.doc.blocks().get(i) {
@@ -1301,9 +1316,19 @@ impl Editor {
             if b.indent <= max {
                 return Ok(());
             }
-            let id = b.id;
-            self.set_indent_op(id, max)?;
-            i += 1;
+            let (from, depth) = (b.indent, b.depth);
+            while let Some(b) = self.doc.blocks().get(i) {
+                if !b.kind.nests() || b.depth != depth || b.indent < from {
+                    break;
+                }
+                let (id, to) = (b.id, b.indent - (from - max));
+                self.set_indent_op(id, to)?;
+                i += 1;
+            }
+            // Whatever it was, it is no longer too deep.
+            if self.doc.blocks().get(i).is_some_and(|b| !b.kind.nests()) {
+                return Ok(());
+            }
         }
         Ok(())
     }
@@ -1343,7 +1368,8 @@ impl Editor {
         });
     }
 
-    /// Inserts a copy of the selected blocks after them, and selects the copy.
+    /// Inserts a copy of the selected blocks after them, and selects the copy. Names that links and
+    /// references use (`{#fig:x}`, `^id`) stay with the original; a footnote gets a number of its own.
     pub fn duplicate_blocks(&mut self, now: f64) {
         let Some(range) = self.selected_groups() else {
             return;
@@ -1353,7 +1379,10 @@ impl Editor {
             let mut ids = Vec::new();
             for (k, i) in (a..=b).enumerate() {
                 let src = &ed.doc.blocks()[i];
-                let block = NewBlock::from(src);
+                let mut block = without_name(NewBlock::from(src));
+                if let BlockKind::FootnoteDef { label } = &mut block.kind {
+                    *label = crate::footnotes::free_label(&ed.doc);
+                }
                 let id = ed.doc.new_id();
                 ed.run(Op::InsertBlock {
                     at: b + 1 + k,
@@ -1557,6 +1586,38 @@ impl Editor {
             self.typing_marks = None;
         }
     }
+}
+
+/// `b` without the name links and references find it by.
+fn without_name(mut b: NewBlock) -> NewBlock {
+    match &mut b.kind {
+        BlockKind::Image { attrs, .. } | BlockKind::Math { attrs } => attrs.id = None,
+        BlockKind::Table(t) => t.attrs.id = None,
+        BlockKind::Heading(_) => {
+            if let Some((head, mut attrs)) = crate::Attrs::split_trailing(&b.text)
+                && attrs.id.take().is_some()
+            {
+                b.text = if attrs.is_empty() {
+                    head.trim_end().to_owned()
+                } else {
+                    format!("{} {attrs}", head.trim_end())
+                };
+            }
+        }
+        BlockKind::Paragraph | BlockKind::ListItem { .. } => {
+            let chars: Vec<char> = b.text.chars().collect();
+            let found = crate::inline::tokens_in(&b.kind, &b.text, &b.spans);
+            if let Some(f) = found.last()
+                && matches!(f.token, crate::inline::Token::BlockId(_))
+            {
+                b.text = chars[..f.start].iter().collect();
+            }
+        }
+        _ => {}
+    }
+    let len = text::char_len(&b.text);
+    b.spans = spans::extract(&b.spans, 0, len);
+    b
 }
 
 /// A table with only the text of `from..to` left in its cells, for copying part of it with other blocks.

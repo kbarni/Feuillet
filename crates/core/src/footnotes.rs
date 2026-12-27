@@ -55,7 +55,7 @@ pub fn reference_at(doc: &Document, pos: Pos) -> Option<(usize, usize, String)> 
 }
 
 /// The first number that no reference or definition uses.
-fn free_label(doc: &Document) -> String {
+pub(crate) fn free_label(doc: &Document) -> String {
     let mut used: HashSet<String> = HashSet::new();
     for b in doc.blocks() {
         used.extend(references(b).map(|(_, _, l)| l));

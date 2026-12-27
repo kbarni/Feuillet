@@ -1364,6 +1364,12 @@ msgstr "Esporta come e-book"
 msgid "EPUB e-book"
 msgstr "E-book EPUB"
 
+msgid "Exporting…"
+msgstr "Esportazione in corso…"
+
+msgid "the export stopped"
+msgstr "l’esportazione si è interrotta"
+
 msgid "Exported to"
 msgstr "Esportato in"
 

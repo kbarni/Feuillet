@@ -31,6 +31,7 @@ fn an_exported_document_imports_back_as_a_new_markdown_file() -> Res {
 
     let mut h = open(dir.path(), Some("bilan.md"));
     h.state_mut().export_to(&docx, Format::Docx);
+    h.state_mut().finish_exports();
     h.run();
     assert!(fs::metadata(&docx)?.len() > 0);
     assert!(h.state().notice().is_some_and(|n| n.contains("Exported")));
@@ -82,6 +83,7 @@ fn a_pdf_export_writes_a_pdf_and_a_pdf_is_not_imported() -> Res {
     let pdf = out.path().join("note.pdf");
     let mut h = open(dir.path(), Some("note.md"));
     h.state_mut().export_to(&pdf, Format::Pdf);
+    h.state_mut().finish_exports();
     assert!(fs::read(&pdf)?.starts_with(b"%PDF-"));
     assert!(h.state_mut().import_from(&pdf).is_none());
     assert!(
@@ -115,6 +117,7 @@ fn an_export_takes_pictures_from_the_document_folder_and_says_which_are_missing(
     let html = out.path().join("article.html");
     let mut h = open(lib.path(), Some("projet/article.md"));
     h.state_mut().export_to(&html, Format::Html);
+    h.state_mut().finish_exports();
     h.run();
     let page = fs::read_to_string(&html)?;
     assert_eq!(page.matches("<img ").count(), 1);
@@ -159,6 +162,7 @@ fn an_import_puts_the_pictures_in_the_attachments_of_the_new_document() -> Res {
     let docx = out.path().join("reçu.docx");
     let mut h = open(lib.path(), Some("article.md"));
     h.state_mut().export_to(&docx, Format::Docx);
+    h.state_mut().finish_exports();
 
     let other = tempfile::tempdir()?;
     let mut h = open(other.path(), None);

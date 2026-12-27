@@ -18,6 +18,7 @@ use crate::fonts::{self, Faces};
 use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView, Line, changed_lines, legend, show_lines};
 use crate::i18n::{mark, tr};
+use crate::interop::Export;
 use crate::links::Links;
 use crate::map::MapView;
 use crate::mover::Mover;
@@ -95,6 +96,9 @@ pub struct App {
     /// The user is asked whether to quit with edits that can't be saved, and said yes.
     quitting: bool,
     quit_anyway: bool,
+    /// The exports being made, and whether the window closes once they are.
+    pub(crate) exports: Vec<Export>,
+    close_after: bool,
     /// The version on disk compared with the document, while the user looks at it.
     conflict: Option<Differences>,
     title: String,
@@ -152,6 +156,8 @@ impl App {
             notice: None,
             quitting: false,
             quit_anyway: false,
+            exports: Vec::new(),
+            close_after: false,
             conflict: None,
             title: String::new(),
             counts: Default::default(),
@@ -459,7 +465,18 @@ impl App {
             if !self.quit_anyway && !self.is_saved() {
                 ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
                 self.quitting = true;
+            } else if self.is_exporting() && !self.close_after {
+                // The window closes when the export is written, or at once if asked again.
+                ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
+                self.close_after = true;
             }
+        }
+        let failed = self.check_exports();
+        if self.is_exporting() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        } else if std::mem::take(&mut self.close_after) && !failed {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
         }
         self.quitting &= !self.is_saved();
         self.update_title(ui);
@@ -786,6 +803,10 @@ impl App {
                     };
                     if !state.is_empty() {
                         ui.label(state);
+                        ui.separator();
+                    }
+                    if self.is_exporting() {
+                        ui.label(tr("Exporting…"));
                         ui.separator();
                     }
                     if self.session.as_ref().is_some_and(Session::just_merged) {

@@ -3,12 +3,20 @@
 //! document in the library (or next to the open document) under a name that isn't taken, then opens it.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 pub(crate) use feuillet_interop::losses_text;
-use feuillet_interop::{Format, Pictures, problem_text};
+use feuillet_interop::{Format, Pictures, Problem, problem_text};
 
 use crate::app::App;
 use crate::i18n::tr;
+
+/// An export a thread is making.
+#[derive(Debug)]
+pub(crate) struct Export {
+    path: PathBuf,
+    result: Receiver<Result<Vec<Problem>, String>>,
+}
 
 impl App {
     /// Asks where to export the document, then writes it there.
@@ -46,8 +54,9 @@ impl App {
         self.export_to(&path, format);
     }
 
-    /// Writes the document to `path` in `format`, with the pictures it shows (from its folder,
-    /// the library, the web, and those the user asked to see), and says how it went.
+    /// Writes the document as it is now to `path` in `format`, with the pictures it shows (from its folder,
+    /// the library, the web, and those the user asked to see). A thread does it, as servers may be slow and a
+    /// PDF long to lay out; [`App::check_exports`] says how it went.
     pub fn export_to(&mut self, path: &Path, format: Format) {
         let dir = self
             .document_path()
@@ -56,27 +65,78 @@ impl App {
         let pictures = &mut self.view.pictures;
         pictures.set_place(dir.as_deref(), library.as_deref());
         pictures.web.clone_from(&self.web);
-        pictures.fetch_all(self.view.editor.doc());
-        let load = |dest: &str| {
-            dir.as_deref()
-                .and_then(|d| feuillet_interop::load_from(d)(dest))
-                .or_else(|| pictures.load(dest))
-                // A bibliography or a citation style elsewhere in the library.
-                .or_else(|| {
-                    let dest = dest.replace('%', "%25");
-                    let library = library.as_deref();
-                    let file =
-                        feuillet_store::attachments::locate(dir.as_deref()?, library, &dest)?;
-                    std::fs::read(file).ok()
-                })
-        };
-        let result = feuillet_interop::export(self.view.editor.doc(), format, &load)
-            .map_err(|e| e.to_string())
-            .and_then(|out| {
-                feuillet_store::write_atomic(path, &out.bytes)
-                    .map(|()| out.problems)
+        let pictures = pictures.for_export();
+        let doc = self.view.editor.doc().clone();
+        let to = path.to_path_buf();
+        let (send, result) = channel();
+        let started = std::thread::Builder::new()
+            .name("export".to_owned())
+            .spawn(move || {
+                pictures.fetch_all(&doc);
+                let load = |dest: &str| {
+                    dir.as_deref()
+                        .and_then(|d| feuillet_interop::load_from(d)(dest))
+                        .or_else(|| pictures.load(dest))
+                        // A bibliography or a citation style elsewhere in the library.
+                        .or_else(|| {
+                            let dest = dest.replace('%', "%25");
+                            let library = library.as_deref();
+                            let dir = dir.as_deref()?;
+                            let file = feuillet_store::attachments::locate(dir, library, &dest)?;
+                            std::fs::read(file).ok()
+                        })
+                };
+                let result = feuillet_interop::export(&doc, format, &load)
                     .map_err(|e| e.to_string())
+                    .and_then(|out| {
+                        feuillet_store::write_atomic(&to, &out.bytes)
+                            .map(|()| out.problems)
+                            .map_err(|e| e.to_string())
+                    });
+                // Nobody waits for it once the app is closed.
+                let _ = send.send(result);
             });
+        match started {
+            Ok(_) => self.exports.push(Export {
+                path: path.to_path_buf(),
+                result,
+            }),
+            Err(e) => self.exported(path, Err(e.to_string())),
+        }
+    }
+
+    pub fn is_exporting(&self) -> bool {
+        !self.exports.is_empty()
+    }
+
+    /// Says how the exports that have ended went. Returns whether one failed.
+    pub(crate) fn check_exports(&mut self) -> bool {
+        let mut failed = false;
+        for e in std::mem::take(&mut self.exports) {
+            match e.result.try_recv() {
+                Ok(result) => {
+                    failed |= result.is_err();
+                    self.exported(&e.path, result);
+                }
+                Err(TryRecvError::Empty) => self.exports.push(e),
+                Err(TryRecvError::Disconnected) => {
+                    failed = true;
+                    self.exported(&e.path, Err(tr("the export stopped").to_owned()));
+                }
+            }
+        }
+        failed
+    }
+
+    /// Waits for the exports to end (tests).
+    pub fn finish_exports(&mut self) {
+        while self.is_exporting() {
+            self.check_exports();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn exported(&mut self, path: &Path, result: Result<Vec<Problem>, String>) {
         self.set_notice(match result {
             Ok(problems) => {
                 let mut msg = format!("{} {}.", tr("Exported to"), path.display());

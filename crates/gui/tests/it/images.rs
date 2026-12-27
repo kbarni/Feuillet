@@ -363,6 +363,7 @@ fn a_picture_on_the_web_is_shown_and_exported_and_the_request_says_nothing_of_th
 
     let out = dir.path().join("out.docx");
     h.state_mut().export_to(&out, Format::Docx);
+    h.state_mut().finish_exports();
     let docx = fs::read(&out)?;
     let inside = docx.windows(bytes.len()).any(|w| w == bytes);
     assert!(inside, "the picture itself is in the export");
@@ -371,6 +372,95 @@ fn a_picture_on_the_web_is_shown_and_exported_and_the_request_says_nothing_of_th
     assert_eq!(of("GET /a.png"), 1, "kept in memory: {requests:?}");
     let told = ["Referer", "Cookie", "doc.md"];
     assert!(!requests.iter().any(|r| told.iter().any(|t| r.contains(t))));
+    Ok(())
+}
+
+/// Asks to close the window; returns what the app answered.
+fn close_window(h: &mut Harness<'_, App>) -> Vec<egui::ViewportCommand> {
+    let root = h.input_mut().viewports.entry(egui::ViewportId::ROOT);
+    root.or_default().events.push(egui::ViewportEvent::Close);
+    let answer = step(h);
+    if let Some(root) = h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT) {
+        root.events.clear();
+    }
+    answer
+}
+
+/// One frame, and what it asks of the window.
+fn step(h: &mut Harness<'_, App>) -> Vec<egui::ViewportCommand> {
+    h.step();
+    let views = h.output().viewport_output.values();
+    views.flat_map(|v| v.commands.clone()).collect()
+}
+
+#[test]
+fn a_slow_server_holds_up_neither_typing_nor_the_export_of_the_document_as_it_was() -> Res {
+    use egui::ViewportCommand::{CancelClose, Close};
+    // It answers once told to.
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}", listener.local_addr()?);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let waiting: Vec<_> = listener.incoming().take(1).collect();
+        let _ = wait.recv();
+        drop(waiting);
+    });
+    let dir = tempfile::tempdir()?;
+    let mut h = open(
+        dir.path(),
+        "Avant\n\n![Loin](IMAGE)\n"
+            .replace("IMAGE", &format!("{address}/a.png"))
+            .as_str(),
+    )?;
+    h.state_mut().web = Some(Web::default());
+    let out = dir.path().join("out.html");
+    h.state_mut().export_to(&out, Format::Html);
+    assert!(h.state().is_exporting(), "the server hasn't answered");
+    h.event(Event::Text("Et ".into()));
+    h.step();
+    assert!(h.state().view.editor.doc().first().text.starts_with("Et "));
+    h.get_by_label("Exporting…");
+    // Closing waits for the export.
+    assert!(close_window(&mut h).contains(&CancelClose));
+    assert!(h.state().is_exporting() && !out.exists());
+    release.send(())?;
+    let mut closes = false;
+    for _ in 0..500 {
+        closes = step(&mut h).contains(&Close);
+        if closes {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(closes && !h.state().is_exporting());
+    let page = fs::read_to_string(&out)?;
+    assert!(
+        page.contains("Avant") && !page.contains("Et Avant"),
+        "{page}"
+    );
+    assert!(h.state().notice().is_some_and(|n| n.contains("(1)")));
+    Ok(())
+}
+
+#[test]
+fn an_export_that_fails_keeps_the_window_open_and_says_so() -> Res {
+    let dir = tempfile::tempdir()?;
+    let mut h = open(dir.path(), "Texte\n")?;
+    let out = dir.path().join("absent/out.html");
+    h.state_mut().export_to(&out, Format::Html);
+    close_window(&mut h);
+    for _ in 0..500 {
+        assert!(!step(&mut h).contains(&egui::ViewportCommand::Close));
+        if !h.state().is_exporting() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        h.state()
+            .notice()
+            .is_some_and(|n| n.contains("Can't export"))
+    );
     Ok(())
 }
 
@@ -392,6 +482,7 @@ fn an_export_takes_pictures_of_the_library_and_those_the_user_asked_to_see() -> 
     let out = root.path().join("out.docx");
     let missing = |h: &mut Harness<'_, App>| {
         h.state_mut().export_to(&out, Format::Docx);
+        h.state_mut().finish_exports();
         h.state().notice().is_some_and(|n| n.contains("(1)"))
     };
     assert!(missing(&mut h), "a picture outside waits for the user");

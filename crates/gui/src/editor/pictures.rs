@@ -255,6 +255,17 @@ impl Pictures {
         self.rev += 1;
     }
 
+    /// What an export needs to find the pictures, away from the screen.
+    pub fn for_export(&self) -> Pictures {
+        Pictures {
+            dir: self.dir.clone(),
+            library: self.library.clone(),
+            allowed: self.allowed.clone(),
+            web: self.web.clone(),
+            ..Pictures::default()
+        }
+    }
+
     /// Fetches the pictures of `doc` that are on the web and not loaded yet, for an export. Waits.
     pub fn fetch_all(&self, doc: &feuillet_core::Document) {
         let Some(web) = &self.web else { return };

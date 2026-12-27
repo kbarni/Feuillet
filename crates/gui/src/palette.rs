@@ -33,6 +33,11 @@ pub struct Doc {
 const MAX_ITEMS: usize = 60;
 /// Recent documents listed before the commands when nothing is typed.
 const RECENT_SHOWN: usize = 8;
+/// The palette's distance from the top of the window, the height of its list when it scrolls, and the room
+/// left under it in a low window.
+const TOP: f32 = 60.0;
+const LIST_HEIGHT: f32 = 360.0;
+const MARGIN: f32 = 16.0;
 
 /// The palette's entries for `query`, best first. With an empty query: recent documents, then every
 /// command in table order. The palette's own command is never listed.
@@ -158,7 +163,7 @@ impl Palette {
         let mut chosen = None;
         let area = Area::new(egui::Id::unique("feuillet-palette"))
             .order(Order::Foreground)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 60.0))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, TOP))
             .show(ctx, |ui| {
                 Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(480.0);
@@ -188,8 +193,14 @@ impl Palette {
                     if items.is_empty() {
                         ui.label(RichText::new(tr("Nothing found.")).weak());
                     }
+                    // The popup keeps its last size, and the list gets only that room: it must ask for
+                    // more, or it stays as short as its shortest results.
+                    let above = TOP + ui.cursor().top() - ui.min_rect().top();
+                    let below = ctx.content_rect().height() - above - MARGIN;
+                    let height = below.clamp(64.0, LIST_HEIGHT);
                     egui::ScrollArea::vertical()
-                        .max_height(360.0)
+                        .max_height(height)
+                        .min_scrolled_height(height)
                         .show(ui, |ui| {
                             for (i, item) in items.iter().enumerate() {
                                 let on = i == self.selected;

@@ -118,6 +118,42 @@ fn a_command_runs_on_the_selection_and_typing_returns_to_the_document() {
 }
 
 #[test]
+fn the_list_grows_back_after_a_short_one() {
+    for window in [600.0, 300.0] {
+        let mut h = Harness::builder()
+            .with_size([900.0, window])
+            .build_ui_state(
+                |ui, app: &mut App| app.ui(ui),
+                App::new(Document::from_blocks([(
+                    BlockKind::Paragraph,
+                    "un mot".to_owned(),
+                )])),
+            );
+        h.run();
+        let area = |h: &Harness<'_, App>| {
+            let id = egui::Id::unique("feuillet-palette");
+            h.ctx.memory(|m| m.area_rect(id)).map(|r| r.height())
+        };
+        key(&mut h, Key::P, Modifiers::COMMAND);
+        let all = area(&h);
+        assert!(all.is_some_and(|a| a < window), "it fits in the window");
+        type_str(&mut h, "bold");
+        assert!(area(&h) < all, "one command takes less room");
+        key(&mut h, Key::A, Modifiers::COMMAND);
+        key(&mut h, Key::Backspace, Modifiers::NONE);
+        assert_eq!(
+            area(&h),
+            all,
+            "all of them again, after the text is deleted"
+        );
+        type_str(&mut h, "bold");
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        key(&mut h, Key::P, Modifiers::COMMAND);
+        assert_eq!(area(&h), all, "and when the palette is opened again");
+    }
+}
+
+#[test]
 fn a_document_opens_by_name() -> Res {
     let dir = tempfile::tempdir()?;
     fs::write(dir.path().join("journal.md"), "aujourd'hui\n")?;

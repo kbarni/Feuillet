@@ -128,6 +128,8 @@ pub struct App {
     pub desk: Desk,
     /// Fetches the pictures documents show from the web; `None` fetches nothing (tests).
     pub web: Option<Web>,
+    /// The autosave writes the file in a thread; `false` until `main` says so (tests).
+    pub background_saves: bool,
 }
 
 impl App {
@@ -174,6 +176,7 @@ impl App {
             html_clipboard: HtmlClipboard::None,
             desk: Desk::None,
             web: None,
+            background_saves: false,
         }
     }
 
@@ -455,6 +458,7 @@ impl App {
 
         // Save and check the file; save before the window closes.
         if let Some(s) = &mut self.session {
+            s.save_in_background(self.background_saves);
             let next = s.tick(&mut self.view, now);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs_f64(next));

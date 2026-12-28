@@ -78,6 +78,7 @@ fn main() -> eframe::Result {
                 feuillet_ai::Key::from_environment(),
             );
             app.web = Some(feuillet_gui::web::Web::default());
+            app.background_saves = true;
             Ok(Box::new(app))
         }),
     )

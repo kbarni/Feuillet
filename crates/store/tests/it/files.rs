@@ -152,3 +152,18 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_is_left_as_it_is() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir()?;
+    let doc = dir.path().join("note.md");
+    fs::write(&doc, "ancien")?;
+    fs::set_permissions(&doc, fs::Permissions::from_mode(0o444))?;
+    let refused = write_atomic(&doc, "nouveau".as_bytes());
+    assert!(refused.is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied));
+    assert_eq!(fs::read_to_string(&doc)?, "ancien");
+    assert_eq!(fs::read_dir(dir.path())?.count(), 1, "no temporary file");
+    Ok(())
+}

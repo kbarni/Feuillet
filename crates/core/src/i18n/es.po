@@ -1364,6 +1364,12 @@ msgstr "Exportar como libro electrónico"
 msgid "EPUB e-book"
 msgstr "Libro electrónico EPUB"
 
+msgid "the file is read-only"
+msgstr "el archivo es de solo lectura"
+
+msgid "the save stopped"
+msgstr "el guardado se ha interrumpido"
+
 msgid "Exporting…"
 msgstr "Exportando…"
 

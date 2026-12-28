@@ -51,7 +51,7 @@ pub enum Saved {
     Conflict,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct OpenFile {
     path: PathBuf,
     /// The bytes as last read or written by us.

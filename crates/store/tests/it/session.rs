@@ -210,3 +210,80 @@ fn each_save_has_the_whole_document_as_it_is() -> Res {
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_document_says_so_and_is_saved_once_it_can_be() -> Res {
+    use std::os::unix::fs::PermissionsExt;
+    let mut d = Desk::new("un\n")?;
+    fs::set_permissions(&d.path, fs::Permissions::from_mode(0o444))?;
+    d.type_in(0, " deux");
+    d.wait(1.0);
+    assert!(matches!(d.status(), Status::Failed(e) if e.contains("read-only")));
+    assert_eq!(d.file(), "un\n");
+    fs::set_permissions(&d.path, fs::Permissions::from_mode(0o644))?;
+    d.wait(5.0);
+    assert_eq!((d.status(), d.file()), (Status::Saved, d.text()));
+    Ok(())
+}
+
+/// Ticks in real time until the document is saved, 5 s at most.
+fn until_saved(d: &mut Desk) {
+    for _ in 0..500 {
+        d.wait(0.1);
+        if d.status() == Status::Saved {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_save_in_the_background_never_passes_for_one_of_later_edits() -> Res {
+    let mut d = Desk::new("un\n")?;
+    d.session.save_in_background(true);
+    for i in 0..20 {
+        d.type_in(0, " a");
+        d.now += 1.0;
+        d.session.tick(&mut d.editor, d.now); // sees the edit
+        d.now += 0.6;
+        d.session.tick(&mut d.editor, d.now); // starts the save
+        assert_eq!(d.status(), Status::Pending);
+        d.type_in(0, " b");
+        if i % 2 == 0 {
+            // Leaving waits for the disk.
+            d.session.flush(&mut d.editor, d.now);
+        } else {
+            until_saved(&mut d);
+        }
+        assert_eq!((d.status(), d.file()), (Status::Saved, d.text()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_save_in_the_background_sees_changes_of_other_programs() -> Res {
+    let mut d = Desk::new("un\n\ndeux\n\ntrois\n")?;
+    d.session.save_in_background(true);
+    d.type_in(0, " ici");
+    d.session.tick(&mut d.editor, d.now);
+    fs::write(&d.path, "un\n\ndeux\n\ntrois ailleurs\n")?;
+    d.now += 0.6;
+    until_saved(&mut d);
+    assert_eq!(d.file(), "un ici\n\ndeux\n\ntrois ailleurs\n");
+    // Renamed while it is being saved: the edit goes to the file under its new name.
+    d.type_in(1, " encore");
+    d.now += 1.0;
+    d.session.tick(&mut d.editor, d.now);
+    d.now += 0.6;
+    d.session.tick(&mut d.editor, d.now);
+    d.session.flush(&mut d.editor, d.now);
+    let new = d.path.with_file_name("b.md");
+    fs::rename(&d.path, &new)?;
+    d.session.moved_to(&new);
+    d.type_in(1, " !");
+    until_saved(&mut d);
+    assert!(!d.path.exists());
+    assert_eq!(fs::read_to_string(&new)?, d.text());
+    Ok(())
+}

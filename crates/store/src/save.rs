@@ -7,8 +7,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use feuillet_core::i18n::tr;
+
 /// Writes `bytes` to `path` atomically. A symbolic link is followed, so the file it points to is
-/// replaced and the link kept. The document keeps its permissions; a new one gets the default ones.
+/// replaced and the link kept. The document keeps its permissions; a new one gets the default ones. A
+/// document that is read-only is left as it is, though replacing it could be allowed: that depends on its
+/// folder only.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write(path, bytes, false)
 }
@@ -33,6 +37,18 @@ fn write(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file path"))?;
     let permissions = fs::metadata(&target).ok().map(|m| m.permissions());
+    if permissions.is_some() {
+        // Opened as a program that writes in place would, which changes nothing.
+        OpenOptions::new()
+            .write(true)
+            .open(&target)
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                    io::Error::new(e.kind(), tr("the file is read-only"))
+                }
+                _ => e,
+            })?;
+    }
 
     let (tmp_path, mut tmp) = create_temp(dir, &name.to_string_lossy(), private)?;
     let result = (|| {

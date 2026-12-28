@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use feuillet_core::count::{Count, count_document, count_in};
+use feuillet_core::count::{Count, Counter, count_in};
 use feuillet_core::i18n::{Language, tr};
 use feuillet_core::keymap::Command;
 use feuillet_core::sidebar::{Sidebar, Tab};
@@ -135,12 +135,15 @@ pub struct App {
     pub trash: fn(&Path) -> std::io::Result<()>,
     /// Opens an address in the browser; does nothing until `main` sets it.
     pub open_url: fn(&str) -> std::io::Result<()>,
+    /// The autosave writes the file in a thread; `false` until `main` says so (tests).
+    pub background_saves: bool,
     /// The terminal can send every key (the kitty keyboard protocol).
     pub enhanced: bool,
     quit: bool,
     pub(crate) areas: Areas,
     mouse: Mouse,
     counted: Option<((u64, Selection), Count, Option<Count>)>,
+    counter: Counter,
 }
 
 impl App {
@@ -192,11 +195,13 @@ impl App {
             clipboard: Clipboard::default(),
             trash: no_trash,
             open_url: |_| Ok(()),
+            background_saves: false,
             enhanced: false,
             quit: false,
             areas: Areas::default(),
             mouse: Mouse::default(),
             counted: None,
+            counter: Counter::default(),
         };
         if let Some(root) = library {
             app.set_library(root);
@@ -265,7 +270,7 @@ impl App {
         let blocks = doc.blocks().iter().enumerate();
         let all = match self.counted {
             Some(((rev, _), all, _)) if rev == key.0 => all,
-            _ => count_document(doc),
+            _ => self.counter.count(doc),
         };
         let selected = (!sel.is_caret()).then(|| {
             blocks
@@ -315,6 +320,8 @@ impl App {
         self.has_doc = shown;
         self.asked = None;
         self.counted = None;
+        // Its blocks are numbered as those of the last document.
+        self.counter = Counter::default();
         self.panel = Panel::default();
         if let (Some(h), Some(s)) = (&self.history, &mut self.session) {
             s.set_history(h.clone(), &self.page);
@@ -366,6 +373,7 @@ impl App {
         };
         let before = state(self);
         if let Some(s) = &mut self.session {
+            s.save_in_background(self.background_saves);
             s.tick(&mut self.page, now);
         }
         self.count_today();

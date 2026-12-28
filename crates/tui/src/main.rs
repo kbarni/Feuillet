@@ -90,6 +90,7 @@ fn start(path: Option<PathBuf>) -> App {
     let history = History::default_dir().map(History::new);
     let prefs = prefs_path.map(|p| (p, prefs));
     let mut app = App::new(library, file.as_deref(), prefs, history);
+    app.background_saves = true;
     app.clipboard = Clipboard::system();
     app.trash = feuillet_store::move_to_trash;
     app.open_url = |url| open::that_detached(url);

@@ -5,10 +5,12 @@
 //! version of the document in its history.
 
 use std::path::Path;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 use feuillet_core::count::Counter;
+use feuillet_core::i18n::tr;
 use feuillet_core::merge::{merge, says_the_same};
 use feuillet_core::{Document, Editor, NewBlock};
 use feuillet_md::Writer;
@@ -44,6 +46,8 @@ const MERGE_SHOWN: f64 = 10.0;
 const RETRY_DELAY: f64 = 3.0;
 /// Seconds of editing between two versions in the history.
 pub const VERSION_INTERVAL: f64 = 300.0;
+/// Seconds between looks at a save under way.
+const SAVE_POLL: f64 = 0.01;
 /// A pause longer than this, in seconds, counts as this much editing.
 const EDITING_PAUSE: f64 = 60.0;
 
@@ -58,6 +62,13 @@ pub enum Status {
     Missing,
     /// The last save or check failed: the message.
     Failed(String),
+}
+
+/// A save a thread is making: the revision it writes, and the file as it leaves it.
+#[derive(Debug)]
+struct Writing {
+    rev: u64,
+    done: Receiver<(OpenFile, std::io::Result<Saved>)>,
 }
 
 #[derive(Debug)]
@@ -93,6 +104,10 @@ pub struct Session {
     writer: Writer,
     /// The writer that a thread gets ready for the first save.
     preparing: Option<JoinHandle<Writer>>,
+    /// The autosave writes the file in a thread, so a slow disk doesn't hold up the window. Until it ends,
+    /// `file` is not looked at or written.
+    background: bool,
+    writing: Option<Writing>,
 }
 
 impl Session {
@@ -130,7 +145,14 @@ impl Session {
             writer: Writer::default(),
             // Without a thread, the first save only takes longer.
             preparing: preparing.ok(),
+            background: false,
+            writing: None,
         }
+    }
+
+    /// Whether the autosave writes the file in a thread. Leaving the document always waits for the disk.
+    pub fn save_in_background(&mut self, yes: bool) {
+        self.background = yes;
     }
 
     /// The document as Markdown.
@@ -165,6 +187,7 @@ impl Session {
 
     /// The file has another name now.
     pub fn moved_to(&mut self, path: &Path) {
+        self.finish_writing();
         self.file.moved_to(path.to_path_buf());
     }
 
@@ -302,7 +325,10 @@ impl Session {
             self.edited_for += (now - self.last_edit).clamp(0.0, EDITING_PAUSE);
             self.last_edit = now;
         }
-        if now - self.last_check >= CHECK_INTERVAL {
+        if let Some((rev, result)) = self.written_result() {
+            self.saved(view, rev, result, now);
+        }
+        if self.writing.is_none() && now - self.last_check >= CHECK_INTERVAL {
             self.last_check = now;
             self.check(view, now);
         }
@@ -311,16 +337,21 @@ impl Session {
             self.count_written(view);
         }
         let mut next = CHECK_INTERVAL - (now - self.last_check);
-        if self.wants_save(view) {
+        if self.writing.is_none() && self.wants_save(view) {
             let at = (self.last_edit + AUTOSAVE_DELAY).max(self.retry_at);
             if now >= at {
-                self.save(view, now);
+                if !(self.background && self.start_writing(view)) {
+                    self.save(view, now);
+                }
             } else {
                 next = next.min(at - now);
             }
         }
         if self.edited_for >= VERSION_INTERVAL && now - self.last_edit >= AUTOSAVE_DELAY {
             self.keep_version(view);
+        }
+        if self.writing.is_some() {
+            next = SAVE_POLL;
         }
         next.max(0.01)
     }
@@ -338,6 +369,7 @@ impl Session {
 
     /// Saves now if there are unsaved edits (before closing the window or opening another document).
     pub fn flush(&mut self, view: &mut impl Page, now: f64) {
+        self.finish_writing();
         // A second time when the first one found changes to merge.
         for _ in 0..2 {
             if self.wants_save(view) {
@@ -348,9 +380,66 @@ impl Session {
 
     fn save(&mut self, view: &mut impl Page, now: f64) {
         let text = self.text(view);
-        match self.file.save(&text) {
+        let result = self.file.save(&text);
+        self.saved(view, view.editor().doc().revision(), result, now);
+    }
+
+    /// Saves in a thread. False when there can't be one.
+    fn start_writing(&mut self, view: &impl Page) -> bool {
+        let text = self.text(view);
+        let mut file = self.file.clone();
+        let (send, done) = channel();
+        let started = std::thread::Builder::new()
+            .name("save".to_owned())
+            .spawn(move || {
+                let result = file.save(&text);
+                // Nobody waits for it when the document was left without saving it.
+                let _ = send.send((file, result));
+            });
+        if started.is_ok() {
+            let rev = view.editor().doc().revision();
+            self.writing = Some(Writing { rev, done });
+        }
+        started.is_ok()
+    }
+
+    /// How the save under way went, once it has ended, with the revision it wrote.
+    fn written_result(&mut self) -> Option<(u64, std::io::Result<Saved>)> {
+        let w = self.writing.as_ref()?;
+        let (rev, ended) = (w.rev, w.done.try_recv());
+        if matches!(ended, Err(TryRecvError::Empty)) {
+            return None;
+        }
+        self.writing = None;
+        Some((rev, self.taken_back(ended.ok())))
+    }
+
+    /// Waits for the save under way. What it couldn't write is still to be saved.
+    fn finish_writing(&mut self) {
+        let Some(w) = self.writing.take() else { return };
+        let result = self.taken_back(w.done.recv().ok());
+        if matches!(result, Ok(Saved::Written | Saved::Unchanged)) {
+            self.saved_rev = w.rev;
+            self.error = None;
+        }
+    }
+
+    /// The file is this session's again, as the thread left it.
+    fn taken_back(
+        &mut self,
+        ended: Option<(OpenFile, std::io::Result<Saved>)>,
+    ) -> std::io::Result<Saved> {
+        let Some((file, result)) = ended else {
+            return Err(std::io::Error::other(tr("the save stopped")));
+        };
+        self.file = file;
+        result
+    }
+
+    fn saved(&mut self, view: &mut impl Page, rev: u64, result: std::io::Result<Saved>, now: f64) {
+        match result {
             Ok(Saved::Written | Saved::Unchanged) => {
-                self.saved_rev = view.editor().doc().revision();
+                self.saved_rev = rev;
                 self.error = None;
             }
             Ok(Saved::Conflict) => {

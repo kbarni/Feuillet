@@ -214,9 +214,11 @@ impl Grid {
     fn merge(&mut self, area: Area, (row, col): (usize, usize)) -> usize {
         let mut all = Cell::default();
         let mut found = 0;
-        for r in area.row..area.bottom() {
-            for c in area.col..area.right() {
-                let cell = std::mem::take(&mut self.rows[r][c]);
+        let rows = self.rows.iter_mut().enumerate();
+        for (r, cells) in rows.take(area.bottom()).skip(area.row) {
+            let cells = cells.iter_mut().enumerate();
+            for (c, cell) in cells.take(area.right()).skip(area.col) {
+                let cell = std::mem::take(cell);
                 if !cell.text.is_empty() && !all.text.is_empty() {
                     all.text.push(CELL_BREAK);
                 }

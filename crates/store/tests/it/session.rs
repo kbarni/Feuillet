@@ -287,3 +287,27 @@ fn a_save_in_the_background_sees_changes_of_other_programs() -> Res {
     assert_eq!(fs::read_to_string(&new)?, d.text());
     Ok(())
 }
+
+#[test]
+fn a_file_moved_just_before_a_save_is_not_made_again() -> Res {
+    for background in [false, true] {
+        let mut d = Desk::new("un\n")?;
+        d.session.save_in_background(background);
+        d.wait(0.2);
+        d.type_in(0, " deux");
+        d.session.tick(&mut d.editor, d.now);
+        let elsewhere = d.path.with_file_name("b.md");
+        fs::rename(&d.path, &elsewhere)?;
+        // The save comes before the next look at the file.
+        d.now += 0.6;
+        d.session.tick(&mut d.editor, d.now);
+        d.session.flush(&mut d.editor, d.now);
+        assert_eq!(d.status(), Status::Missing);
+        assert!(!d.path.exists());
+        // The user's choice writes it.
+        d.session.keep_mine(&d.editor);
+        assert_eq!((d.status(), d.file()), (Status::Saved, "un deux\n".into()));
+        assert_eq!(fs::read_to_string(&elsewhere)?, "un\n");
+    }
+    Ok(())
+}

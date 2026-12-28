@@ -47,7 +47,7 @@ pub enum Saved {
     Written,
     /// The file already held this text.
     Unchanged,
-    /// Another program changed the file; nothing was written.
+    /// Another program changed, moved or deleted the file; nothing was written.
     Conflict,
 }
 
@@ -143,9 +143,13 @@ impl OpenFile {
     }
 
     /// Saves `text`, unless the file already holds it. Refuses ([`Saved::Conflict`]) when another program
-    /// changed the file since we last read or wrote it: that change must be looked at first.
+    /// changed the file since we last read or wrote it: that change must be looked at first. So must its
+    /// absence: written again, a file that was renamed would be there twice.
     pub fn save(&mut self, text: &str) -> io::Result<Saved> {
         let now = fingerprint(&self.path);
+        if now.is_none() && self.seen.is_some() {
+            return Ok(Saved::Conflict);
+        }
         if now != self.seen && now.is_some() {
             match read_text(&self.path) {
                 Ok(disk) if self.is_known(&disk) => self.seen = now,

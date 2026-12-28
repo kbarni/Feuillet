@@ -1,3 +1,4 @@
+use feuillet_core::table::Table;
 use feuillet_core::{BlockKind, Mark, NewBlock, Span};
 use feuillet_md::{read, write, write_blocks};
 
@@ -431,5 +432,46 @@ proptest::proptest! {
         proptest::prop_assert_eq!(words(&src), words(&once), "from:\n{}\nto:\n{}", src, once);
         let twice = write(&read(&once));
         proptest::prop_assert_eq!(&once, &twice, "from:\n{}", src);
+    }
+}
+
+/// Source an edit cut (a formula emptied, half a wiki link) in a cell or a caption.
+#[test]
+fn source_that_is_not_whole_is_written_the_same_at_the_next_save() {
+    let raw = |text: &str, part: &str| {
+        let start = text.chars().count() - part.chars().count();
+        vec![Span::new(start, start + part.chars().count(), Mark::Raw)]
+    };
+    for (text, part) in [
+        ("Rename$$", "$$"),
+        ("*llet manual]]", "llet manual]]"),
+        ("x[^1", "[^1"),
+        ("a $\u{2028}$", "$\u{2028}$"),
+        ("a $x\u{2028}y$", "$x\u{2028}y$"),
+    ] {
+        let kinds = [
+            (format!("{text}\tb\n\t"), BlockKind::Table(Table::default())),
+            (
+                text.replace('\u{2028}', " "),
+                BlockKind::Image {
+                    url: "a.png".into(),
+                    attrs: Default::default(),
+                },
+            ),
+        ];
+        for (whole, kind) in kinds {
+            let block = NewBlock::new(kind, whole).spans(raw(text, part));
+            let md = write_blocks(None, &[block]);
+            let back = read(&md);
+            assert_eq!(write(&back), md);
+            let letters = |s: &str| {
+                s.chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .collect::<String>()
+            };
+            let shown = letters(&back.blocks()[0].text);
+            assert!(shown.starts_with(&letters(text)), "{md}");
+            assert!(!shown.contains("br"), "{md}");
+        }
     }
 }

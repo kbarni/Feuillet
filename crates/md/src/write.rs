@@ -363,51 +363,120 @@ fn math_block(tex: &str, attrs: &Attrs) -> String {
 /// A picture without its attributes: the first way of writing its caption that is read back the same.
 fn image(caption: &str, spans: &[Span], url: &str) -> String {
     let caption = caption.replace('\n', " ");
-    let spans = around_source(canonical_spans(&caption, spans.to_vec()));
     let dest = link_destination(url);
-    let write = |esc, emph| format!("![{}]({dest})", render(&caption, &spans, esc, emph));
-    WAYS.into_iter()
-        .map(|(esc, emph)| write(esc, emph))
-        .find(|md| {
+    let form = Form {
+        ways: &WAYS,
+        write: &|text, spans, (esc, emph)| format!("![{}]({dest})", render(text, spans, esc, emph)),
+        read: &|md| {
             crate::parse::image_parts(md)
-                .is_some_and(|(t, s, u)| t == caption && s == spans && u == url)
-        })
-        .unwrap_or_else(|| write(Escape::Full, Emphasis::Markdown))
+                .filter(|(_, _, u)| u == url)
+                .map(|(t, s, _)| (t, s))
+        },
+    };
+    let spans = around_source(canonical_spans(&caption, spans.to_vec()));
+    form.whole(&caption, &spans)
+        .unwrap_or_else(|| (form.write)(&caption, &spans, (Escape::Full, Emphasis::Markdown)))
 }
 
 /// A table cell's Markdown: on one line, with `<br>` for line breaks and its pipes escaped.
 pub(crate) fn cell(text: &str, spans: &[Span]) -> String {
-    let write = |spans: &[Span], esc, emph| {
-        render(text, spans, esc, emph)
-            .replace('|', "\\|")
-            .replace(CELL_BREAK, "<br>")
-    };
-    // Checked where it will be read: in a cell, `\|` is a pipe and leading blanks go.
-    let checked = |spans: &[Span]| {
-        WAYS.into_iter()
-            .map(|(esc, emph)| write(spans, esc, emph))
-            .find(|md| crate::parse::cell_parts(md).is_some_and(|(t, s)| t == text && s == spans))
+    let form = Form {
+        ways: &WAYS,
+        write: &|text, spans, (esc, emph)| {
+            render(text, spans, esc, emph)
+                .replace('|', "\\|")
+                .replace(CELL_BREAK, "<br>")
+        },
+        // Checked where it will be read: in a cell, `\|` is a pipe and leading blanks go.
+        read: &crate::parse::cell_parts,
     };
     let mut spans = around_source(canonical_spans(text, spans.to_vec()));
-    if let Some(md) = checked(&spans) {
+    let text = &source_on_one_line(text, &spans);
+    if let Some(md) = form.whole(text, &spans) {
         return md;
     }
     // Code holding a backslash before a pipe has no form in a GFM table: keep its text, not the mark.
     spans.retain(|s| s.mark != Mark::Code);
-    checked(&spans).unwrap_or_else(|| write(&spans, Escape::Full, Emphasis::Markdown))
+    form.whole(text, &spans)
+        .unwrap_or_else(|| (form.write)(text, &spans, (Escape::Full, Emphasis::Markdown)))
 }
 
 /// The Markdown of a cell of a grid table, with a hard break for each line break.
 pub(crate) fn grid_cell(text: &str, spans: &[Span]) -> String {
     let spans = around_source(canonical_spans(text, spans.to_vec()));
-    let write = |esc, emph, br| render(text, &spans, esc, emph).replace(CELL_BREAK, br);
+    let text = &source_on_one_line(text, &spans);
     // `<br>` where a line can't end, or start, with a break.
-    ["\\\n", "<br>"]
+    let ways: Vec<_> = ["\\\n", "<br>"]
         .into_iter()
-        .flat_map(|br| WAYS.map(|(esc, emph)| (esc, emph, br)))
-        .map(|(esc, emph, br)| write(esc, emph, br))
-        .find(|md| crate::parse::grid_cell_parts(md).is_some_and(|(t, s)| t == text && s == spans))
-        .unwrap_or_else(|| write(Escape::Full, Emphasis::Markdown, "<br>"))
+        .flat_map(|br| WAYS.map(|way| (way, br)))
+        .collect();
+    let form = Form {
+        ways: &ways,
+        write: &|text, spans, ((esc, emph), br)| {
+            render(text, spans, esc, emph).replace(CELL_BREAK, br)
+        },
+        read: &crate::parse::grid_cell_parts,
+    };
+    form.whole(text, &spans).unwrap_or_else(|| {
+        let way = (Escape::Full, Emphasis::Markdown);
+        (form.write)(text, &spans, (way, "<br>"))
+    })
+}
+
+/// A cell's text with a space for each line break inside source: `$a<br>b$` would be a formula with `<br>` in
+/// it.
+fn source_on_one_line(text: &str, spans: &[Span]) -> String {
+    let raw = |i: usize| {
+        let mut source = spans.iter().filter(|s| s.mark == Mark::Raw);
+        source.any(|s| s.start <= i && i < s.end)
+    };
+    text.chars()
+        .enumerate()
+        .map(|(i, c)| if c == CELL_BREAK && raw(i) { ' ' } else { c })
+        .collect()
+}
+
+/// What a piece of Markdown is read as.
+type Parts = (String, Vec<Span>);
+
+/// A place inline Markdown is written in: the ways to write it, from the lightest, and how it is read there.
+struct Form<'a, W> {
+    ways: &'a [W],
+    write: &'a dyn Fn(&str, &[Span], W) -> String,
+    read: &'a dyn Fn(&str) -> Option<Parts>,
+}
+
+impl<W: Copy> Form<'_, W> {
+    /// The lightest Markdown that gives back `text` with `spans`, if any does.
+    fn as_read(&self, text: &str, spans: &[Span]) -> Option<String> {
+        self.ways
+            .iter()
+            .map(|way| (self.write)(text, spans, *way))
+            .find(|md| (self.read)(md).is_some_and(|(t, s)| t == text && s == spans))
+    }
+
+    /// The same, or for source that is no longer whole (an edit cut it) what the next save would write too:
+    /// the source as it is, or else the text it is.
+    fn whole(&self, text: &str, spans: &[Span]) -> Option<String> {
+        if let Some(md) = self.as_read(text, spans) {
+            return Some(md);
+        }
+        if !spans.iter().any(|s| s.mark == Mark::Raw) {
+            return None;
+        }
+        let md = (self.write)(text, spans, *self.ways.first()?);
+        let again = (self.read)(&md).and_then(|(t, s)| self.as_read(&t, &s));
+        if again.as_ref() == Some(&md) {
+            return Some(md);
+        }
+        let spans: Vec<Span> = spans
+            .iter()
+            .filter(|s| s.mark != Mark::Raw)
+            .cloned()
+            .collect();
+        let (text, spans) = collapse_breaks(text, &spans);
+        self.as_read(&text, &canonical_spans(&text, spans))
+    }
 }
 
 /// How inline Markdown is written, from the lightest to the safest.
@@ -485,34 +554,15 @@ fn inline(text: &str, spans: &[Span], cont: &str) -> String {
     let (text, spans) = collapse_breaks(text, spans);
     let text = text.as_str();
     let spans = around_source(canonical_spans(text, spans));
-    let mut fallback = None;
-    for (esc, emph) in WAYS {
-        let md = render(text, &spans, esc, emph);
-        if verify(&md, text, &spans) {
-            return md.replace('\n', &format!("\n{cont}"));
-        }
-        fallback.get_or_insert(md);
-    }
-    let md = fallback.unwrap_or_default();
-    // Source that is no longer whole (an edit cut it): when the file would change again at the next save,
-    // it is written as the text it is.
-    let stable = crate::parse::parse_paragraph(&md)
-        .is_some_and(|(t, s)| as_read(&t, &s).is_some_and(|again| again == md));
-    let md = if !stable && spans.iter().any(|s| s.mark == Mark::Raw) {
-        let spans: Vec<Span> = spans.into_iter().filter(|s| s.mark != Mark::Raw).collect();
-        let (text, spans) = collapse_breaks(text, &spans);
-        as_read(&text, &canonical_spans(&text, spans)).unwrap_or(md)
-    } else {
-        md
+    let form = Form {
+        ways: &WAYS,
+        write: &|text, spans, (esc, emph)| render(text, spans, esc, emph),
+        read: &crate::parse::parse_paragraph,
     };
+    let md = form
+        .whole(text, &spans)
+        .unwrap_or_else(|| render(text, &spans, Escape::Minimal, Emphasis::Markdown));
     md.replace('\n', &format!("\n{cont}"))
-}
-
-/// The lightest Markdown that gives back `text` with `spans`, if any does.
-fn as_read(text: &str, spans: &[Span]) -> Option<String> {
-    WAYS.into_iter()
-        .map(|(esc, emph)| render(text, spans, esc, emph))
-        .find(|md| verify(md, text, spans))
 }
 
 /// Marks that end inside source (`[[a link]]` underlined in part) taken to its ends: their delimiters would
@@ -539,11 +589,6 @@ fn around_source(mut spans: Vec<Span>) -> Vec<Span> {
         feuillet_core::spans::normalize(&mut spans);
     }
     spans
-}
-
-/// Whether `md`, parsed as a paragraph, gives back `text` with `spans`.
-fn verify(md: &str, text: &str, spans: &[Span]) -> bool {
-    crate::parse::parse_paragraph(md).is_some_and(|(t, s)| t == text && s == spans)
 }
 
 /// Renders text with marks. Lines are split at hard breaks (newlines outside raw source).

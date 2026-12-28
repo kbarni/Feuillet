@@ -49,8 +49,15 @@
       <a class="to-page" href="#text" title="Ctrl+/">{{ T "page" }}</a>
       {{- end }}
       <a class="wide" href="{{ site.Params.repository }}">{{ partial "github.html" . }}{{ T "code" }}</a>
-      {{- range .Translations }}
-      <a href="{{ .RelPermalink }}" lang="{{ .Language.Name }}" hreflang="{{ .Language.Name }}" aria-label="{{ .Language.Label }}"><span class="long">{{ .Language.Label }}</span><span class="short">{{ upper .Language.Name }}</span></a>
+      {{- if .IsTranslated }}
+      <details class="languages">
+        <summary aria-label="{{ T "language" }}: {{ site.Language.Label }}">{{ site.Language.Label }}</summary>
+        <ul>
+          {{- range .AllTranslations }}
+          <li><a href="{{ .RelPermalink }}" lang="{{ .Language.Name }}" hreflang="{{ .Language.Name }}"{{ if eq .Language.Name site.Language.Name }} aria-current="true"{{ end }}>{{ .Language.Label }}</a></li>
+          {{- end }}
+        </ul>
+      </details>
       {{- end }}
     </nav>
   </header>

@@ -50,7 +50,17 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .bar a { color: var(--muted); text-decoration: none }
 .bar .mark { width: 1.125rem; height: 1.125rem; margin-right: .45rem; vertical-align: -.2rem; fill: currentColor }
 .bar a:hover, .bar a[aria-current] { color: var(--text) }
-.bar .short { display: none }
+.languages { position: relative }
+.languages summary { display: flex; align-items: center; gap: .45rem; color: var(--muted); cursor: pointer; list-style: none }
+.languages summary::-webkit-details-marker { display: none }
+.languages summary::after { content: ""; width: .4rem; height: .4rem; margin-top: -.2rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+.languages[open] summary::after { margin-top: .2rem; transform: rotate(-135deg) }
+.languages:is([open], :hover) summary { color: var(--text) }
+.languages ul { position: absolute; right: 0; top: calc(100% + .6rem); min-width: 100%; margin: 0; padding: .3rem 0; list-style: none; background: var(--popup); border: 1px solid var(--line); border-radius: 6px }
+.languages li a { display: block; padding: .4rem 1rem }
+.languages li a:hover { background: var(--hover) }
+.languages li a[aria-current] { background: var(--selected) }
+.as-source { display: none }
 .bar .brand { display: flex; align-items: center; gap: .65rem; font: 600 1.3125rem/1 var(--serif); color: var(--text) }
 .brand img { border-radius: 6px }
 .cover { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--mustard); color: var(--ink); min-height: min(42rem, calc(92vh - var(--bar))); padding: clamp(3rem, 10vh, 6.5rem) var(--edge) clamp(3rem, 9vh, 6rem) }
@@ -186,13 +196,13 @@ blockquote { margin: 1.5rem 0; padding-left: 1.2rem; border-left: 3px solid var(
   .contents details { position: static; max-height: none; padding: 0 }
   .contents summary { display: list-item; cursor: pointer; font-weight: 600; padding: .4rem 0 }
 }
-/* Three languages and long words (Herunterladen) need the room. */
+/* Long words (Herunterladen) need the room. */
 @media (max-width: 60rem) {
-  .bar .long, .bar .wide { display: none }
-  .bar .short { display: inline }
+  .bar .wide { display: none }
 }
 @media (max-width: 42rem) {
   .bar .to-source { display: none }
+  .as-source { display: block; font: 500 .9375rem/1.4 var(--sans) }
 }
 @media (max-width: 34rem) {
   .bar .brand span { position: absolute; left: -99rem }

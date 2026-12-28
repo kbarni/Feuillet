@@ -69,6 +69,20 @@
   show(root.dataset.theme);
   swatches.forEach((b) => b.addEventListener("click", () => choose(b.dataset.set)));
 
+  // The language menu closes as menus do; its links work without this.
+  const languages = document.querySelector(".languages");
+  if (languages) {
+    addEventListener("click", (e) => { if (!languages.contains(e.target)) languages.open = false; });
+    languages.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && !languages.contains(e.relatedTarget)) languages.open = false;
+    });
+    languages.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !languages.open) return;
+      languages.open = false;
+      languages.querySelector("summary").focus();
+    });
+  }
+
   // The row of close-ups. It turns by one every few seconds, but not under the pointer, with the focus in it, out of
   // sight, or for a reader who asked for less motion. A dash for each close-up is dark when it is in sight.
   const row = document.querySelector(".closeups");

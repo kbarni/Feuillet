@@ -193,3 +193,20 @@ fn only_the_words_the_user_writes_are_counted() -> Res {
     assert_eq!(d.session.take_written(), 1);
     Ok(())
 }
+
+#[test]
+fn each_save_has_the_whole_document_as_it_is() -> Res {
+    let mut d = Desk::new("# Un\n\nDeux\n\n1. trois\n2. quatre\n\n> cinq\n")?;
+    for (n, text) in [(1, " *a*"), (3, " [x"), (1, " b"), (0, " #"), (4, " ==c==")] {
+        d.type_in(n, text);
+        d.wait(1.0);
+        assert_eq!((d.status(), d.file()), (Status::Saved, d.text()));
+    }
+    // Undoing brings back blocks as they were several saves ago.
+    while d.editor.can_undo() {
+        d.editor.undo();
+        d.wait(1.0);
+        assert_eq!((d.status(), d.file()), (Status::Saved, d.text()));
+    }
+    Ok(())
+}

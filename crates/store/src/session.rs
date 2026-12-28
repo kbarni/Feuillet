@@ -5,11 +5,13 @@
 //! version of the document in its history.
 
 use std::path::Path;
+use std::thread::JoinHandle;
 use std::time::SystemTime;
 
-use feuillet_core::count::count_document;
+use feuillet_core::count::Counter;
 use feuillet_core::merge::{merge, says_the_same};
 use feuillet_core::{Document, Editor, NewBlock};
+use feuillet_md::Writer;
 
 use crate::{DiskState, History, OpenFile, ReadError, Saved};
 
@@ -85,13 +87,26 @@ pub struct Session {
     history_error: Option<String>,
     /// The words of the document, and the revision they were counted at.
     counted: (u64, usize),
+    counter: Counter,
     /// The words the user added since they were last asked for, less those taken out.
     written: isize,
+    writer: Writer,
+    /// The writer that a thread gets ready for the first save.
+    preparing: Option<JoinHandle<Writer>>,
 }
 
 impl Session {
     fn new(file: OpenFile, view: &impl Page) -> Self {
         let rev = view.editor().doc().revision();
+        let doc = view.editor().doc().clone();
+        let mut counter = Counter::default();
+        let words = counter.count(&doc).words;
+        let preparing = std::thread::Builder::new().name("writer".to_owned());
+        let preparing = preparing.spawn(move || {
+            let mut writer = Writer::default();
+            writer.write(&doc);
+            writer
+        });
         Self {
             file,
             saved_rev: rev,
@@ -109,9 +124,25 @@ impl Session {
             kept_rev: rev,
             edited_for: 0.0,
             history_error: None,
-            counted: (rev, count_document(view.editor().doc()).words),
+            counted: (rev, words),
+            counter,
             written: 0,
+            writer: Writer::default(),
+            // Without a thread, the first save only takes longer.
+            preparing: preparing.ok(),
         }
+    }
+
+    /// The document as Markdown.
+    fn text(&mut self, view: &impl Page) -> String {
+        if let Some(ready) = self.preparing.take_if(|p| p.is_finished())
+            && let Ok(writer) = ready.join()
+        {
+            self.writer = writer;
+        }
+        // Not waited for: what this writes is kept as well.
+        self.preparing = None;
+        self.writer.write(view.editor().doc())
     }
 
     /// Opens a document: the session and the editor for it. Opening never writes the file.
@@ -144,7 +175,7 @@ impl Session {
         let text = match self.file.known_text() {
             // As the file has it, before Feuillet puts it in its own form.
             Some(t) if view.editor().doc().revision() == self.saved_rev => t.to_owned(),
-            _ => feuillet_md::write(view.editor().doc()),
+            _ => self.text(view),
         };
         self.keep_text(&text);
         self.kept_rev = view.editor().doc().revision();
@@ -177,7 +208,8 @@ impl Session {
             return true;
         }
         self.edited_for = 0.0;
-        let kept = self.keep_text(&feuillet_md::write(view.editor().doc()));
+        let text = self.text(view);
+        let kept = self.keep_text(&text);
         if kept {
             self.kept_rev = rev;
         }
@@ -214,7 +246,7 @@ impl Session {
     /// Counts the words again after a change that isn't the user's writing.
     fn count_again(&mut self, view: &impl Page) {
         let doc = view.editor().doc();
-        self.counted = (doc.revision(), count_document(doc).words);
+        self.counted = (doc.revision(), self.counter.count(doc).words);
     }
 
     /// The document revision the file holds.
@@ -315,7 +347,7 @@ impl Session {
     }
 
     fn save(&mut self, view: &mut impl Page, now: f64) {
-        let text = feuillet_md::write(view.editor().doc());
+        let text = self.text(view);
         match self.file.save(&text) {
             Ok(Saved::Written | Saved::Unchanged) => {
                 self.saved_rev = view.editor().doc().revision();
@@ -411,7 +443,7 @@ impl Session {
         if let Some(theirs) = self.conflict.clone() {
             self.keep_text(&theirs);
         }
-        let text = feuillet_md::write(view.editor().doc());
+        let text = self.text(view);
         match self.file.overwrite(&text) {
             Ok(()) => {
                 self.saved_rev = view.editor().doc().revision();

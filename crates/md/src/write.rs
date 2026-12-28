@@ -5,13 +5,18 @@
 //! each block's inline Markdown is then parsed back, and if it doesn't give the same text and marks, it is
 //! written again with full escaping, and finally with HTML tags for emphasis, which always parse back.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 use feuillet_core::table::CELL_BREAK;
-use feuillet_core::{Attrs, BlockKind, Document, Mark, NewBlock, Span};
+use feuillet_core::{Attrs, BlockId, BlockKind, Document, Mark, NewBlock, Span};
 
 use crate::{canonical_spans, containers, tables};
 
 /// A block as the writer sees it.
 struct BlockRef<'a> {
+    /// For what a [`Writer`] keeps.
+    id: Option<BlockId>,
     kind: &'a BlockKind,
     text: &'a str,
     spans: &'a [Span],
@@ -21,18 +26,81 @@ struct BlockRef<'a> {
 
 /// Writes a document as Markdown.
 pub fn write(doc: &Document) -> String {
-    let blocks: Vec<BlockRef<'_>> = doc
-        .blocks()
-        .iter()
-        .map(|b| BlockRef {
-            kind: &b.kind,
-            text: &b.text,
-            spans: &b.spans,
-            indent: b.indent,
-            depth: b.depth,
-        })
-        .collect();
-    write_refs(doc.front_matter.as_deref(), &blocks)
+    Writer::default().write(doc)
+}
+
+/// Writes the same document again and again, as the autosave does. Writing a block's text takes long, as it is
+/// parsed back to check it: the Markdown of each block is kept, and used again while the block is the same.
+#[derive(Debug, Default)]
+pub struct Writer {
+    kept: HashMap<BlockId, Kept>,
+}
+
+/// A block as it was last written. All that its Markdown depends on is compared, not a revision: what is
+/// saved can't be out of date.
+#[derive(Debug)]
+struct Kept {
+    kind: BlockKind,
+    text: String,
+    spans: Vec<Span>,
+    pad: usize,
+    md: String,
+}
+
+impl Writer {
+    /// The same as [`write()`].
+    pub fn write(&mut self, doc: &Document) -> String {
+        let blocks: Vec<BlockRef<'_>> = doc
+            .blocks()
+            .iter()
+            .map(|b| BlockRef {
+                id: Some(b.id),
+                kind: &b.kind,
+                text: &b.text,
+                spans: &b.spans,
+                indent: b.indent,
+                depth: b.depth,
+            })
+            .collect();
+        let mut memo = Memo {
+            old: std::mem::take(&mut self.kept),
+            new: HashMap::with_capacity(blocks.len()),
+        };
+        let out = write_refs(doc.front_matter.as_deref(), &blocks, &mut memo);
+        self.kept = memo.new;
+        out
+    }
+}
+
+/// What was kept from the last time, and what is for the next: blocks that are gone are forgotten.
+#[derive(Default)]
+struct Memo {
+    old: HashMap<BlockId, Kept>,
+    new: HashMap<BlockId, Kept>,
+}
+
+impl Memo {
+    /// The Markdown `write` gives for `b`, whose lines after the first start with `pad` spaces.
+    fn get(
+        &mut self,
+        b: &BlockRef<'_>,
+        pad: usize,
+        write: impl FnOnce() -> String,
+    ) -> Cow<'_, str> {
+        let Some(id) = b.id else {
+            return Cow::Owned(write());
+        };
+        let same =
+            |k: &Kept| k.pad == pad && k.text == b.text && k.spans == b.spans && k.kind == *b.kind;
+        let kept = self.old.remove(&id).filter(same).unwrap_or_else(|| Kept {
+            kind: b.kind.clone(),
+            text: b.text.to_owned(),
+            spans: b.spans.to_vec(),
+            pad,
+            md: write(),
+        });
+        Cow::Borrowed(&self.new.entry(id).insert_entry(kept).into_mut().md)
+    }
 }
 
 /// Writes blocks (and optional verbatim front matter) as Markdown.
@@ -40,6 +108,7 @@ pub fn write_blocks(front_matter: Option<&str>, blocks: &[NewBlock]) -> String {
     let refs: Vec<BlockRef<'_>> = blocks
         .iter()
         .map(|b| BlockRef {
+            id: None,
             kind: &b.kind,
             text: &b.text,
             spans: &b.spans,
@@ -47,7 +116,7 @@ pub fn write_blocks(front_matter: Option<&str>, blocks: &[NewBlock]) -> String {
             depth: b.depth,
         })
         .collect();
-    write_refs(front_matter, &refs)
+    write_refs(front_matter, &refs, &mut Memo::default())
 }
 
 /// One list level: whether it is ordered, the last number used, and the column its items' text starts at.
@@ -57,7 +126,7 @@ struct Level {
     content_col: usize,
 }
 
-fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
+fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>], memo: &mut Memo) -> String {
     let mut out = String::new();
     if let Some(fm) = front_matter {
         out.push_str(fm);
@@ -65,7 +134,7 @@ fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
             out.push('\n');
         }
     }
-    write_into(&mut out, blocks, 0);
+    write_into(&mut out, blocks, 0, memo);
     if !out.ends_with('\n') {
         out.push('\n');
     }
@@ -74,7 +143,7 @@ fn write_refs(front_matter: Option<&str>, blocks: &[BlockRef<'_>]) -> String {
 
 /// Writes blocks at `depth` and, inside their containers, the deeper ones. A block deeper than `depth`
 /// with no container before it is written at `depth`.
-fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
+fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8, memo: &mut Memo) {
     let mut levels: Vec<Level> = Vec::new();
     let mut prev: Option<&BlockKind> = None;
     let mut next = 0;
@@ -109,7 +178,7 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
         }
         match b.kind {
             BlockKind::Paragraph => {
-                let md = inline(b.text, b.spans, "");
+                let md = memo.get(b, 0, || inline(b.text, b.spans, ""));
                 // Not the caption of the table above.
                 if md.starts_with(": ") && takes_caption(blocks, next - 1) {
                     out.push('\\');
@@ -118,9 +187,11 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
             }
             BlockKind::Code { info } => out.push_str(&code_block(info, b.text)),
             BlockKind::Math { attrs } => out.push_str(&math_block(b.text, attrs)),
-            BlockKind::Table(t) => out.push_str(&tables::write(t, b.text, b.spans)),
+            BlockKind::Table(t) => {
+                out.push_str(&memo.get(b, 0, || tables::write(t, b.text, b.spans)))
+            }
             BlockKind::Image { url, attrs } => {
-                out.push_str(&image(b.text, b.spans, url));
+                out.push_str(&memo.get(b, 0, || image(b.text, b.spans, url)));
                 out.push_str(&attrs.to_string());
             }
             BlockKind::Callout { .. } | BlockKind::FootnoteDef { .. } => {
@@ -134,19 +205,21 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
                     &mut inner,
                     &blocks[next..next + inside],
                     depth.saturating_add(1),
+                    memo,
                 );
                 next += inside;
-                out.push_str(&container(b, &inner));
+                out.push_str(&container(b, &inner, memo));
             }
             BlockKind::Heading(level) => {
-                let text = b.text.replace('\n', " ");
                 out.push_str(&"#".repeat(usize::from((*level).clamp(1, 6))));
                 out.push(' ');
-                out.push_str(&escape_heading_end(&inline(&text, b.spans, "")));
+                out.push_str(&memo.get(b, 0, || {
+                    escape_heading_end(&inline(&b.text.replace('\n', " "), b.spans, ""))
+                }));
             }
             BlockKind::Quote => {
                 out.push_str("> ");
-                out.push_str(&inline(b.text, b.spans, "> "));
+                out.push_str(&memo.get(b, 0, || inline(b.text, b.spans, "> ")));
             }
             // `---` on the first line would open front matter.
             BlockKind::Divider if out.is_empty() && depth == 0 => out.push_str("***"),
@@ -184,7 +257,7 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
                     "-".to_owned()
                 };
                 l.content_col = marker_col + marker.len() + 1;
-                let pad = " ".repeat(l.content_col);
+                let pad = l.content_col;
                 out.push_str(&" ".repeat(marker_col));
                 out.push_str(&marker);
                 match checked {
@@ -194,7 +267,7 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8) {
                 }
                 if !empty {
                     out.push(' ');
-                    out.push_str(&inline(b.text, b.spans, &pad));
+                    out.push_str(&memo.get(b, pad, || inline(b.text, b.spans, &" ".repeat(pad))));
                 }
             }
         }
@@ -216,8 +289,7 @@ fn takes_caption(blocks: &[BlockRef<'_>], at: usize) -> bool {
 }
 
 /// A callout or a footnote definition, around its already written content.
-fn container(b: &BlockRef<'_>, inner: &str) -> String {
-    let title = b.text.replace('\n', " ");
+fn container(b: &BlockRef<'_>, inner: &str, memo: &mut Memo) -> String {
     match b.kind {
         BlockKind::Callout { kind, folded } => {
             let sign = match folded {
@@ -226,9 +298,9 @@ fn container(b: &BlockRef<'_>, inner: &str) -> String {
                 None => "",
             };
             let mut s = format!("[!{kind}]{sign}");
-            if !title.is_empty() {
+            if !b.text.is_empty() {
                 s.push(' ');
-                s.push_str(&inline(&title, b.spans, ""));
+                s.push_str(&memo.get(b, 0, || inline(&b.text.replace('\n', " "), b.spans, "")));
             }
             if !inner.is_empty() {
                 s.push('\n');
@@ -237,7 +309,7 @@ fn container(b: &BlockRef<'_>, inner: &str) -> String {
             format!("> {}", containers::prefix_lines(&s, "> ", ">"))
         }
         BlockKind::FootnoteDef { label } => {
-            let text = inline(b.text, b.spans, "");
+            let text = memo.get(b, 0, || inline(b.text, b.spans, ""));
             let mut s = format!("[^{label}]:");
             if !text.is_empty() {
                 s.push(' ');
@@ -371,6 +443,9 @@ enum Emphasis {
 /// Removes hard line breaks Markdown can't express: at the start or end of a block, and repeated ones
 /// (an empty line would end the paragraph). Newlines inside raw source are kept.
 pub fn collapse_breaks(text: &str, spans: &[Span]) -> (String, Vec<Span>) {
+    if !text.contains('\n') {
+        return (text.to_owned(), spans.to_vec());
+    }
     let chars: Vec<char> = text.chars().collect();
     let raw_at = |i: usize| {
         spans

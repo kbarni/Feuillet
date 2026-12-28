@@ -2,6 +2,7 @@
 //! original document, and redoing everything gives back the edited one.
 
 use feuillet_core::containers::callout;
+use feuillet_core::count::{Counter, count_document};
 use feuillet_core::map::Step;
 use feuillet_core::table::{self, Table};
 use feuillet_core::typography::{Options, Typography};
@@ -430,6 +431,7 @@ proptest! {
     #[test]
     fn undo_all_restores_and_redo_all_replays(start in start_doc(), cmds in prop::collection::vec(cmd(), 1..40)) {
         let mut ed = Editor::new(start.clone());
+        let mut counter = Counter::default();
         ed.set_typography(Typography::new("fr", Options::ALL));
         for (i, c) in cmds.iter().enumerate() {
             // Alternate short and long pauses so some steps join bursts and some don't.
@@ -438,6 +440,7 @@ proptest! {
             prop_assert!(ed.selection().is_valid(ed.doc()), "invalid selection after {:?}", c);
             prop_assert!(!ed.doc().is_empty());
             check_structure(ed.doc())?;
+            prop_assert_eq!(counter.count(ed.doc()), count_document(ed.doc()), "after {:?}", c);
             // Only the table commands, pastes and a replaced document change a grid.
             let may_change = matches!(
                 c,

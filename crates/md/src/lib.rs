@@ -14,7 +14,7 @@ use comrak::Options;
 use feuillet_core::{BlockKind, Document, NewBlock, Span, spans};
 
 pub use parse::{Parsed, parse};
-pub use write::{collapse_breaks, write, write_blocks};
+pub use write::{Writer, collapse_breaks, write, write_blocks};
 
 /// Parses a Markdown file into a document.
 pub fn read(markdown: &str) -> Document {

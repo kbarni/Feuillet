@@ -2,8 +2,8 @@
 
 use feuillet_core::table::{Area, CELL_BREAK, Table, is_sep};
 use feuillet_core::table_edit::table_of;
-use feuillet_core::{Align, Attrs, BlockKind, Mark, NewBlock, Span};
-use feuillet_md::{canonical_spans, collapse_breaks, parse, write_blocks};
+use feuillet_core::{Align, Attrs, BlockKind, Document, Mark, NewBlock, Span};
+use feuillet_md::{Writer, canonical_spans, collapse_breaks, parse, write, write_blocks};
 use proptest::prelude::*;
 
 fn kind() -> impl Strategy<Value = BlockKind> {
@@ -162,6 +162,37 @@ proptest! {
         prop_assert_eq!(&back, &want, "markdown was:\n{}", md);
         // And writing again gives the same bytes.
         prop_assert_eq!(write_blocks(None, &back), md);
+    }
+}
+
+proptest! {
+    /// A writer keeps the Markdown of blocks between saves, never past a change. The blocks of these documents
+    /// have the same ids, as `from_blocks` numbers them from the start.
+    #[test]
+    fn what_a_writer_keeps_is_never_out_of_date(
+        blocks in prop::collection::vec(block(), 1..8),
+        changes in prop::collection::vec((0usize..8, 0u8..5, block()), 1..6),
+    ) {
+        let mut writer = Writer::default();
+        let mut blocks = blocks;
+        for (at, change, new) in changes {
+            let doc = Document::from_blocks(blocks.clone());
+            prop_assert_eq!(writer.write(&doc), write(&doc));
+            let at = at % blocks.len();
+            match change {
+                0 => blocks.insert(at, new),
+                1 => blocks[at].kind = new.kind,
+                2 => blocks[at].text = new.text,
+                3 => blocks[at].indent = new.indent,
+                _ => {
+                    let len = blocks[at].text.chars().count();
+                    blocks[at].spans = new.spans;
+                    blocks[at].spans.retain(|s| s.end <= len);
+                }
+            }
+        }
+        let doc = Document::from_blocks(blocks);
+        prop_assert_eq!(writer.write(&doc), write(&doc));
     }
 }
 

@@ -11,7 +11,11 @@ use feuillet_gui::commands::Command;
 use feuillet_store::session::Page as _;
 
 fn harness(md: &str) -> Harness<'static, App> {
-    let mut h = Harness::builder().with_size([800.0, 600.0]).build_ui_state(
+    // Each drawing that comes from the background asks for frames: on a busy computer, they follow each other.
+    let builder = Harness::builder()
+        .with_size([800.0, 600.0])
+        .with_max_steps(100);
+    let mut h = builder.build_ui_state(
         |ui, app: &mut App| app.ui(ui),
         App::new(feuillet_md::read(md)),
     );

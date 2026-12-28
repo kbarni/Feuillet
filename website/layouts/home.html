@@ -1,12 +1,12 @@
 {{- /* The page is one Markdown file. Its first rule, ---, is where the cover ends and the sheet begins. */ -}}
 {{ define "cover" }}
-{{- $parts := split (replace .RawContent "VERSION" site.Params.version) "\n---\n" }}
+{{- $parts := split .RawContent "\n---\n" }}
 <section class="cover">
   {{ index $parts 0 | .RenderString (dict "display" "block") }}
 </section>
 {{ end }}
 {{ define "main" }}
-{{- $parts := split (replace .RawContent "VERSION" site.Params.version) "\n---\n" }}
+{{- $parts := split .RawContent "\n---\n" }}
 <article>
   {{ index $parts 1 | .RenderString (dict "display" "block") }}
 </article>

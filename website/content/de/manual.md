@@ -5,7 +5,7 @@ description: Wie Sie Feuillet benutzen, von der ersten Seite bis zum eigenen Wik
 
 Drücken Sie `Ctrl+P` und tippen Sie, was Sie tun möchten: Feuillet zeigt die passenden Befehle mit ihren Tastenkürzeln. Der Rest dieser Seite ist für alle, die mehr wissen möchten.
 
-Dieses Handbuch beschreibt Feuillet 1.5 mit den Namen der deutschen Oberfläche; die Bilder zeigen die englische. Die Tasten heißen hier wie in der App: `Ctrl` ist die Taste Strg, `Shift` die Umschalttaste, `Enter` die Eingabetaste. Auf einem Mac ist `Ctrl` die Befehlstaste. Denselben Text gibt es auf Englisch als [Wiki aus verknüpften Seiten](https://github.com/kbarni/Feuillet/tree/main/docs/sample), zum Öffnen in Feuillet und zum Üben.
+Dieses Handbuch beschreibt Feuillet 1.6 mit den Namen der deutschen Oberfläche; die Bilder zeigen die englische. Die Tasten heißen hier wie in der App: `Ctrl` ist die Taste Strg, `Shift` die Umschalttaste, `Enter` die Eingabetaste. Auf einem Mac ist `Ctrl` die Befehlstaste. Denselben Text gibt es auf Englisch als [Wiki aus verknüpften Seiten](https://github.com/kbarni/Feuillet/tree/main/docs/sample), zum Öffnen in Feuillet und zum Üben.
 
 ## Beginnen {#part-start}
 
@@ -451,6 +451,8 @@ Fügen Sie weitere hinzu, die Sie brauchen, etwa `status`. Feuillet behält sie 
 
 Feuillet speichert eine halbe Sekunde nach dem letzten Tastendruck. Es schreibt die neue Datei vollständig, bevor es die alte ersetzt, ein Absturz hinterlässt also nie ein halbes Dokument. Ein Dokument zu öffnen, ohne es zu bearbeiten, ändert seine Datei nicht.
 
+Eine schreibgeschützte Datei wird nie ersetzt: Die Statusleiste sagt, dass das Dokument nicht gespeichert ist, und warum. Es wird gespeichert, sobald die Datei wieder beschreibbar ist.
+
 #### Versionsverlauf {#saving-and-earlier-versions-version-history}
 
 `Ctrl+Shift+Y` listet die früheren Versionen des Dokuments auf. Wählen Sie eine, um zu sehen, was sich seither geändert hat, und *Diese Version wiederherstellen*, um zu ihr zurückzukehren. Der jetzige Text wird zuerst gesichert, Sie können es sich also anders überlegen.
@@ -493,6 +495,8 @@ Diese Befehle stehen in der Palette: Drücken Sie `Ctrl+P` und tippen Sie *expor
 | LaTeX (`.tex`)        | Zeitschriften, die es verlangen           |
 
 Bilder werden in die Datei kopiert, außer bei LaTeX, das auf sie verweist. Tabellen und Abbildungen werden nummeriert, und die Zitate stehen im Stil des Dokuments mit der Liste der Werke. Das Dokument selbst wird nicht verändert.
+
+Sie können während eines Exports weiterschreiben: Er enthält das Dokument so, wie es war, als Sie ihn gestartet haben.
 
 > [!note] Links zu anderen Seiten
 > Ein Export enthält ein Dokument. Seine Links zu anderen Seiten des Wikis werden zu einfachem Text.

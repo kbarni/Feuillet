@@ -71,15 +71,15 @@ Choose one, and this site takes it too.
 
 ![Feuillet in the chosen theme](themes)
 
-## Download Feuillet VERSION {#download}
+## Download Feuillet {#download}
 
 | System  | Package | Runs on |
 |:--------|:--------|:--------|
-| Linux   | [Debian and Ubuntu](https://github.com/kbarni/Feuillet/releases/download/vVERSION/feuillet_VERSION-1_amd64.deb) | Ubuntu 24.04, Debian 13 or later |
-|         | [AppImage](https://github.com/kbarni/Feuillet/releases/download/vVERSION/Feuillet-VERSION-x86_64.AppImage) | The same, or Fedora 40; nothing to install |
-|         | [Flatpak](https://github.com/kbarni/Feuillet/releases/download/vVERSION/Feuillet-VERSION-x86_64.flatpak) | Any distribution |
-| Windows | [Installer](https://github.com/kbarni/Feuillet/releases/download/vVERSION/Feuillet-VERSION-x86_64-setup.exe) | Windows 10 and 11 |
-| macOS   | [Disk image](https://github.com/kbarni/Feuillet/releases/download/vVERSION/Feuillet-VERSION-universal.dmg) | macOS 11 or later, Apple silicon and Intel |
+| Linux   | [Debian and Ubuntu](https://github.com/kbarni/Feuillet/releases/latest/download/feuillet_amd64.deb) | Ubuntu 24.04, Debian 13 or later |
+|         | [AppImage](https://github.com/kbarni/Feuillet/releases/latest/download/Feuillet-x86_64.AppImage) | The same, or Fedora 40; nothing to install |
+|         | [Flatpak](https://github.com/kbarni/Feuillet/releases/latest/download/Feuillet-x86_64.flatpak) | Any distribution |
+| Windows | [Installer](https://github.com/kbarni/Feuillet/releases/latest/download/Feuillet-x86_64-setup.exe) | Windows 10 and 11 |
+| macOS   | [Disk image](https://github.com/kbarni/Feuillet/releases/latest/download/Feuillet-universal.dmg) | macOS 11 or later, Apple silicon and Intel |
 
 Linux and Windows need a 64-bit (x86) processor. Each package also has the terminal editor and the command-line tool. [All releases and checksums](https://github.com/kbarni/Feuillet/releases)
 

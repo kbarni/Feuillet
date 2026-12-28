@@ -13,7 +13,7 @@ hugo server --source website
 | The manual | `content/en/manual.md`; when the app changes, `docs/sample/Manual` too |
 | The other languages | the same files in `content/fr` and `content/de`: change them together. Commands are named as in the app (`crates/core/src/i18n/*.po`) |
 | Words of the menus and buttons | `i18n/en.yaml`, `fr.yaml` and `de.yaml` |
-| The version the download links lead to (`VERSION` in the text) | `params.version` in `hugo.yaml`, **after** a release is published |
+| The download links | nothing at a release: they lead to the latest one, whose packages always have the same names |
 
 ## Design
 

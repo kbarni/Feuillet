@@ -70,7 +70,7 @@
     {{ block "main" . }}{{ end }}
   </main>
   {{- with .RawContent }}
-  <section id="source" aria-label="Markdown">{{ highlight (strings.TrimSpace (replace . "VERSION" site.Params.version)) "markdown" "" }}</section>
+  <section id="source" aria-label="Markdown">{{ highlight (strings.TrimSpace .) "markdown" "" }}</section>
   {{- end }}
   <footer class="foot">
     <p>{{ T "licence" }} {{ T "site_privacy" }}</p>

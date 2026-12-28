@@ -5,7 +5,7 @@ description: How to use Feuillet, from the first page to a wiki of your own.
 
 Press `Ctrl+P` and type what you want to do: Feuillet lists the commands that fit, with their shortcuts. The rest of this page is for when you want to know more.
 
-This manual describes Feuillet 1.5, with the names of the English interface. On a Mac, `Ctrl` is the Command key. The same text comes as a [wiki of linked pages](https://github.com/kbarni/Feuillet/tree/main/docs/sample), to open in Feuillet and practise on.
+This manual describes Feuillet 1.6, with the names of the English interface. On a Mac, `Ctrl` is the Command key. The same text comes as a [wiki of linked pages](https://github.com/kbarni/Feuillet/tree/main/docs/sample), to open in Feuillet and practise on.
 
 ## Start {#part-start}
 
@@ -451,6 +451,8 @@ Add any other you need, such as a `status`. Feuillet keeps them and does nothing
 
 Feuillet saves half a second after your last keystroke. It writes the whole new file before it replaces the old one, so a crash never leaves half a document. Opening a document without editing it doesn't change its file.
 
+A file marked read-only is never replaced: the status bar says that the document is not saved, and why. It is saved as soon as the file can be written again.
+
 #### Version history {#saving-and-earlier-versions-version-history}
 
 `Ctrl+Shift+Y` lists the earlier versions of the document. Choose one to see what changed since then, and *Restore this version* to go back to it. The present text is kept first, so you can change your mind.
@@ -493,6 +495,8 @@ These commands are in the palette: press `Ctrl+P` and type *export* or *import*.
 | LaTeX (`.tex`)        | Journals that ask for it          |
 
 Pictures are copied into the file, except in LaTeX, which refers to them. Tables and figures are numbered, and the citations are set in the document's style with the list of works. The document itself is not changed.
+
+You can go on writing during an export: it contains the document as it was when you asked for it.
 
 > [!note] Links to other pages
 > An export holds one document. Its links to other pages of the wiki come out as plain text.

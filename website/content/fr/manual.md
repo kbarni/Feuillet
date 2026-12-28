@@ -5,7 +5,7 @@ description: Comment utiliser Feuillet, de la première page à votre propre wik
 
 Appuyez sur `Ctrl+P` et tapez ce que vous voulez faire : Feuillet liste les commandes qui conviennent, avec leurs raccourcis. Le reste de cette page est là pour en savoir plus.
 
-Ce manuel décrit Feuillet 1.5, avec les noms de l’interface en français ; les images montrent l’interface en anglais. Les touches sont nommées comme dans l’application : `Shift` est la touche Maj, `Enter` la touche Entrée. Sur un Mac, `Ctrl` est la touche Commande. Le même texte existe en anglais sous la forme d’un [wiki de pages liées](https://github.com/kbarni/Feuillet/tree/main/docs/sample), à ouvrir dans Feuillet pour s’exercer.
+Ce manuel décrit Feuillet 1.6, avec les noms de l’interface en français ; les images montrent l’interface en anglais. Les touches sont nommées comme dans l’application : `Shift` est la touche Maj, `Enter` la touche Entrée. Sur un Mac, `Ctrl` est la touche Commande. Le même texte existe en anglais sous la forme d’un [wiki de pages liées](https://github.com/kbarni/Feuillet/tree/main/docs/sample), à ouvrir dans Feuillet pour s’exercer.
 
 ## Commencer {#part-start}
 
@@ -451,6 +451,8 @@ Ajoutez celles dont vous avez besoin, comme `statut`. Feuillet les garde et n’
 
 Feuillet enregistre une demi-seconde après la dernière frappe. Il écrit le nouveau fichier en entier avant de remplacer l’ancien, si bien qu’une panne ne laisse jamais un demi-document. Ouvrir un document sans le modifier ne change pas son fichier.
 
+Un fichier en lecture seule n’est jamais remplacé : la barre d’état dit que le document n’est pas enregistré, et pourquoi. Il l’est dès que le fichier peut de nouveau être écrit.
+
 #### Historique des versions {#saving-and-earlier-versions-version-history}
 
 `Ctrl+Shift+Y` liste les versions antérieures du document. Choisissez-en une pour voir ce qui a changé depuis, et *Restaurer cette version* pour y revenir. Le texte actuel est d’abord gardé, et vous pouvez donc changer d’avis.
@@ -493,6 +495,8 @@ Ces commandes sont dans la palette : appuyez sur `Ctrl+P` et tapez *exporter* o
 | LaTeX (`.tex`)         | Les revues qui le demandent                 |
 
 Les images sont copiées dans le fichier, sauf en LaTeX, qui y renvoie. Les tableaux et les figures sont numérotés, et les citations composées dans le style du document avec la liste des ouvrages. Le document lui-même n’est pas modifié.
+
+Vous pouvez continuer à écrire pendant un export : il contient le document tel qu’il était quand vous l’avez demandé.
 
 > [!note] Liens vers d’autres pages
 > Un export contient un seul document. Ses liens vers d’autres pages du wiki deviennent du simple texte.

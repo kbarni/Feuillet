@@ -23,8 +23,6 @@ languages:
     weight: 3
 
 params:
-  # The published release the download links lead to.
-  version: 1.5.0
   repository: https://github.com/kbarni/Feuillet
 
 markup:

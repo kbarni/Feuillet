@@ -49,6 +49,10 @@
       <a class="to-page" href="#text" title="Ctrl+/">{{ T "page" }}</a>
       {{- end }}
       <a class="wide" href="{{ site.Params.repository }}">{{ partial "github.html" . }}{{ T "code" }}</a>
+      <button class="shade" type="button" aria-label="{{ T "dark" }}" title="{{ T "dark" }}" hidden>
+        <svg class="mark on-light" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 10.2A6 6 0 0 1 5.8 2.4a6 6 0 1 0 7.8 7.8z"/></svg>
+        <svg class="mark on-dark" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3.05 3.05l1.3 1.3M11.65 11.65l1.3 1.3M3.05 12.95l1.3-1.3M11.65 4.35l1.3-1.3"/></svg>
+      </button>
       {{- if .IsTranslated }}
       <details class="languages">
         <summary aria-label="{{ T "language" }}: {{ site.Language.Label }}">{{ site.Language.Label }}</summary>

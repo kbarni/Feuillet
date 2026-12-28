@@ -46,10 +46,14 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 
 /* The bar, always on top, and the cover */
 .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: var(--bar); padding: 0 var(--edge); background: var(--page); border-bottom: 1px solid var(--line); font: 500 .9375rem/1.4 var(--sans) }
-.bar nav { display: flex; gap: clamp(.9rem, 2.4vw, 2rem); white-space: nowrap }
+.bar nav { display: flex; align-items: center; gap: clamp(.9rem, 2.4vw, 2rem); white-space: nowrap }
 .bar a { color: var(--muted); text-decoration: none }
 .bar .mark { width: 1.125rem; height: 1.125rem; margin-right: .45rem; vertical-align: -.2rem; fill: currentColor }
 .bar a:hover, .bar a[aria-current] { color: var(--text) }
+.shade { display: flex; align-items: center; margin: 0 -.4rem; padding: .4rem; color: var(--muted) }
+.shade[hidden] { display: none }
+.shade:hover { color: var(--text) }
+.bar .shade .mark { margin: 0; vertical-align: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
 .languages { position: relative }
 .languages summary { display: flex; align-items: center; gap: .45rem; color: var(--muted); cursor: pointer; list-style: none }
 .languages summary::-webkit-details-marker { display: none }
@@ -62,7 +66,7 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .languages li a[aria-current] { background: var(--selected) }
 .as-source { display: none }
 .bar .brand { display: flex; align-items: center; gap: .65rem; font: 600 1.3125rem/1 var(--serif); color: var(--text) }
-.brand img { border-radius: 6px }
+.brand img { flex: none; border-radius: 6px }
 .cover { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--mustard); color: var(--ink); min-height: min(42rem, calc(92vh - var(--bar))); padding: clamp(3rem, 10vh, 6.5rem) var(--edge) clamp(3rem, 9vh, 6rem) }
 .cover a { color: inherit }
 .cover :focus-visible { outline-color: var(--ink) }
@@ -210,4 +214,8 @@ blockquote { margin: 1.5rem 0; padding-left: 1.2rem; border-left: 3px solid var(
   .turn .arrow { display: none }
   .turn:not([hidden]) { min-height: 2.75rem }
   .dashes i { width: 1.25rem }
+}
+/* The cover has this link too. */
+@media (max-width: 26rem) {
+  .bar nav a[href$="#download"] { display: none }
 }

@@ -56,9 +56,17 @@
   }, { threshold: 0.35 });
   films.forEach((f) => watcher.observe(f.figure));
 
-  // The theme.
+  // The theme. The button of the bar turns it to its dark or light counterpart.
+  const pairs = { light: "dark", sepia: "cocoa", mist: "midnight" };
+  const shade = document.querySelector(".shade");
+  shade.hidden = false;
+  shade.addEventListener("click", () => {
+    const now = root.dataset.theme;
+    choose(pairs[now] ?? Object.keys(pairs).find((light) => pairs[light] === now));
+  });
   const show = (theme) => {
     root.dataset.theme = theme;
+    shade.setAttribute("aria-pressed", String(isDark()));
     swatches.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === theme)));
     films.forEach((f) => f.update());
   };

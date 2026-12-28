@@ -12,6 +12,8 @@ lang: en-GB
 
 Feuillet saves half a second after your last keystroke. It writes the whole new file before it replaces the old one, so a crash never leaves half a document. Opening a document without editing it doesn't change its file.
 
+A file marked read-only is never replaced: the status bar says that the document is not saved, and why. It is saved as soon as the file can be written again.
+
 ## Version history
 
 `Ctrl+Shift+Y` lists the earlier versions of the document. Choose one to see what changed since then, and *Restore this version* to go back to it. The present text is kept first, so you can change your mind.

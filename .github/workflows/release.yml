@@ -204,6 +204,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
+          # Without the version in the names, releases/latest/download/NAME always leads to the newest package.
+          version="${GITHUB_REF_NAME#v}"
+          for f in *"$version"*; do
+            name="${f/_$version-1/}"
+            mv "$f" "${name/-$version/}"
+          done
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" .
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \

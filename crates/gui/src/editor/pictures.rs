@@ -652,7 +652,7 @@ fn read_svg(bytes: &[u8], decode: bool, on_size: &mut dyn FnMut(Vec2)) -> Option
     if bytes.windows(5).any(|w| w == b"<text") {
         options.fontdb_mut().load_system_fonts();
     }
-    let tree = usvg::Tree::from_data(bytes, &options).ok()?;
+    let tree = usvg::Tree::from_data(&super::svg::readable(bytes), &options).ok()?;
     let (w, h) = (tree.size().width(), tree.size().height());
     let size = vec2(w, h);
     if !decode {
@@ -675,6 +675,26 @@ fn read_svg(bytes: &[u8], decode: bool, on_size: &mut dyn FnMut(Vec2)) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As draw.io writes them: colours for light and dark pages, and a notice for readers without HTML.
+    #[test]
+    fn a_drawing_from_drawio_has_its_lines_and_colours() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">
+            <path d="M 0 10 L 40 10" stroke="#ff0000" stroke-width="8"
+                style="stroke: light-dark(rgb(255, 0, 0), rgb(0, 0, 255));"/>
+            <rect y="20" width="40" height="8" fill="#00ff00" style="fill: var(--ge-fg, #00ff00);"/>
+            <switch><g requiredFeatures="http://www.w3.org/TR/SVG11/feature#Extensibility"/>
+                <rect y="32" width="40" height="8"/></switch></svg>"##;
+        let image = match read_svg(svg.as_bytes(), true, &mut |_| {}) {
+            Some(Found::Pixels(image)) => image,
+            _ => ColorImage::default(),
+        };
+        assert!(image.width() > 0, "read");
+        let at = |y: usize| image[(image.width() / 2, image.height() * y / 40)];
+        assert_eq!(at(10), egui::Color32::RED, "the line");
+        assert_eq!(at(24), egui::Color32::GREEN, "the shape");
+        assert_eq!(at(36), egui::Color32::TRANSPARENT, "no notice");
+    }
 
     #[test]
     fn only_web_addresses_are_remote_and_name_their_server() {

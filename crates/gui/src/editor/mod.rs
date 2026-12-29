@@ -19,6 +19,7 @@ mod parts;
 mod picker;
 mod pictures;
 mod spelling;
+mod svg;
 mod table;
 mod widgets;
 

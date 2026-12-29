@@ -91,63 +91,68 @@
     });
   }
 
-  // The row of close-ups. It turns by one every few seconds, but not under the pointer, with the focus in it, out of
-  // sight, or for a reader who asked for less motion. A dash for each close-up is dark when it is in sight.
-  const row = document.querySelector(".closeups");
-  if (row) {
-    const cards = [...row.children];
-    const turner = document.querySelector(".turn");
-    const [back, dashes, on, hold] = turner.children;
-    dashes.append(...cards.map(() => document.createElement("i")));
-    row.tabIndex = 0;
-    row.setAttribute("aria-labelledby", "short");
-    row.after(turner);
-    turner.hidden = false;
-    const seen = (i) => dashes.children[i].classList.contains("on");
+  // The uses, as slides: a button for each, with its title. Without this they scroll sideways.
+  // They turn by themselves, but not under the pointer, with the focus in them, out of sight, once a film is paused,
+  // or for a reader who asked for less motion. A film goes on where it was when its slide comes back.
+  const uses = document.querySelector(".uses");
+  if (uses) {
+    const slides = [...uses.children];
+    const show = (slide) => {
+      const left = slide.offsetLeft - slides[0].offsetLeft;
+      uses.scrollTo({ left, behavior: calm ? "auto" : "smooth" });
+    };
+    const tabs = document.createElement("div");
+    tabs.className = "tabs";
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-labelledby", "uses");
+    tabs.append(...slides.map((slide) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.textContent = slide.querySelector("h3").textContent;
+      tab.addEventListener("click", () => { show(slide); wait(); });
+      return tab;
+    }));
+    uses.before(tabs);
+    uses.tabIndex = 0;
+    uses.setAttribute("aria-labelledby", "uses");
     const sight = new IntersectionObserver((entries) => {
-      for (const entry of entries) dashes.children[cards.indexOf(entry.target)].classList.toggle("on", entry.intersectionRatio > 0.9);
-      back.setAttribute("aria-disabled", String(seen(0)));
-      on.setAttribute("aria-disabled", String(seen(cards.length - 1)));
-    }, { root: row, threshold: [0, 0.91] });
-    cards.forEach((card) => sight.observe(card));
+      const slide = entries.findLast((entry) => entry.isIntersecting)?.target;
+      if (!slide) return;
+      [...tabs.children].forEach((tab, i) => {
+        if (slides[i] === slide) tab.setAttribute("aria-current", "true");
+        else tab.removeAttribute("aria-current");
+      });
+    }, { root: uses, threshold: 0.6 });
+    slides.forEach((slide) => sight.observe(slide));
 
-    const behavior = calm ? "auto" : "smooth";
-    const step = () => cards[1].offsetLeft - cards[0].offsetLeft;
-    const turnBy = (count) => row.scrollBy({ left: count * step(), behavior });
-    const page = () => Math.max(1, dashes.querySelectorAll(".on").length);
-
-    let wanted = !calm;
-    let shown = false;
     let timer;
+    let shown = false;
     const wait = () => {
       clearTimeout(timer);
-      hold.textContent = wanted ? hold.dataset.pause : hold.dataset.play;
-      if (wanted && shown) timer = setTimeout(turn, 4000);
+      if (shown && !calm) timer = setTimeout(turn, 8000);
     };
     const turn = () => {
-      const busy = row.matches(":hover, :focus-visible, :focus-within") || document.hidden;
-      if (!busy) {
-        if (seen(cards.length - 1)) row.scrollTo({ left: 0, behavior });
-        else turnBy(1);
+      const busy = [uses, tabs].some((e) => e.matches(":hover, :focus-visible") || e.querySelector(":focus-visible"));
+      const paused = films.some((f) => uses.contains(f.figure) && !f.wanted);
+      if (!busy && !paused && !document.hidden) {
+        const now = [...tabs.children].findIndex((tab) => tab.hasAttribute("aria-current"));
+        show(slides[(now + 1) % slides.length]);
       }
       wait();
     };
     new IntersectionObserver(([entry]) => {
       shown = entry.isIntersecting;
       wait();
-    }, { threshold: 0.5 }).observe(row);
-    back.addEventListener("click", () => { turnBy(-page()); wait(); });
-    on.addEventListener("click", () => { turnBy(page()); wait(); });
-    hold.addEventListener("click", () => { wanted = !wanted; wait(); });
-    // Turned by hand: the wait starts again.
-    for (const kind of ["wheel", "touchmove", "keydown"]) row.addEventListener(kind, wait, { passive: true });
+    }, { threshold: 0.5 }).observe(uses);
+    // Left by the pointer, or turned by hand: the wait starts again.
+    for (const kind of ["mouseleave", "wheel", "touchmove", "keydown"]) uses.addEventListener(kind, wait, { passive: true });
   }
 
   // The page and its Markdown: the links work alone; this keeps the place, and adds the app's shortcut.
   const source = document.getElementById("source");
   if (source) {
     const isSource = () => location.hash === "#source";
-    const titles = [...document.querySelectorAll("article :is(h2, h3, h4)[id]")];
+    const titles = [...document.querySelectorAll("article :is(h2, h3, h4)[id]")].filter((title) => !title.closest(".uses"));
     const lines = [...source.querySelectorAll("code > span")];
     const lineOf = (title) => lines.find((l) => l.textContent.includes(`{#${title.id}`));
     const pairs = titles.map((title) => [title, lineOf(title)]).filter((pair) => pair[1]);

@@ -26,10 +26,10 @@ The site follows the app: quiet pages, a key for everything, plain files.
 - **One vertical axis**, `--axis`, below the cover. Text and pictures are right of it. Left of it is the margin: the keys of a section
   (`## Title {#id key="Ctrl P"}`), those a film is pressing, or the manual's contents.
 - **Each page is one Markdown file**, and `Ctrl+/` shows it. Don't add what Markdown can't say.
-- No cards, shadows, or movement other than the films and the row of close-ups.
-- **One row leaves the axis**: the close-ups after the cover, a list marked `{.closeups}` in `_index.md`, are as wide as the
-  window and scroll sideways. Each item is a picture, a title in bold and a line or two. It turns by itself
-  every few seconds, with a button to pause it.
+- No cards, shadows, or movement other than the films.
+- **The uses come first**, after the cover and a few words on the project: a list marked `{.uses}` in `_index.md`. Each
+  item is a film, a title, a line and about six features. They are slides, turned by their titles or
+  sideways, and by themselves every few seconds, unless the pointer is over them or a film is paused.
 
 ## Pictures and films
 

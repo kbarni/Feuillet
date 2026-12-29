@@ -1,8 +1,9 @@
 //! The pictures and films of the website: the real app, driven by the keyboard, headless.
 //! `cargo run --release -p feuillet-gui --example site_shots -- website/assets/shots/en [NAME...]`
 //!
-//! Films (`write`, `map`, `wiki`, `science`) come out as MP4, with their last frame as a still and the keys pressed
-//! as a WebVTT track; stills as WebP; `card-…` are close-ups. Each is made in the light and in the dark theme, `themes` in all six.
+//! Films (`write`, `map`, and one for each use: `prose`, `science`, `wiki`, `report`) come out as MP4, with their last
+//! frame as a still and the keys pressed as a WebVTT track; stills as WebP. Each is made in the light and in the dark
+//! theme, `themes` in all six.
 //! NAME can also be one theme's (`write-dark`), to make several at the same time.
 //! `FEUILLET_SHOT_LANGUAGE=fr` chooses the interface's language. Needs a GPU adapter, `ffmpeg` and `cwebp`.
 
@@ -16,7 +17,6 @@ use std::time::{Duration, SystemTime};
 
 use egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
 use feuillet_core::{Pos, Selection};
 use feuillet_gui::app::App;
 use feuillet_store::Theme;
@@ -34,6 +34,11 @@ const FIELD_NOTES: &str = "---\nlang: en-GB\n---\n\n# Field notes\n\nSix weeks o
 const GROWTH: &str = "---\ntitle: Growth model\ntags: [leaves, model]\nlang: en-GB\nbibliography: references.bib\n---\n\n# Growth model\n\nThe heights come from the [[Field notes]]. With so few plants, the usual tables of errors don't apply.\n";
 const READING: &str = "---\nlang: en-GB\n---\n\n# Reading list\n\n- [x] Student, on small samples, for the [[Field notes]]\n- [ ] A handbook of leaf shapes\n";
 const BIB: &str = "@article{student1908,\n  author = {Student},\n  title = {The probable error of a mean},\n  journal = {Biometrika},\n  volume = {6},\n  number = {1},\n  pages = {1--25},\n  year = {1908}\n}\n";
+const STORY: &str = "The spoiled candles.md";
+const PAPER: &str = "Leaf growth.md";
+const PAPER_TEXT: &str = "---\nlang: en-GB\nbibliography: references.bib\n---\n\n# Leaf growth on two plots\n\nTwo plots were measured for six weeks, one of them in full sun.\n\n| Plot  | Plants | Height (cm) | Deviation |\n|:------|-------:|------------:|----------:|\n| North |     12 |        31.5 |       2.4 |\n| South |     17 |        42.0 |       3.1 |\n\n: Heights after six weeks {#tbl:heights}\n";
+const REPORT: &str = "Open day.md";
+const REPORT_TEXT: &str = "---\nlang: en-GB\n---\n\n# Open day at the garden\n\nThe garden opens its doors on **Saturday 14 June**, from ten to six.\n\n> [!warning] Still to decide\n> Where do the visitors park if it rains?\n\n## Who does what\n";
 const EARLIER: &str = "---\nlang: en-GB\n---\n\n# Field notes\n\nFour weeks on the two plots.\n\n- The southern plot gets more sun.\n- Water both plots on the same day.\n";
 
 /// The app on a library of its own, and the film being made of it.
@@ -41,8 +46,6 @@ struct Stage {
     h: Harness<'static, App>,
     root: PathBuf,
     film: Option<Film>,
-    /// The part of the window a still keeps, in points: left, top, width, height.
-    crop: Option<[f32; 4]>,
 }
 
 struct Film {
@@ -75,6 +78,17 @@ impl Stage {
             sample.join("attachments/growth.png"),
             root.join("attachments/growth.png"),
         )?;
+        // The documents of one film only: they would be in the sidebar of the others.
+        match open {
+            Some(STORY) => {
+                let story = fs::read_to_string(sample.join("Short story").join(STORY))?;
+                let begun = story.split("# The cousin from Paris").next();
+                fs::write(root.join(STORY), begun.unwrap_or_default())?;
+            }
+            Some(PAPER) => fs::write(root.join(PAPER), PAPER_TEXT)?,
+            Some(REPORT) => fs::write(root.join(REPORT), REPORT_TEXT)?,
+            _ => {}
+        }
         let file = open.map(|n| root.join(n));
         let mut h = Harness::builder()
             .with_size(egui::Vec2::from(size) + egui::Vec2::splat(2.0 * EDGE))
@@ -95,7 +109,6 @@ impl Stage {
             h,
             root,
             film: None,
-            crop: None,
         };
         stage.settle();
         Ok(stage)
@@ -225,12 +238,6 @@ impl Stage {
         Ok(())
     }
 
-    /// Clicks the button or the field with this label.
-    fn click(&mut self, label: &'static str) {
-        self.h.get_by_label(feuillet_core::i18n::tr(label)).click();
-        self.settle();
-    }
-
     /// The caret at the end of the document.
     fn end(&mut self) {
         self.h.key_press_modifiers(CTRL, Key::End);
@@ -238,11 +245,7 @@ impl Stage {
     }
 
     fn still(&mut self, out: &Path) -> Result {
-        let mut img = self.picture()?;
-        if let Some(part) = self.crop {
-            let [x, y, w, h] = part.map(|v| (v * SCALE) as u32);
-            img = image::imageops::crop_imm(&img, x, y, w, h).to_image();
-        }
+        let img = self.picture()?;
         let png = self.root.with_extension("png");
         img.save(&png)?;
         let webp = out.with_extension("webp");
@@ -390,7 +393,37 @@ fn wiki(s: &mut Stage, out: PathBuf) -> Result {
     s.cut()
 }
 
-/// An equation with its number, a reference to it, and a citation.
+/// A story going on in focus and typewriter mode, with its quotes curled and a note to self.
+fn prose(s: &mut Stage, out: PathBuf) -> Result {
+    s.press(Modifiers::NONE, Key::F9, "F9")?;
+    s.end();
+    s.start(out)?;
+    s.wait(0.8)?;
+    s.press(Modifiers::NONE, Key::F8, "F8")?;
+    s.wait(0.6)?;
+    s.press(Modifiers::SHIFT, Key::F8, "Shift F8")?;
+    s.wait(0.6)?;
+    s.enter()?;
+    s.write(
+        "Adèle asked no more about it. That night she dreamed of a church with every window dark. ",
+    )?;
+    s.wait(0.3)?;
+    s.press(CTRL | Modifiers::SHIFT, Key::N, "Ctrl Shift N")?;
+    s.write("Too much? Come back to this.")?;
+    s.wait(0.5)?;
+    // Out of the note, then a new paragraph.
+    s.enter()?;
+    s.enter()?;
+    s.write("\"You look tired,\" said her uncle in the morning.")?;
+    s.enter()?;
+    s.write("\"It's the light,\" she said.")?;
+    s.wait(1.4)?;
+    s.press(Modifiers::NONE, Key::F8, "F8")?;
+    s.wait(2.5)?;
+    s.cut()
+}
+
+/// An equation, then a citation and a reference to the table above it.
 fn science(s: &mut Stage, out: PathBuf) -> Result {
     s.press(Modifiers::NONE, Key::F9, "F9")?;
     s.end();
@@ -406,8 +439,50 @@ fn science(s: &mut Stage, out: PathBuf) -> Result {
     s.write("This is the test of @stu")?;
     s.wait(1.0)?;
     s.enter()?;
-    s.write(", made for samples as small as ours.")?;
+    s.write(", for the heights in @hei")?;
+    s.wait(1.0)?;
+    s.enter()?;
+    s.write(".")?;
     s.wait(3.0)?;
+    s.cut()
+}
+
+/// A table from the `/` menu, filled with the keyboard, then the formats to send the document in.
+fn report(s: &mut Stage, out: PathBuf) -> Result {
+    s.press(Modifiers::NONE, Key::F9, "F9")?;
+    s.end();
+    s.start(out)?;
+    s.wait(0.5)?;
+    s.enter()?;
+    s.press(Modifiers::NONE, Key::Slash, "/")?;
+    s.write("/tab")?;
+    s.wait(0.8)?;
+    s.enter()?;
+    s.wait(0.4)?;
+    let cells = [
+        "When",
+        "What",
+        "Who",
+        "9:00",
+        "Signs and tables",
+        "Karim",
+        "10:00",
+        "Guided visit",
+        "Inès",
+    ];
+    for (i, cell) in cells.into_iter().enumerate() {
+        if i > 0 {
+            s.press(Modifiers::NONE, Key::Tab, "Tab")?;
+        }
+        s.write(cell)?;
+    }
+    s.wait(1.0)?;
+    s.press(CTRL, Key::P, "Ctrl P")?;
+    s.wait(0.4)?;
+    s.write("export")?;
+    s.wait(2.2)?;
+    s.press(Modifiers::NONE, Key::Escape, "Esc")?;
+    s.wait(2.5)?;
     s.cut()
 }
 
@@ -427,92 +502,13 @@ fn main() -> Result {
         &'static str,
         fn(&mut Stage, PathBuf) -> Result,
     );
-    let scenes: [Scene; 22] = [
+    let scenes: [Scene; 16] = [
         ("write", [860.0, 600.0], NOTES, write),
         ("map", [860.0, 480.0], NOTES, map),
         ("wiki", [860.0, 540.0], "Growth model.md", wiki),
-        ("science", [720.0, 440.0], "Growth model.md", science),
-        ("card-page", [560.0, 640.0], NOTES, |s, out| {
-            s.press(CTRL, Key::N, "")?;
-            s.press(Modifiers::NONE, Key::F9, "")?;
-            s.write("# Vineyard visit")?;
-            s.enter()?;
-            s.write("The river rows ripen first.")?;
-            s.enter()?;
-            s.write("/")?;
-            s.settle();
-            s.crop = Some([44.0, 28.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
-        ("card-file", [440.0, 480.0], NOTES, |s, out| {
-            s.press(Modifiers::NONE, Key::F9, "")?;
-            s.press(CTRL, Key::Slash, "")?;
-            s.settle();
-            s.crop = Some([46.0, 150.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
-        ("card-map", [660.0, 420.0], NOTES, |s, out| {
-            s.press(CTRL, Key::N, "")?;
-            s.press(Modifiers::NONE, Key::F9, "")?;
-            s.press(CTRL, Key::M, "")?;
-            s.write("Leaves")?;
-            s.press(Modifiers::NONE, Key::Tab, "")?;
-            s.write("What we saw")?;
-            s.press(Modifiers::NONE, Key::Enter, "")?;
-            s.write("Why it matters")?;
-            s.press(Modifiers::NONE, Key::Enter, "")?;
-            s.write("What is next")?;
-            s.settle();
-            s.crop = Some([256.0, 153.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
-        (
-            "card-science",
-            [440.0, 480.0],
-            "Growth model.md",
-            |s, out| {
-                s.press(Modifiers::NONE, Key::F9, "")?;
-                s.end();
-                s.enter()?;
-                s.write("$$")?;
-                s.enter()?;
-                s.write("t = \\frac{\\bar{x} - \\mu}{s / \\sqrt{n}}")?;
-                s.press(CTRL, Key::Enter, "")?;
-                s.write("The test of @stu")?;
-                s.settle();
-                s.enter()?;
-                s.write(".")?;
-                s.settle();
-                s.crop = Some([46.0, 121.0, 368.0, 230.0]);
-                s.still(&out)
-            },
-        ),
-        ("card-export", [660.0, 420.0], NOTES, |s, out| {
-            s.press(CTRL, Key::P, "")?;
-            s.write("export")?;
-            s.settle();
-            s.crop = Some([78.0, 46.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
-        ("card-history", wide, NOTES, |s, out| {
-            s.earlier()?;
-            s.crop = Some([322.0, 255.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
-        ("card-assistant", wide, NOTES, |s, out| {
-            s.press(CTRL, Key::Comma, "")?;
-            s.settle();
-            s.click("Writing assistant");
-            s.crop = Some([372.0, 122.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
-        ("card-languages", [760.0, 760.0], NOTES, |s, out| {
-            s.press(CTRL, Key::Comma, "")?;
-            s.settle();
-            s.click("Language of the interface");
-            s.crop = Some([114.0, 362.0, 368.0, 230.0]);
-            s.still(&out)
-        }),
+        ("prose", [860.0, 540.0], STORY, prose),
+        ("science", [860.0, 540.0], PAPER, science),
+        ("report", [860.0, 540.0], REPORT, report),
         ("palette", [760.0, 420.0], NOTES, |s, out| {
             s.press(CTRL, Key::P, "")?;
             s.write("export")?;

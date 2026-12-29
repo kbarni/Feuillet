@@ -117,25 +117,22 @@ html:not(.js) .swatches { display: none }
 table { border-collapse: collapse; font-size: 1.0625rem; line-height: 1.45 }
 th { text-align: left; font-weight: 600; background: var(--code) }
 th, td { border: 1px solid var(--line); padding: .55rem .9rem; vertical-align: top }
-/* What Feuillet gives: a row of close-ups as wide as the window, which leaves the axis for it and is centred. */
-.home article > #short, article > .turn, .closeups ~ p:not(.closeups ~ figure ~ p) { max-width: none; margin-left: calc(var(--edge) - var(--axis)); text-align: center }
-article > .closeups { max-width: none; display: flex; gap: 2rem; margin: 2.25rem calc(-1 * var(--edge)) 0 calc(-1 * var(--axis)); padding: 2px var(--edge); list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 var(--edge); scrollbar-width: none }
-.closeups::-webkit-scrollbar { display: none }
-.closeups:focus-visible { outline-offset: -3px }
-.closeups li { flex: 0 0 min(20rem, 78vw); margin: 0; scroll-snap-align: start; font-size: 1.0625rem; line-height: 1.45; text-wrap: pretty }
-.closeups figure { margin: 0 0 1.1rem }
-.closeups strong { display: block; margin-bottom: .3rem; font-size: 1.25rem; font-weight: 600 }
-.closeups ~ p:not(.closeups ~ figure ~ p) { margin-top: 1.5rem }
-.closeups ~ p + figure { margin-top: 4.5rem }
-.turn:not([hidden]) { position: relative; display: flex; justify-content: center; align-items: center; gap: 1rem; margin-top: 1.5rem }
-.turn .arrow { width: 2.75rem; height: 2.75rem }
-.turn .arrow:hover { background: var(--hover) }
-.turn [aria-disabled="true"] { opacity: .35 }
-.turn svg { display: block; width: 1.5rem; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.75 }
-.turn .hold { position: absolute; right: 0 }
-.dashes { display: flex; gap: .5rem }
-.dashes i { width: 2rem; height: 3px; background: var(--line) }
-.dashes .on { background: var(--text) }
+/* What it is for: slides, one for each use, turned by their names. The film is on the axis, the words in the margin. */
+article > .uses { max-width: none; display: flex; gap: var(--edge); margin: 0 0 0 calc(var(--edge) - var(--axis)); padding: 2px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: thin }
+.js .uses { scrollbar-width: none }
+.tabs { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin-bottom: 1.75rem; font: 500 .9375rem/1.4 var(--sans); color: var(--muted) }
+.tabs button { padding: .4rem 0; border-bottom: 3px solid transparent }
+.tabs button:hover { color: var(--text) }
+.tabs [aria-current] { color: var(--text); border-color: var(--mustard) }
+.uses > li { display: grid; grid-template: auto auto 1fr / calc(var(--axis) - var(--edge) - var(--gap)) minmax(0, 1fr); column-gap: var(--gap); flex: 0 0 100%; margin: 0; scroll-snap-align: start }
+.uses > li > * { grid-column: 1 }
+.uses > li > figure { grid-area: 1 / 2 / span 3; margin: 0; max-width: 42rem }
+.uses h3 { margin-bottom: .6rem; font-size: 1.75rem; font-weight: 400; letter-spacing: -.016em }
+.uses p { margin-bottom: .9rem }
+.uses :is(p, ul) { font-size: 1.0625rem; line-height: 1.45 }
+.uses ul { margin: 0; padding-left: 1.1rem; list-style: disc }
+.uses ul li::marker { color: var(--muted) }
+.uses .film figcaption { position: static; width: auto; flex-direction: row-reverse; align-items: center; min-height: 2.75rem }
 
 /* The Markdown of the page, in its place */
 #source, .to-page { display: none }
@@ -195,6 +192,8 @@ blockquote { margin: 1.5rem 0; padding-left: 1.2rem; border-left: 3px solid var(
   main { padding-top: 2.5rem }
   .head { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: .8rem }
   .head .keys { position: static }
+  .uses > li { display: flex; flex-direction: column }
+  .uses > li > :is(h3, p) { order: -1 }
   .film figcaption { position: static; width: auto; flex-direction: row-reverse; align-items: center; min-height: 2.75rem }
   .contents { position: static; width: auto; margin-bottom: 2.5rem }
   .contents details { position: static; max-height: none; padding: 0 }
@@ -211,9 +210,6 @@ blockquote { margin: 1.5rem 0; padding-left: 1.2rem; border-left: 3px solid var(
 @media (max-width: 34rem) {
   .bar .brand span { position: absolute; left: -99rem }
   .bar nav { gap: 1.1rem; font-size: .875rem }
-  .turn .arrow { display: none }
-  .turn:not([hidden]) { min-height: 2.75rem }
-  .dashes i { width: 1.25rem }
 }
 /* The cover has this link too. */
 @media (max-width: 26rem) {

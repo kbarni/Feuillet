@@ -13,45 +13,84 @@ You write in blocks, with no syntax in the way. Every document is a plain Markdo
 
 ---
 
-## Open it, and write {#short}
+Feuillet started as a hobby project, for my own professional writing. It isn't a clone of another app: I shaped it from more than twenty years in research and higher education. The aim was a simple, intuitive word processor that gets out of the way and lets you concentrate on your text.
 
-- ![A new page with a title and a sentence. A slash has opened the menu of blocks.](card-page) **Nothing in the way** Just you and the page. Press `/` when you need more than words.
-- ![The same document as the plain Markdown text of its file.](card-file) **Yours to keep** Plain files in your own folder, which open with or without Feuillet.
-- ![A mind map: Leaves, with three ideas under it.](card-map) **From idea to outline** Sketch a mind map; one key turns it into the plan of your text.
-- ![A formula in a text, and a citation of Student (1908).](card-science) **From notes to thesis** Linked notes, formulas, citations and numbered figures, all in one place.
-- ![The palette lists the six formats to export to.](card-export) **Ready to hand in** Send it as Word, PDF, ODT, EPUB, LaTeX or a web page.
-- ![An earlier version, with what was removed and added since then marked in red and green.](card-history) **Nothing to lose** It saves as you type, and yesterday's version is still there.
-- ![The settings of the writing assistant: off until you give a server.](card-assistant) **Nobody watching** It works offline, without an account. AI helps only if you invite it.
-- ![The menu to choose the language of the interface.](card-languages) **Speaks your language** Menus in seven languages, and spelling checked as you write.
-{.closeups}
+Think of it as a Markdown editor on steroids: at ease with long texts and academic writing, and just as good for simple notes or a wiki. It is free software: [the code](https://github.com/kbarni/Feuillet) is open, under the GPL.
 
-It is free, and runs on Linux, Windows and macOS, even in a terminal. [Get Feuillet](#download)
+## What will you write? {#uses}
+
+- ![A story in Feuillet. Focus mode dims all but the paragraph being written, a note to self is added in it, and the quotation marks curl as they are typed.](prose)
+
+  ### Stories and books {#prose}
+
+  Only the sentence you are writing, and nothing to click.
+
+  - Focus mode (`F8`) and typewriter mode
+  - A word goal for the text, and one for the day
+  - Notes to self, which are never exported
+  - The right quotation marks for each language
+  - A mind map for the plan
+  - Export laid out as a book, to PDF, Word or EPUB
+
+- ![An equation typed in LaTeX appears as a formula. Typing @stu offers the article by Student, and the citation reads Student (1908). A reference to the table gets its number.](science)
+
+  ### Scientific writing {#science}
+
+  For articles, theses and lecture notes.
+
+  - Formulas in LaTeX, drawn as you type
+  - Citations from your BibTeX file, in the style of your journal
+  - Figures, tables and equations that number themselves, and references that follow
+  - Tables with captions and merged cells
+  - Footnotes, and code in colour
+  - Export to LaTeX, PDF and Word
+
+- ![Two brackets open a list of documents. The link is followed, the sidebar shows the pages that link back, and the palette opens a third document.](wiki)
+
+  ### Notes and wiki {#wiki}
+
+  A folder of notes that know each other.
+
+  - Links between pages: type `[[`
+  - Backlinks, to see which pages lead here
+  - Links that follow when you rename or move a page
+  - Search in the whole folder
+  - Tags and other properties
+  - Checklists, callouts and folding sections
+
+- ![A table is chosen in the slash menu and filled with the keyboard. Then the palette lists the formats to export to.](report)
+
+  ### Reports and everyday documents {#reports}
+
+  Letters, minutes, coursework: what you would open a word processor for.
+
+  - Opens Word, OpenDocument and web pages
+  - Export to Word, OpenDocument and PDF
+  - Tables, pictures and callouts from the `/` menu
+  - Spelling checked as you write, and grammar in English
+  - Earlier versions, to compare and restore
+  - A writing assistant to correct or translate, off until you set it up
+{.uses}
+
+## Open it, and write {#short key="/"}
+
+Type `/` when you need more than words: a menu lists all that a page can hold. If you know Markdown, type that; it turns into what it means as you go.
+
+It is free, and runs on Linux, Windows and macOS, even in a terminal. It works offline, with menus in seven languages. [Get Feuillet](#download)
 
 ![A page written in Feuillet: a title, bold and highlighted words, a callout from the slash menu, a checklist and a formula. Then focus mode dims everything but the last paragraph.](write)
 
 ## Everything has a key {#keys key="Ctrl P"}
 
-Press `Ctrl+P` and type a few letters: every command and every document is there, with its shortcut beside it. Type `/` for a menu of what a page can hold. If you know Markdown, type that; it turns into what it means as you go.
+Press `Ctrl+P` and type a few letters: every command and every document is there, with its shortcut beside it.
 
 ![The palette, filtered by the word export, lists the six export formats.](palette)
-
-## Made for long and careful texts {#science key="@"}
-
-Formulas are drawn as you type them in LaTeX. Tables have captions and merged cells. Figures, tables and equations number themselves, and the references to them follow. Citations come from your BibTeX file, in the style of your journal.
-
-![An equation typed in LaTeX appears as a formula. Typing @stu offers the article by Student, and the citation reads Student (1908).](science)
 
 ## Think in a map, write on the page {#map key="Ctrl M"}
 
 `Ctrl+M` turns the headings and lists of a document into a mind map. Put your ideas down with `Enter` and `Tab`, move whole branches, and press `Ctrl+M` again: the map is the outline of your text. There is nothing to convert, as both are the same file.
 
 ![A mind map is typed idea by idea, and one idea is moved to the top. Then the same document is shown as a page, with the ideas as its headings.](map)
-
-## Notes that know each other {#wiki key="[["}
-
-Two brackets link one document to another. Follow the link, and see from the other side which pages lead there. Rename or move a document, and Feuillet offers to update the links to it.
-
-![Two brackets open a list of documents. The link is followed, the sidebar shows the pages that link back, and the palette opens a third document.](wiki)
 
 ## Your words, in a plain file {#files key="Ctrl /"}
 
@@ -84,7 +123,3 @@ Choose one, and this site takes it too.
 Linux and Windows need a 64-bit (x86) processor. Each package also has the terminal editor and the command-line tool. [All releases and checksums](https://github.com/kbarni/Feuillet/releases)
 
 The packages carry no paid certificate, so two systems stop the first start. On Windows, choose *More info*, then *Run anyway*. On macOS, open *System Settings*, then *Privacy & Security*, and choose *Open Anyway*.
-
-## Who makes it {#author}
-
-Feuillet began as a hobby project, built for its author's own professional writing after more than twenty years in research and higher education. It is free software: [the code](https://github.com/kbarni/Feuillet) is open, under the GPL.

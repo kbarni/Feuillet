@@ -1,6 +1,7 @@
 //! Import and export tests (one binary per crate).
 
 mod bibliography;
+mod book;
 mod cite;
 mod docx;
 mod epub;

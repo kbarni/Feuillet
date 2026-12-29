@@ -179,6 +179,8 @@ pub enum Command {
     IdeaOut,
     /// Asks for the number of words the document should have ([`crate::props::WORD_GOAL`]).
     WordGoal,
+    /// Lays the exports of the document out as a book, or as a report again ([`crate::props::LAYOUT`]).
+    BookLayout,
     /// Asks for the number of words to write each day.
     DailyGoal,
     /// These go to a tab of the sidebar, as `SearchLibrary`, `ToggleBacklinks` and `FocusLibrary` do
@@ -197,7 +199,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 122] = [
+pub const ALL: [Command; 123] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -248,6 +250,7 @@ pub const ALL: [Command; 122] = [
     Command::IdeaOut,
     Command::WordGoal,
     Command::DailyGoal,
+    Command::BookLayout,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -443,6 +446,7 @@ impl Command {
             Command::IdeaOut => tr("Mind map: move the idea out, beside the one it is under"),
             Command::WordGoal => tr("Set a word goal…"),
             Command::DailyGoal => tr("Set a daily goal…"),
+            Command::BookLayout => tr("Lay out exports as a book, or as a report again"),
             Command::ChooseLibrary => tr("Open another library folder…"),
             Command::RenameDocument => tr("Rename the document or folder…"),
             Command::MoveDocument => tr("Move the document or folder to another folder…"),
@@ -566,7 +570,7 @@ impl Command {
             Command::IdeaUnder => plain(Key::Tab),
             Command::IdeaIn => alt(Key::Right).shift(),
             Command::IdeaOut => alt(Key::Left).shift(),
-            Command::WordGoal | Command::DailyGoal => return None,
+            Command::WordGoal | Command::DailyGoal | Command::BookLayout => return None,
             Command::ChooseLibrary => ctrl('O'),
             Command::RenameDocument => plain(Key::F(2)),
             Command::MoveDocument | Command::TrashDocument | Command::ToggleFavourite => {
@@ -653,6 +657,7 @@ impl Command {
                 | Command::MapView
                 | Command::WordGoal
                 | Command::DailyGoal
+                | Command::BookLayout
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::ToggleSidebar

@@ -23,6 +23,7 @@ Properties are details about a document: its title, its tags, its language. `Ctr
 | `lang`                    | Chooses the spelling dictionary, the French typography, and the words “Fig.” and “Table” in references |
 | `bibliography`, `csl`     | The file of your sources, and the style of the citations                                               |
 | `word-goal`               | The number of words to reach                                                                           |
+| `layout`                  | `book` lays the exports out as a novel                                                                 |
 
 The `title` also helps to find a page: the list that opens after `[[` searches it, beside the file's name.
 

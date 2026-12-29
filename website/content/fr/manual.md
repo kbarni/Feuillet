@@ -449,6 +449,7 @@ Les propriétés sont des informations sur un document : son titre, ses mots-cl
 | `lang`                    | Choisit le dictionnaire, la typographie, et les mots « Fig. » et « Tableau » des renvois |
 | `bibliography`, `csl`     | Le fichier de vos sources, et le style des citations                                              |
 | `word-goal`               | Le nombre de mots à atteindre                                                                     |
+| `layout`                  | `book` met en page les exports comme un roman                                                     |
 
 La propriété `title` aide aussi à trouver une page : la liste qui s’ouvre après `[[` y cherche, en plus du nom du fichier.
 
@@ -513,6 +514,12 @@ Vous pouvez continuer à écrire pendant un export : il contient le document tel
 
 > [!note] Liens vers d’autres pages
 > Un export contient un seul document. Ses liens vers d’autres pages du wiki deviennent du simple texte.
+
+#### Livres et récits {#import-and-export-books-and-stories}
+
+*Mettre en page les exports comme un livre, ou de nouveau comme un rapport*, dans la palette, sert aux romans et aux nouvelles. La première ligne des paragraphes est en retrait, sans espace entre eux ; un séparateur (`---`) devient un `* * *` centré, et chaque titre de niveau 1 commence un chapitre sur une nouvelle page. La page dans Feuillet ne change pas. Ce choix est la propriété `layout: book` du document : il reste avec le fichier.
+
+Dans Word et LibreOffice, modifiez les styles *Book Text*, *Book First Paragraph*, *Book Scene Break* et *Titre 1* pour changer l’aspect de tout le livre d’un coup.
 
 #### Importer {#import-and-export-import}
 

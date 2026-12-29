@@ -27,7 +27,20 @@ img{max-width:100%;height:auto}
 hr{border:none;border-top:1px solid #9a9a9a;margin:1.5em 0}
 </style>";
 
-pub fn html(html: String) -> String {
+/// Added for a book. craft gives paragraphs no class, only the alignment of the centred ones (scene breaks,
+/// figures); a scene break or a figure is followed by a first paragraph, which isn't indented.
+const BOOK_STYLE: &str = "<style>
+body{text-align:justify;hyphens:auto}
+h1{text-align:center;margin:4em 0 2em}
+h1:first-child{margin-top:1em}
+p{margin:0}
+p+p{text-indent:1.4em}
+p[style*='center']{text-indent:0;margin:1.2em 0}
+p[style*='center']+p,li p,td p,th p,blockquote p,hr~p{text-indent:0}
+@media print{h1{break-before:page}h1:first-child{break-before:auto}}
+</style>";
+
+pub fn html(html: String, is_book: bool) -> String {
     let html = html.replacen(
         &format!("<meta name=\"generator\" content=\"{CRAFT}\">"),
         &format!("<meta name=\"generator\" content=\"{NAME}\">"),
@@ -36,8 +49,9 @@ pub fn html(html: String) -> String {
     match (html.find("<style>"), html.find("</style>")) {
         (Some(a), Some(b)) if a < b => {
             format!(
-                "{}{HTML_STYLE}{}",
+                "{}{HTML_STYLE}{}{}",
                 &html[..a],
+                if is_book { BOOK_STYLE } else { "" },
                 &html[b + "</style>".len()..]
             )
         }

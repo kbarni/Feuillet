@@ -414,6 +414,19 @@ pub fn language(fm: Option<&str>) -> Option<String> {
     }
 }
 
+/// The property that says how exports are laid out.
+pub const LAYOUT: &str = "layout";
+/// The layout of a novel, the only one with a name of its own.
+pub const BOOK: &str = "book";
+
+/// The layout the document asks for, lower case; `None` for the usual one, a report's.
+pub fn layout(fm: Option<&str>) -> Option<String> {
+    match properties(fm).into_iter().find(|p| p.key == LAYOUT)?.value {
+        Value::Text(t) => Some(t.trim().to_lowercase()).filter(|t| !t.is_empty() && t != "report"),
+        _ => None,
+    }
+}
+
 /// The property with the number of words the document should have.
 pub const WORD_GOAL: &str = "word-goal";
 

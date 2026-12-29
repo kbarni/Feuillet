@@ -436,7 +436,7 @@ impl App {
         // App-wide shortcuts, before the editor sees the keys.
         for cmd in commands::ALL.into_iter().filter(|c| c.is_app()) {
             if cmd.all_keys().any(|sc| consume_exact(ui, &sc)) {
-                self.run_app_command(cmd);
+                self.run_app_command(cmd, now);
             }
         }
         if self.settings.is_open()
@@ -632,7 +632,7 @@ impl App {
         }
     }
 
-    fn run_app_command(&mut self, cmd: Command) {
+    fn run_app_command(&mut self, cmd: Command, now: f64) {
         if let Some(place) = Place::of(cmd) {
             self.run_side_command(place);
             return;
@@ -648,6 +648,7 @@ impl App {
             Command::MapView => self.toggle_map(),
             Command::WordGoal => self.ask_goal(),
             Command::DailyGoal => self.ask_daily_goal(),
+            Command::BookLayout => self.toggle_book_layout(now),
             Command::NewDocument => self.new_document(),
             Command::ChooseLibrary => self.choose_library(),
             Command::RenameDocument
@@ -737,7 +738,7 @@ impl App {
                 self.view.focus();
             }
             Some(Item::Command(cmd)) if cmd.is_app() => {
-                self.run_app_command(cmd);
+                self.run_app_command(cmd, now);
                 // These may open nothing that takes the keyboard: there is no place to go back to, or a file
                 // dialog was cancelled. A message above the page keeps it for its button.
                 let stays = matches!(

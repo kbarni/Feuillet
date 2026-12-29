@@ -449,6 +449,7 @@ Properties are details about a document: its title, its tags, its language. `Ctr
 | `lang`                    | Chooses the spelling dictionary, the typography, and the words “Fig.” and “Table” in references |
 | `bibliography`, `csl`     | The file of your sources, and the style of the citations                                               |
 | `word-goal`               | The number of words to reach                                                                           |
+| `layout`                  | `book` lays the exports out as a novel                                                                 |
 
 The `title` also helps to find a page: the list that opens after `[[` searches it, beside the file's name.
 
@@ -513,6 +514,12 @@ You can go on writing during an export: it contains the document as it was when 
 
 > [!note] Links to other pages
 > An export holds one document. Its links to other pages of the wiki come out as plain text.
+
+#### Books and stories {#import-and-export-books-and-stories}
+
+*Lay out exports as a book, or as a report again*, in the palette, is for novels and stories. Paragraphs have an indented first line and no space between them, a divider (`---`) becomes a centred `* * *`, and each heading of level 1 starts a chapter on a new page. The page in Feuillet stays the same. The choice is the property `layout: book` of the document, so it goes with the file.
+
+In Word and LibreOffice, change the styles *Book Text*, *Book First Paragraph*, *Book Scene Break* and *Heading 1* to restyle the whole book at once.
 
 #### Import {#import-and-export-import}
 

@@ -33,6 +33,12 @@ For links between your own documents, see [[Links and wiki pages]].
 
 Text copied from a web page or a word processor keeps its headings, lists, tables and links, as clean blocks. `Ctrl+Shift+V` pastes only the text.
 
+## Notes to self
+
+To write something that is not for the reader (a date to check, a scene to rewrite), press `Ctrl+Shift+N` or choose *Note to self* in the `/` menu. Type the note, then `Enter`. Put the caret on a note to change it.
+
+Notes are shown on the page only: they are in no export and don't count as words. In the file they are comments, `<!-- check this date -->`: anyone you send the `.md` file to can read them.
+
 ## See the Markdown
 
 `Ctrl+/` shows the document as it is in the file, to read and copy. `Escape` returns to the page.

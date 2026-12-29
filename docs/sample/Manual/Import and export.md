@@ -28,6 +28,12 @@ You can go on writing during an export: it contains the document as it was when 
 > [!note] Links to other pages
 > An export holds one document. Its links to other pages of the wiki come out as plain text.
 
+## Books and stories
+
+*Lay out exports as a book, or as a report again*, in the palette, is for novels and stories. Paragraphs have an indented first line and no space between them, a divider (`---`) becomes a centred `* * *`, and each heading of level 1 starts a chapter on a new page. The page in Feuillet stays the same. The choice is the property `layout: book` of the document, so it goes with the file.
+
+In Word and LibreOffice, change the styles *Book Text*, *Book First Paragraph*, *Book Scene Break* and *Heading 1* to restyle the whole book at once.
+
 ## Import
 
 *Import a document (.docx, .odt, .html)…* makes a new Markdown document in the library, with its pictures in `attachments`. The original is not changed. Feuillet tells you what it could not bring in.

@@ -27,18 +27,37 @@ span.u { text-decoration: underline; }
 aside.footnote { font-size: 0.9em; }
 ";
 
+/// Added for a book: `p.first` is a paragraph after anything that isn't one of the text.
+const BOOK_CSS: &str = "p { margin: 0; text-indent: 1.4em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+p.first, blockquote p, aside.footnote p { text-indent: 0; }
+p.center, p.right { margin: 1em 0; hyphens: none; -webkit-hyphens: none; }
+p.center { text-align: center; }
+p.right { text-align: right; }
+p.scene { margin: 1.2em 0; text-indent: 0; text-align: center; page-break-after: avoid; break-after: avoid; }
+h1 { margin: 3em 0 2em; text-align: center; }
+";
+
 /// Writes the flow as an EPUB. `modified` is the book's modification time (`CCYY-MM-DDThh:mm:ss`).
-pub fn epub(flow: &Flow, lang: Option<&str>, modified: &str) -> Result<Vec<u8>, Error> {
+pub fn epub(
+    flow: &Flow,
+    lang: Option<&str>,
+    modified: &str,
+    is_book: bool,
+) -> Result<Vec<u8>, Error> {
     let lang = lang.unwrap_or("und");
     let title = book_title(flow);
-    let mut w = Writer::default();
+    let mut w = Writer {
+        is_book,
+        ..Writer::default()
+    };
     w.chapters(&flow.blocks);
 
+    let css = format!("{CSS}{}", if is_book { BOOK_CSS } else { "" });
     let mut resources = vec![Resource::new(
         "css",
         "style.css",
         "text/css",
-        CSS.as_bytes(),
+        css.as_bytes(),
     )];
     let mut spine = Vec::new();
     for (i, body) in w.done.iter().enumerate() {
@@ -155,6 +174,7 @@ fn esc(s: &str) -> String {
 
 #[derive(Default)]
 struct Writer {
+    is_book: bool,
     /// Finished chapters' bodies.
     done: Vec<String>,
     /// The chapter being written.
@@ -301,11 +321,17 @@ impl Writer {
             Kind::Quote => {
                 let _ = writeln!(self.out, "<blockquote><p>{body}</p></blockquote>");
             }
+            _ if crate::book::is_scene_break(p) => {
+                let _ = writeln!(self.out, "<p class=\"scene\">{body}</p>");
+            }
             _ if p.align == Some(Align::Center) => {
                 let _ = writeln!(self.out, "<p class=\"center\">{body}</p>");
             }
             _ if p.align == Some(Align::Right) => {
                 let _ = writeln!(self.out, "<p class=\"right\">{body}</p>");
+            }
+            _ if self.is_book && !body.is_empty() && !crate::book::is_indented(p) => {
+                let _ = writeln!(self.out, "<p class=\"first\">{body}</p>");
             }
             _ if !body.is_empty() => {
                 let _ = writeln!(self.out, "<p>{body}</p>");

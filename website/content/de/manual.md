@@ -449,6 +449,7 @@ Eigenschaften sind Angaben zu einem Dokument: sein Titel, seine Schlagwörter, s
 | `lang`                    | Bestimmt das Wörterbuch, die Typografie und die Wörter „Abb.“ und „Tabelle“ in Verweisen     |
 | `bibliography`, `csl`     | Die Datei mit Ihren Quellen und der Stil der Zitate                                                       |
 | `word-goal`               | Die Zahl der Wörter, die erreicht werden soll                                                             |
+| `layout`                  | `book` setzt die Exporte wie einen Roman                                                                  |
 
 Der `title` hilft auch, eine Seite zu finden: Die Liste, die sich nach `[[` öffnet, durchsucht ihn neben dem Dateinamen.
 
@@ -513,6 +514,12 @@ Sie können während eines Exports weiterschreiben: Er enthält das Dokument so,
 
 > [!note] Links zu anderen Seiten
 > Ein Export enthält ein Dokument. Seine Links zu anderen Seiten des Wikis werden zu einfachem Text.
+
+#### Bücher und Erzählungen {#import-and-export-books-and-stories}
+
+*Exporte als Buch setzen oder wieder als Bericht*, in der Palette, ist für Romane und Erzählungen gedacht. Absätze haben eine eingezogene erste Zeile und keinen Abstand, eine Trennlinie (`---`) wird zu einem zentrierten `* * *`, und jede Überschrift der Ebene 1 beginnt ein Kapitel auf einer neuen Seite. Die Seite in Feuillet bleibt gleich. Die Wahl ist die Eigenschaft `layout: book` des Dokuments und bleibt so bei der Datei.
+
+In Word und LibreOffice ändern Sie mit den Formatvorlagen *Book Text*, *Book First Paragraph*, *Book Scene Break* und *Überschrift 1* das ganze Buch auf einmal.
 
 #### Importieren {#import-and-export-import}
 

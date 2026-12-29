@@ -45,18 +45,29 @@ pub fn can_show(picture: &[u8]) -> bool {
 }
 
 /// Compiles the flow to a PDF.
-pub fn pdf(flow: &Flow, formulas: &[Formula], lang: Option<&str>) -> Result<Vec<u8>, Error> {
-    let doc = typeset(flow, formulas, lang)?;
+pub fn pdf(
+    flow: &Flow,
+    formulas: &[Formula],
+    lang: Option<&str>,
+    is_book: bool,
+) -> Result<Vec<u8>, Error> {
+    let doc = typeset(flow, formulas, lang, is_book)?;
     typst_pdf::pdf(&doc, &typst_pdf::PdfOptions::default())
         .map_err(|errors| Error::Write(first_message(&errors)))
 }
 
 /// Lays the flow out in pages.
-fn typeset(flow: &Flow, formulas: &[Formula], lang: Option<&str>) -> Result<PagedDocument, Error> {
+fn typeset(
+    flow: &Flow,
+    formulas: &[Formula],
+    lang: Option<&str>,
+    is_book: bool,
+) -> Result<PagedDocument, Error> {
     let mut w = Writer {
         out: String::new(),
         files: Vec::new(),
         formulas,
+        is_book,
     };
     let source = w.document(flow, lang);
     let world = Closed::new(source, w.files)?;
@@ -157,11 +168,21 @@ fn lit(s: &str) -> String {
     out
 }
 
+const PAGE: &str = "paper: \"a4\", margin: 2.5cm";
+/// Wide margins, for lines as short as a book's on a sheet any printer takes.
+const BOOK_PAGE: &str = "paper: \"a4\", margin: (x: 4.4cm, top: 3.5cm, bottom: 4cm)";
+/// typst indents a paragraph only when it follows another, as a book does. Its chapters start a page; the first
+/// one starts no new page when nothing is before it.
+const BOOK_RULES: &str = "#set par(first-line-indent: 1.4em, spacing: 0.65em)
+#show heading.where(level: 1): it => { pagebreak(weak: true); v(2.5cm); align(center, it); v(1cm) }
+";
+
 struct Writer<'a> {
     out: String,
     /// Images, as files of the world.
     files: Vec<(String, Bytes)>,
     formulas: &'a [Formula],
+    is_book: bool,
 }
 
 impl Writer<'_> {
@@ -190,7 +211,8 @@ impl Writer<'_> {
         let fonts: Vec<String> = FONTS.iter().map(|f| lit(f)).collect();
         let _ = writeln!(
             self.out,
-            "#set page(paper: \"a4\", margin: 2.5cm, numbering: \"1\")"
+            "#set page({}, numbering: \"1\")",
+            if self.is_book { BOOK_PAGE } else { PAGE }
         );
         let _ = write!(
             self.out,
@@ -206,6 +228,9 @@ impl Writer<'_> {
         }
         self.out.push_str(")\n");
         self.out.push_str("#set par(justify: true)\n");
+        if self.is_book {
+            self.out.push_str(BOOK_RULES);
+        }
         let _ = writeln!(
             self.out,
             "#show link: it => underline(text(fill: {LINK}, it))"
@@ -285,13 +310,21 @@ impl Writer<'_> {
                 };
                 // A figure and its caption, or a caption and its table, on the same page.
                 let sticky = if p.keep_next { ", sticky: true" } else { "" };
-                if let Some(align) = align {
+                if crate::book::is_scene_break(p) {
+                    let _ = writeln!(
+                        self.out,
+                        "#block(width: 100%, above: 1.8em, below: 1.8em, sticky: true, align(center)[{body}])\n"
+                    );
+                } else if let Some(align) = align {
                     let _ = writeln!(
                         self.out,
                         "#block(width: 100%{sticky}, align({align})[{body}])\n"
                     );
                 } else if p.keep_next {
                     let _ = writeln!(self.out, "#block(width: 100%{sticky})[{body}]\n");
+                } else if self.is_book && !body.is_empty() && !crate::book::is_text(p) {
+                    // A picture or a formula alone: not a paragraph, which would be indented.
+                    let _ = writeln!(self.out, "#block(width: 100%)[{body}]\n");
                 } else if !body.is_empty() {
                     let _ = writeln!(self.out, "#[{body}]\n");
                 }
@@ -486,7 +519,7 @@ mod tests {
             ],
             ..Flow::default()
         };
-        let doc = typeset(&flow, &[], None)?;
+        let doc = typeset(&flow, &[], None, false)?;
         assert_eq!(doc.pages().len(), 1);
         Ok(())
     }
@@ -539,7 +572,7 @@ mod tests {
                 blocks,
                 ..Flow::default()
             };
-            let doc = typeset(&flow, &[], None)?;
+            let doc = typeset(&flow, &[], None, false)?;
             let at = page_of(&doc, "Caption");
             assert!(at.is_some());
             assert_eq!(at, page_of(&doc, "Row"), "after {before} lines");

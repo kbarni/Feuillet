@@ -1455,6 +1455,17 @@ impl Editor {
         self.set_property(WORD_GOAL, &Value::Text(goal.to_string()), now)
     }
 
+    /// Lays the document's exports out as a book, or as a report again. Returns whether they now are a book.
+    pub fn toggle_book_layout(&mut self, now: f64) -> Result<bool, crate::props::PropError> {
+        use crate::props::{BOOK, LAYOUT, Value, layout};
+        if layout(self.doc.front_matter.as_deref()).as_deref() == Some(BOOK) {
+            self.remove_property(LAYOUT, now)?;
+            return Ok(false);
+        }
+        self.set_property(LAYOUT, &Value::Text(BOOK.to_owned()), now)?;
+        Ok(true)
+    }
+
     /// Adds an empty property. Refused when the key is taken.
     pub fn add_property(
         &mut self,

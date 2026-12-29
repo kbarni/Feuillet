@@ -150,3 +150,21 @@ fn a_note_is_written_in_place_and_enter_ends_it() {
         e.undo();
     }
 }
+
+#[test]
+fn the_book_layout_is_turned_on_and_off_in_one_step_and_leaves_the_other_properties()
+-> Result<(), feuillet_core::props::PropError> {
+    let mut doc = Document::from_blocks([(BlockKind::Paragraph, "Texte.".to_owned())]);
+    let before = Some("---\nlang: fr\n---\n\n".to_owned());
+    doc.front_matter = before.clone();
+    let mut e = Editor::new(doc);
+    let layout = |e: &Editor| feuillet_core::props::layout(e.doc().front_matter.as_deref());
+    assert!(e.toggle_book_layout(0.0)?);
+    assert_eq!(layout(&e).as_deref(), Some(feuillet_core::props::BOOK));
+    e.undo();
+    assert_eq!(e.doc().front_matter, before);
+    e.redo();
+    assert!(!e.toggle_book_layout(1.0)?);
+    assert_eq!(e.doc().front_matter, before);
+    Ok(())
+}

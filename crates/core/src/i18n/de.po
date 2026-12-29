@@ -2374,3 +2374,18 @@ msgstr "Idee"
 
 msgid "Mind map"
 msgstr "Mindmap"
+
+msgid "Lay out exports as a book, or as a report again"
+msgstr "Exporte als Buch setzen oder wieder als Bericht"
+
+msgid "Exports of this document are laid out as a book."
+msgstr "Exporte dieses Dokuments werden als Buch gesetzt."
+
+msgid "Exports of this document are laid out as a report."
+msgstr "Exporte dieses Dokuments werden als Bericht gesetzt."
+
+msgid "Unknown layout"
+msgstr "Unbekanntes Layout"
+
+msgid "that of a report is used."
+msgstr "das eines Berichts wird verwendet."

@@ -126,6 +126,9 @@ fn problem_text(p: &Problem) -> String {
         Problem::UnknownStyle(name) => {
             format!("unknown citation style \"{name}\": the default (APA) is used")
         }
+        Problem::UnknownLayout(name) => {
+            format!("unknown layout \"{name}\": that of a report is used")
+        }
         Problem::UnknownCitations(keys) => format!(
             "not in the bibliography, left as written: {}",
             keys.join(", ")

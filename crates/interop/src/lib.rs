@@ -6,6 +6,7 @@
 //! over, so the UI can say so instead of dropping it silently.
 
 pub mod bibliography;
+mod book;
 mod brand;
 mod cells;
 mod cite;
@@ -166,6 +167,8 @@ pub enum Problem {
     Bibliography { file: String, error: String },
     /// A `csl:` style that is neither bundled nor a readable `.csl` file; the default style is used.
     UnknownStyle(String),
+    /// A `layout:` that isn't one Feuillet has; the usual one is used.
+    UnknownLayout(String),
     /// Cited keys the bibliography doesn't have; their citations are left as written.
     UnknownCitations(Vec<String>),
     /// Formulas that use something Feuillet can't read, left as their source.
@@ -195,14 +198,33 @@ pub fn export(
     built
         .problems
         .extend(math::refused(&built.formulas, format));
-    let bytes = write(doc, &built, format)?;
+    let layout = feuillet_core::props::layout(doc.front_matter.as_deref());
+    let is_book = layout.as_deref() == Some(feuillet_core::props::BOOK);
+    if is_book {
+        book::mark(&mut built.flow, format);
+    } else if let Some(name) = layout {
+        built.problems.push(Problem::UnknownLayout(name));
+    }
+    let bytes = write(doc, &built, format, is_book)?;
     Ok(Exported {
         bytes,
         problems: built.problems,
     })
 }
 
-fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>, Error> {
+fn write(
+    doc: &Document,
+    built: &flow::Built,
+    format: Format,
+    is_book: bool,
+) -> Result<Vec<u8>, Error> {
+    let to_doc = |flow: &craft_flow::Flow| {
+        let mut word = craft_flow::to_doc(flow);
+        if is_book {
+            book::dress(&mut word);
+        }
+        word
+    };
     let office;
     let flow = if matches!(format, Format::Pdf | Format::Latex) {
         &built.flow
@@ -213,29 +235,30 @@ fn write(doc: &Document, built: &flow::Built, format: Format) -> Result<Vec<u8>,
     match format {
         Format::Docx => {
             brand::docx();
-            let word = craft_flow::to_doc(flow);
-            craft_docx::write(&word).map_err(|e| Error::Write(e.to_string()))
+            craft_docx::write(&to_doc(flow)).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref()),
+        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref(), is_book),
         Format::Odt => {
-            let bytes = craft_odf::text::export(&craft_flow::to_doc(flow)).map_err(Error::Write)?;
+            let bytes = craft_odf::text::export(&to_doc(flow)).map_err(Error::Write)?;
             brand::odt(bytes)
         }
         // craft's HTML and LaTeX writers drop footnotes: they become notes at the end.
         Format::Html => {
             let lang = lang(doc).unwrap_or_else(|| "en".to_owned());
             let flow = flow::endnotes(flow);
-            Ok(brand::html(craft_html::doc::export_flow(&flow, &lang)).into_bytes())
+            let html = craft_html::doc::export_flow(&flow, &lang);
+            Ok(brand::html(html, is_book).into_bytes())
         }
         Format::Epub => {
             let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S").to_string();
-            epub::epub(flow, lang(doc).as_deref(), &now)
+            epub::epub(flow, lang(doc).as_deref(), &now, is_book)
         }
         Format::Latex => {
             let mut flow = flow::endnotes(flow);
             math::mark(&mut flow);
             let (flow, marks) = latex::mark(&flow, &built.sources);
             let tex = brand::latex(craft_latex::export(&craft_flow::to_doc(&flow)));
+            let tex = if is_book { book::latex(&tex) } else { tex };
             let tex = latex::finish(tex, &marks, lang(doc).as_deref());
             Ok(math::finish(tex, &built.formulas).into_bytes())
         }

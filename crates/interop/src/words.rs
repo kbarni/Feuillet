@@ -27,6 +27,11 @@ pub fn problem_text(p: &Problem) -> String {
             tr("Unknown citation style"),
             tr("the default style (APA) is used.")
         ),
+        Problem::UnknownLayout(name) => format!(
+            "{} \"{name}\"; {}",
+            tr("Unknown layout"),
+            tr("that of a report is used.")
+        ),
         Problem::UnknownCitations(keys) => format!(
             "{} {}.",
             tr("Not in the bibliography, left as written:"),

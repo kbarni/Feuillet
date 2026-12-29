@@ -50,6 +50,7 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | `Ctrl+E`       | Code                |
 | `Ctrl+K`       | Link to an address  |
 | `Ctrl+Shift+M` | Formula in the line |
+| `Ctrl+Shift+N` | Note to self        |
 | `Ctrl+Shift+V` | Paste as plain text |
 
 ## Blocks

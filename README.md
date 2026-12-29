@@ -21,6 +21,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
   same Markdown file, so the map is already the outline of the text.
 - Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals for a document or for each day, six themes.
 - Notes to self in the text (`Ctrl+Shift+N`), which are never exported.
+- A book layout (`layout: book`) for novels and stories: indented paragraphs, scene breaks and chapters on new pages, in every export.
 - Spelling with your system's Hunspell dictionaries, and typography while you type: the quotes of each
   language, French spaces and dashes, arrows if you want them.
 - Grammar in English documents, checked on your computer with the rules of [Harper](https://github.com/Automattic/harper).

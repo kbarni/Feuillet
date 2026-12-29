@@ -23,6 +23,16 @@ pub(crate) struct GoalEdit {
 }
 
 impl App {
+    /// Turns the book layout of the document's exports on or off, and says which it is: the page doesn't show it.
+    pub(crate) fn toggle_book_layout(&mut self, now: f64) {
+        let said = match self.view.editor.toggle_book_layout(now) {
+            Ok(true) => tr("Exports of this document are laid out as a book.").to_owned(),
+            Ok(false) => tr("Exports of this document are laid out as a report.").to_owned(),
+            Err(e) => prop_error(&e).to_owned(),
+        };
+        self.set_notice(said);
+    }
+
     /// Asks for the number of words the document should have.
     pub(crate) fn ask_goal(&mut self) {
         if !self.has_doc() {

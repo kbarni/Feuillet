@@ -23,6 +23,14 @@ const STRIP: f32 = 24.0;
 /// Space before and after a tab's name.
 const TAB_PADDING: f32 = 9.0;
 
+/// The buttons at the bottom of the strip.
+const ROUND: [Command; 4] = [
+    Command::Palette,
+    Command::Settings,
+    Command::Help,
+    Command::About,
+];
+
 /// The sidebar's state in the window.
 #[derive(Debug, Default)]
 pub struct Side {
@@ -122,7 +130,7 @@ impl App {
                 lib.blur();
             }
         }
-        let strip = self.tab_strip(ui);
+        let strip = self.tab_strip(ui, now);
         let mut area = strip.rect;
         // The widget that takes the keyboard when the panel has nothing to give it to.
         let mut fallback = strip.selected;
@@ -192,10 +200,11 @@ impl App {
         }
     }
 
-    fn tab_strip(&mut self, ui: &mut Ui) -> Strip {
+    fn tab_strip(&mut self, ui: &mut Ui, now: f64) -> Strip {
         let state = self.side.state;
         let mut clicked = None;
         let mut toggle = false;
+        let mut run = None;
         let mut selected = None;
         let frame = theme::side_panel(ui).inner_margin(Margin::symmetric(3, 8));
         let shown = Panel::left("tabs")
@@ -203,6 +212,21 @@ impl App {
             .resizable(false)
             .exact_size(STRIP + 6.0)
             .show(ui, |ui| {
+                let buttons = Panel::bottom("strip-buttons")
+                    .frame(egui::Frame::NONE.inner_margin(Margin {
+                        top: 4,
+                        ..Margin::ZERO
+                    }))
+                    .resizable(false)
+                    .show_separator_line(false);
+                buttons.show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for cmd in ROUND {
+                        if round_button(ui, cmd) {
+                            run = Some(cmd);
+                        }
+                    }
+                });
                 // In a very low window the last tabs scroll.
                 let area = egui::ScrollArea::vertical()
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
@@ -222,6 +246,9 @@ impl App {
             });
         if toggle {
             self.toggle_sidebar();
+        }
+        if let Some(cmd) = run {
+            self.run_app_command(cmd, now);
         }
         if let Some(tab) = clicked {
             let focus = self.side.state.click(tab);
@@ -417,6 +444,49 @@ fn fold_button(ui: &mut Ui, open: bool) -> bool {
     let clicked = r.clicked();
     r.on_hover_text(tip(ui, cmd));
     clicked
+}
+
+/// A round button with only a picture of what it does; its name is in its tip, and for screen readers.
+fn round_button(ui: &mut Ui, cmd: Command) -> bool {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(STRIP), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, cmd.name()));
+    let look = ui.style().interact(&r);
+    let c = rect.center();
+    let p = ui.painter();
+    p.circle(c, STRIP / 2.0 - 0.5, look.weak_bg_fill, look.bg_stroke);
+    let color = look.text_color();
+    let line = egui::Stroke::new(1.5, color);
+    match cmd {
+        Command::Palette => {
+            let prompt = [(-5.0, -4.0), (-1.0, 0.0), (-5.0, 4.0)];
+            let prompt = prompt.map(|(x, y)| c + Vec2::new(x, y)).to_vec();
+            p.add(egui::Shape::line(prompt, line));
+            p.hline(c.x + 0.5..=c.x + 5.5, c.y + 4.0, line);
+        }
+        Command::Settings => p.extend(gear(c, line)),
+        _ => {
+            let text = if cmd == Command::Help { "?" } else { "i" };
+            let font = egui::FontId::proportional(15.0);
+            p.text(c, egui::Align2::CENTER_CENTER, text, font, color);
+        }
+    }
+    let clicked = r.clicked();
+    r.on_hover_text(tip(ui, cmd));
+    clicked
+}
+
+fn gear(c: egui::Pos2, line: egui::Stroke) -> [egui::Shape; 2] {
+    const TEETH: u8 = 8;
+    let step = std::f32::consts::TAU / f32::from(TEETH);
+    // Around each tooth: up its side, along its top, and down.
+    let corners = [(-0.30, 4.6), (-0.17, 6.8), (0.17, 6.8), (0.30, 4.6)];
+    let points = (0..TEETH)
+        .flat_map(|i| corners.map(|(at, r)| c + r * Vec2::angled((f32::from(i) + at) * step)));
+    let line = egui::Stroke::new(1.2, line.color);
+    [
+        egui::Shape::closed_line(points.collect(), line),
+        egui::Shape::circle_stroke(c, 2.0, line),
+    ]
 }
 
 fn tip(ui: &Ui, cmd: Command) -> String {

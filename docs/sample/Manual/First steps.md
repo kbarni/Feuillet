@@ -30,6 +30,7 @@ Press `Ctrl+P` and type a few letters of what you want. This is the [[Glossary#^
 ## Know the window
 
 - **The sidebar**, on the left, has four tabs: *Folder*, *Outline*, *Search* and *Properties*. `F9` shows or hides it.
+- **Round buttons**, at the bottom of the strip on the left, open the palette, the settings, this manual (`F1`) and *About Feuillet*. The manual opens as a folder of its own, a copy in which you can try things; to go back to yours, choose it in the palette (`Ctrl+P`).
 - **The page** is in the middle.
 - **The status bar**, at the bottom, tells whether the document is saved and counts its words and characters. With text selected, it counts the selection too.
 

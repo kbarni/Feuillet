@@ -77,6 +77,9 @@ fn main() -> eframe::Result {
                 feuillet_ai::KeyStore::System,
                 feuillet_ai::Key::from_environment(),
             );
+            if let Some(dir) = feuillet_store::manual::default_dir() {
+                app.set_manual(dir);
+            }
             app.web = Some(feuillet_gui::web::Web::default());
             app.background_saves = true;
             Ok(Box::new(app))

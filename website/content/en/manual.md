@@ -33,6 +33,7 @@ Press `Ctrl+P` and type a few letters of what you want. This is the [palette](#g
 #### Know the window {#first-steps-know-the-window}
 
 - **The sidebar**, on the left, has four tabs: *Folder*, *Outline*, *Search* and *Properties*. `F9` shows or hides it.
+- **Round buttons**, at the bottom of the strip on the left, open the palette, the settings, this manual (`F1`) and *About Feuillet*. The manual opens as a folder of its own, a copy in which you can try things; to go back to yours, choose it in the palette (`Ctrl+P`).
 - **The page** is in the middle.
 - **The status bar**, at the bottom, tells whether the document is saved and counts its words and characters. With text selected, it counts the selection too.
 
@@ -611,6 +612,7 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | Shortcut       | Action                   |
 |:---------------|:-------------------------|
 | `F9`           | Show or hide the sidebar |
+| `F1`           | Open the manual          |
 | `Ctrl+Shift+E` | Documents of the folder  |
 | `Ctrl+Shift+O` | Outline                  |
 | `Ctrl+Shift+L` | Backlinks                |

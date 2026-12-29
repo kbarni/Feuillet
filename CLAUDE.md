@@ -93,7 +93,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
     config directory; the UI-state cache, today's word count (one date and one number, only while there is a daily
     goal), search/link index and snapshots in the cache or data directory (from
     `directories::ProjectDirs::from("", "", "Feuillet")`, so the paths match `PRIVACY.md`; snapshots and the
-    index are readable by the user only); the user's custom dictionary; rotating local logs. It writes nothing
+    index are readable by the user only); a copy of the manual in the data directory, made when the user opens it; the user's custom dictionary; rotating local logs. It writes nothing
     next to the user's documents except the document itself and its `attachments/`.
 24. Logs SHOULD NOT contain document text. Paths in logs are acceptable only at debug level.
 25. When a change adds, moves or removes anything the app stores or sends, update `PRIVACY.md` in the same
@@ -177,7 +177,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   overlap local edits are merged by blocks (`core::merge`, used by `store::session`); otherwise the prompt shows the
   differences. Documents and folders are also dragged to another folder in the sidebar (`gui/src/dragging.rs`). The left sidebar has four tabs, one
   at a time (Folder, Outline with the backlinks below, Search, Properties): its rules are `core::sidebar`, its
-  drawing `gui/src/panels.rs`, its state kept by `store::ui_state`; `F9` hides it. New permanent panels go there. **M2** done, pending sign-off: the palette
+  drawing `gui/src/panels.rs`, its state kept by `store::ui_state`; `F9` hides it. New permanent panels go there. Round buttons at the bottom of its strip open the palette, the settings, the manual (`F1`; `docs/sample/Manual` is in the program, `store::manual`, copied to the data folder and opened as a library that the preferences don't remember; a file added to it goes in `FILES`) and the About window (`gui/src/about.rs`). **M2** done, pending sign-off: the palette
   (`palette.rs`, `Ctrl+P`) lists every command of `core::keymap` with its shortcut and every library document;
   find and replace (`core::find`, `gui/src/editor/find.rs`); the outline panel (`outline.rs`); moving blocks and
   sections (`Alt+↑/↓`, drag handles and the block menu in `gui/src/editor/handles.rs`); document properties

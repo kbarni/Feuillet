@@ -9,6 +9,7 @@ pub mod file;
 pub mod history;
 pub mod index;
 pub mod library;
+pub mod manual;
 pub mod moves;
 pub mod prefs;
 pub mod relink;

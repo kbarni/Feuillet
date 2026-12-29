@@ -27,6 +27,7 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | Shortcut       | Action                   |
 |:---------------|:-------------------------|
 | `F9`           | Show or hide the sidebar |
+| `F1`           | Open the manual          |
 | `Ctrl+Shift+E` | Documents of the folder  |
 | `Ctrl+Shift+O` | Outline                  |
 | `Ctrl+Shift+L` | Backlinks                |

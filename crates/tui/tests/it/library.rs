@@ -312,3 +312,24 @@ fn a_folder_is_renamed_then_trashed_after_asking() -> Res {
     assert!(b.open().is_none() && b.path("b.md").exists());
     Ok(())
 }
+
+#[test]
+fn the_manual_opens_from_f1_and_the_users_folder_is_in_the_palette() -> Res {
+    let mut b = Bench::new(&[("a.md", "un\n")])?;
+    let manual = std::fs::canonicalize(b.dir.path())?.join("Feuillet manual");
+    b.app.manual = Some(manual.clone());
+    b.key(KeyCode::F(1));
+    assert_eq!(b.open(), Some(manual.join("Feuillet manual.md").as_path()));
+    assert!(b.shows("your copy of the manual"), "{}", b.screen());
+    // Back to the user's folder.
+    b.ctrl('p');
+    b.type_text("lib");
+    let screen = b.screen();
+    let row = screen
+        .lines()
+        .position(|l| l.contains(" lib ") && l.contains("library"));
+    let row = row.ok_or_else(|| format!("no folder in {screen}"))?;
+    b.click(20, u16::try_from(row)?);
+    assert_eq!(b.open(), Some(b.path("a.md").as_path()));
+    Ok(())
+}

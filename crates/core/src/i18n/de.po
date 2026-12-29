@@ -2389,3 +2389,27 @@ msgstr "Unbekanntes Layout"
 
 msgid "that of a report is used."
 msgstr "das eines Berichts wird verwendet."
+
+msgid "Open the manual"
+msgstr "Handbuch öffnen"
+
+msgid "About Feuillet"
+msgstr "Über Feuillet"
+
+msgid "Can't open the manual:"
+msgstr "Das Handbuch kann nicht geöffnet werden:"
+
+msgid "This is your copy of the manual, to read and to try things in. To go back to your folder, choose it in the palette (Ctrl+P)."
+msgstr "Das ist Ihre Kopie des Handbuchs (auf Englisch), zum Lesen und Ausprobieren. Zurück zu Ihrem Ordner kommen Sie über die Palette (Ctrl+P)."
+
+msgid "Version"
+msgstr "Version"
+
+msgid "A word processor that keeps your documents as Markdown files."
+msgstr "Eine Textverarbeitung, die Ihre Dokumente als Markdown-Dateien speichert."
+
+msgid "Free software, under the GNU General Public License, version 3 or later."
+msgstr "Freie Software unter der GNU General Public License, Version 3 oder später."
+
+msgid "The project's page"
+msgstr "Seite des Projekts"

@@ -10,6 +10,7 @@ use feuillet_core::{Document, Editor};
 use feuillet_store::session::{Session, Status};
 use feuillet_store::{Daily, History, Prefs};
 
+use crate::about::About;
 use crate::assistant::Assistant;
 use crate::commands::{self, Command, EguiCommand as _};
 use crate::editor::{Count, Desk, EditorView, HtmlClipboard};
@@ -71,6 +72,9 @@ pub struct App {
     pub(crate) prefs: Option<(PathBuf, Prefs)>,
     palette: Palette,
     pub(crate) settings: Settings,
+    pub(crate) about: About,
+    /// Where the manual is copied; `None` for an app without one (tests, the sample).
+    pub(crate) manual: Option<PathBuf>,
     /// The settings in use.
     pub(crate) values: Values,
     pub(crate) spelling: Spelling,
@@ -143,6 +147,8 @@ impl App {
             prefs: None,
             palette: Palette::default(),
             settings: Settings::default(),
+            about: About::default(),
+            manual: None,
             values: Values::default(),
             spelling: Spelling::default(),
             assistant: Assistant::default(),
@@ -232,7 +238,9 @@ impl App {
     }
 
     pub(crate) fn set_library(&mut self, root: PathBuf) {
-        self.change_prefs(|p| p.use_library(&root));
+        if !self.is_manual(&root) {
+            self.change_prefs(|p| p.use_library(&root));
+        }
         self.library = Some(Library::new(root));
         self.links.search.set_folder(None);
         let backlinks = self.side.state.backlinks;
@@ -319,7 +327,9 @@ impl App {
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;
-                self.change_prefs(|p| p.opened(path));
+                if !self.is_manual(path) {
+                    self.change_prefs(|p| p.opened(path));
+                }
                 self.start_history();
                 true
             }
@@ -347,7 +357,9 @@ impl App {
                 self.session = Some(session);
                 self.has_doc = true;
                 self.notice = None;
-                self.change_prefs(|p| p.opened(&path));
+                if !self.is_manual(&path) {
+                    self.change_prefs(|p| p.opened(&path));
+                }
                 self.start_history();
             }
             Err(e) => self.notice = Some(format!("{} {}: {e}", tr("Can't create"), path.display())),
@@ -366,6 +378,7 @@ impl App {
     pub(crate) fn something_has_the_keyboard(&self) -> bool {
         self.palette.is_open()
             || self.settings.is_open()
+            || self.about.is_open()
             || self.mover.is_some()
             || self.renaming.is_some()
             || self.goal.is_some()
@@ -444,6 +457,13 @@ impl App {
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.settings.close();
+            self.view.focus();
+        }
+        if self.about.is_open()
+            && !self.palette.is_open()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.about.close();
             self.view.focus();
         }
         self.assistant_escape(ui);
@@ -536,6 +556,7 @@ impl App {
             });
         self.show_assistant(ui, &tokens);
         self.show_settings(ui);
+        self.show_about(ui.ctx());
         self.show_palette(ui, now);
         self.show_mover(ui);
         // The status bar is drawn before the editor, so show a changed count on the next frame.
@@ -632,7 +653,7 @@ impl App {
         }
     }
 
-    fn run_app_command(&mut self, cmd: Command, now: f64) {
+    pub(crate) fn run_app_command(&mut self, cmd: Command, now: f64) {
         if let Some(place) = Place::of(cmd) {
             self.run_side_command(place);
             return;
@@ -643,6 +664,8 @@ impl App {
                 self.palette.open();
             }
             Command::Settings => self.settings.open(),
+            Command::Help => self.open_manual(),
+            Command::About => self.about.open(),
             Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
             Command::SourceView => self.toggle_source(),
             Command::MapView => self.toggle_map(),

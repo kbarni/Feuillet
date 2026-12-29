@@ -116,6 +116,8 @@ pub struct App {
     prefs: Option<(PathBuf, Prefs)>,
     pub(crate) settings: Settings,
     pub(crate) history: Option<History>,
+    /// Where the manual is copied; `None` for an app without one (tests).
+    pub manual: Option<PathBuf>,
     /// The words written today, for the daily goal.
     daily: Daily,
     pub(crate) overlay: Option<Overlay>,
@@ -182,6 +184,7 @@ impl App {
             prefs,
             settings,
             history,
+            manual: None,
             daily: Daily::default(),
             overlay: None,
             find: None,
@@ -327,7 +330,9 @@ impl App {
             s.set_history(h.clone(), &self.page);
         }
         if let Some(path) = self.path().map(Path::to_path_buf) {
-            self.change_prefs(|p| p.opened(&path));
+            if !self.is_manual(&path) {
+                self.change_prefs(|p| p.opened(&path));
+            }
             self.side.show(&path);
         }
         self.update_links(None);

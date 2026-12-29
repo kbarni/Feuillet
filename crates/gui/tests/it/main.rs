@@ -10,6 +10,7 @@ mod editing;
 mod files;
 mod find;
 mod formatting;
+mod help;
 mod history;
 mod icon;
 mod images;

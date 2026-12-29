@@ -2389,3 +2389,27 @@ msgstr "Mise en page inconnue"
 
 msgid "that of a report is used."
 msgstr "celle d’un rapport est utilisée."
+
+msgid "Open the manual"
+msgstr "Ouvrir le manuel"
+
+msgid "About Feuillet"
+msgstr "À propos de Feuillet"
+
+msgid "Can't open the manual:"
+msgstr "Impossible d’ouvrir le manuel :"
+
+msgid "This is your copy of the manual, to read and to try things in. To go back to your folder, choose it in the palette (Ctrl+P)."
+msgstr "Voici votre copie du manuel (en anglais), pour lire et vous exercer. Pour revenir à votre dossier, choisissez-le dans la palette (Ctrl+P)."
+
+msgid "Version"
+msgstr "Version"
+
+msgid "A word processor that keeps your documents as Markdown files."
+msgstr "Un traitement de texte qui garde vos documents en fichiers Markdown."
+
+msgid "Free software, under the GNU General Public License, version 3 or later."
+msgstr "Logiciel libre, sous licence publique générale GNU, version 3 ou ultérieure."
+
+msgid "The project's page"
+msgstr "La page du projet"

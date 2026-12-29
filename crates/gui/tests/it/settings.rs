@@ -77,7 +77,10 @@ fn the_button_in_the_status_bar_opens_the_settings() -> Res {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("a.md"), "un\n")?;
     let mut h = open(dir.path());
-    h.get_by_label("Settings…").click();
+    // The other one is in the strip on the left.
+    let buttons = h.get_all_by_label("Settings…");
+    let right = buttons.max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+    right.ok_or("no button")?.click();
     h.run_steps(3);
     assert!(h.query_by_label("Dark").is_some());
     Ok(())

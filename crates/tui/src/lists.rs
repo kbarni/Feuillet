@@ -514,6 +514,12 @@ impl App {
                 self.open_list(&title, true, List::Search(vec![]));
             }
             Command::Settings => self.open_list(tr("Settings"), false, List::Settings),
+            Command::Help => self.open_manual(now),
+            Command::About => self.say(format!(
+                "Feuillet {}. {} https://github.com/kbarni/Feuillet",
+                env!("CARGO_PKG_VERSION"),
+                tr("Free software, under the GNU General Public License, version 3 or later.")
+            )),
             Command::WordGoal => {
                 let goal = self.page.editor.word_goal();
                 let text = goal.map_or_else(String::new, |n| n.to_string());

@@ -41,7 +41,7 @@ Select several cells and run *Merge the selected cells*; *Split the merged cell*
 
 Type `/image`, drop a file on the page, or paste a picture. Feuillet copies it to the folder `attachments`, next to the document.
 
-![Height of the leaves, week by week](../attachments/growth.png){#fig:growth width=60%}
+![Height of the leaves, week by week](attachments/growth.png){#fig:growth width=60%}
 
 Type the caption right under the picture. *Image properties…* sets its width, alignment and label.
 

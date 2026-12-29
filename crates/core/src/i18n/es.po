@@ -2389,3 +2389,27 @@ msgstr "Diseño desconocido"
 
 msgid "that of a report is used."
 msgstr "se usa el de un informe."
+
+msgid "Open the manual"
+msgstr "Abrir el manual"
+
+msgid "About Feuillet"
+msgstr "Acerca de Feuillet"
+
+msgid "Can't open the manual:"
+msgstr "No se puede abrir el manual:"
+
+msgid "This is your copy of the manual, to read and to try things in. To go back to your folder, choose it in the palette (Ctrl+P)."
+msgstr "Esta es su copia del manual (en inglés), para leer y practicar. Para volver a su carpeta, elíjala en la paleta (Ctrl+P)."
+
+msgid "Version"
+msgstr "Versión"
+
+msgid "A word processor that keeps your documents as Markdown files."
+msgstr "Un procesador de textos que guarda sus documentos como archivos Markdown."
+
+msgid "Free software, under the GNU General Public License, version 3 or later."
+msgstr "Software libre, bajo la Licencia Pública General de GNU, versión 3 o posterior."
+
+msgid "The project's page"
+msgstr "La página del proyecto"

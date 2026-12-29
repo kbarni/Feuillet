@@ -118,7 +118,9 @@ impl Pictures for Attached<'_> {
 
 impl App {
     pub(crate) fn set_library(&mut self, root: PathBuf) {
-        self.change_prefs(|p| p.use_library(&root));
+        if !self.is_manual(&root) {
+            self.change_prefs(|p| p.use_library(&root));
+        }
         self.side = Side::default();
         // Its folder is shown.
         let backlinks = self.tabs.backlinks;
@@ -126,6 +128,35 @@ impl App {
         self.tabs.backlinks = backlinks;
         self.side.read(&root);
         self.library = Some(root);
+    }
+
+    /// Whether this is in the copy of the manual, which isn't remembered as the user's own folders are.
+    pub(crate) fn is_manual(&self, path: &Path) -> bool {
+        self.manual.as_ref().is_some_and(|m| path.starts_with(m))
+    }
+
+    pub(crate) fn open_manual(&mut self, now: f64) {
+        let Some(dir) = self.manual.clone() else {
+            return;
+        };
+        let copied = feuillet_store::manual::install(&dir, self.history.as_ref());
+        // Libraries are known by their real path.
+        let opened = copied
+            .and_then(std::fs::canonicalize)
+            .map_err(|e| e.to_string())
+            .and_then(|start| {
+                let dir = start.parent().map_or(dir, Path::to_path_buf);
+                self.manual = Some(dir.clone());
+                self.open_library(&dir, now).map(|()| start)
+            });
+        match opened {
+            Ok(start) => {
+                if self.load(&start, now) {
+                    self.say(tr("This is your copy of the manual, to read and to try things in. To go back to your folder, choose it in the palette (Ctrl+P)."));
+                }
+            }
+            Err(e) => self.say(format!("{} {e}", tr("Can't open the manual:"))),
+        }
     }
 
     /// Reads the folder again if it may have changed.

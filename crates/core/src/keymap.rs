@@ -165,6 +165,9 @@ pub enum Command {
     TrashDocument,
     ToggleFavourite,
     Settings,
+    /// Opens the manual that comes with the program, as a library.
+    Help,
+    About,
     /// How the page is shown while writing: the block being written stands out, its line stays in the middle.
     FocusMode,
     TypewriterMode,
@@ -199,7 +202,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 123] = [
+pub const ALL: [Command; 125] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -240,6 +243,8 @@ pub const ALL: [Command; 123] = [
     Command::TrashDocument,
     Command::ToggleFavourite,
     Command::Settings,
+    Command::Help,
+    Command::About,
     Command::FocusMode,
     Command::TypewriterMode,
     Command::SourceView,
@@ -436,6 +441,8 @@ impl Command {
             Command::NewDocument => tr("New document"),
             Command::FocusLibrary => tr("Show the folder's documents"),
             Command::Settings => tr("Settings…"),
+            Command::Help => tr("Open the manual"),
+            Command::About => tr("About Feuillet"),
             Command::FocusMode => tr("Focus mode: only the current block stands out"),
             Command::TypewriterMode => tr("Typewriter mode: the current line stays in the middle"),
             Command::SourceView => tr("Show the Markdown source or go back"),
@@ -561,6 +568,8 @@ impl Command {
             Command::NewDocument => ctrl('N'),
             Command::FocusLibrary => ctrl_shift('E'),
             Command::Settings => ctrl(','),
+            Command::Help => plain(Key::F(1)),
+            Command::About => return None,
             Command::FocusMode => plain(Key::F(8)),
             Command::TypewriterMode => plain(Key::F(8)).shift(),
             Command::SourceView => ctrl('/'),
@@ -651,6 +660,8 @@ impl Command {
                 | Command::TrashDocument
                 | Command::ToggleFavourite
                 | Command::Settings
+                | Command::Help
+                | Command::About
                 | Command::FocusMode
                 | Command::TypewriterMode
                 | Command::SourceView

@@ -6,6 +6,7 @@ mod files;
 mod history;
 mod index;
 mod library;
+mod manual;
 mod rename;
 mod session;
 mod words;

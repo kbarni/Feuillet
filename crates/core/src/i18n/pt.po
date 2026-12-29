@@ -2389,3 +2389,27 @@ msgstr "Paginação desconhecida"
 
 msgid "that of a report is used."
 msgstr "é usada a de um relatório."
+
+msgid "Open the manual"
+msgstr "Abrir o manual"
+
+msgid "About Feuillet"
+msgstr "Acerca do Feuillet"
+
+msgid "Can't open the manual:"
+msgstr "Não é possível abrir o manual:"
+
+msgid "This is your copy of the manual, to read and to try things in. To go back to your folder, choose it in the palette (Ctrl+P)."
+msgstr "Esta é a sua cópia do manual (em inglês), para ler e praticar. Para voltar à sua pasta, escolha-a na paleta (Ctrl+P)."
+
+msgid "Version"
+msgstr "Versão"
+
+msgid "A word processor that keeps your documents as Markdown files."
+msgstr "Um processador de texto que guarda os seus documentos como ficheiros Markdown."
+
+msgid "Free software, under the GNU General Public License, version 3 or later."
+msgstr "Software livre, sob a Licença Pública Geral GNU, versão 3 ou posterior."
+
+msgid "The project's page"
+msgstr "A página do projeto"

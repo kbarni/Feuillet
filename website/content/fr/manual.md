@@ -33,6 +33,7 @@ Appuyez sur `Ctrl+P` et tapez quelques lettres de ce que vous cherchez. C’est 
 #### Connaître la fenêtre {#first-steps-know-the-window}
 
 - **Le panneau latéral**, à gauche, a quatre onglets : *Dossier*, *Plan*, *Recherche* et *Propriétés*. `F9` l’affiche ou le masque.
+- **Des boutons ronds**, en bas de la bande de gauche, ouvrent la palette, les réglages, le manuel (`F1`, en anglais) et *À propos de Feuillet*. Le manuel s’ouvre comme un dossier à part, une copie où vous pouvez faire des essais ; pour revenir au vôtre, choisissez-le dans la palette (`Ctrl+P`).
 - **La page** est au milieu.
 - **La barre d’état**, en bas, dit si le document est enregistré et compte ses mots et ses caractères. Quand du texte est sélectionné, elle compte aussi la sélection.
 
@@ -611,6 +612,7 @@ La palette (`Ctrl+P`) montre le raccourci de chaque commande qui en a un. Sur un
 | Raccourci      | Action                               |
 |:---------------|:-------------------------------------|
 | `F9`           | Afficher ou masquer le panneau latéral |
+| `F1`           | Ouvrir le manuel                       |
 | `Ctrl+Shift+E` | Documents du dossier                 |
 | `Ctrl+Shift+O` | Plan                                 |
 | `Ctrl+Shift+L` | Rétroliens                           |

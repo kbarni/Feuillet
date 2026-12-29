@@ -92,6 +92,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |
 | Words written today | Today's date and one number: the words you wrote in all your documents, in `today.txt`. Written only while you have a daily goal, and replaced the next day you write: no record of earlier days and no document names | cache |
+| Manual | A copy of the user manual, made the first time you open it (`F1`), in the `Feuillet manual` folder, with the changes you make to its pages. A newer version of Feuillet replaces the pages; one you had changed goes to the version history first. It is not added to the folders and documents listed in the preferences | data |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 
 The folders are normally:

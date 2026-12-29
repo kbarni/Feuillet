@@ -2389,3 +2389,27 @@ msgstr "Onbekende opmaak"
 
 msgid "that of a report is used."
 msgstr "die van een verslag wordt gebruikt."
+
+msgid "Open the manual"
+msgstr "De handleiding openen"
+
+msgid "About Feuillet"
+msgstr "Over Feuillet"
+
+msgid "Can't open the manual:"
+msgstr "Kan de handleiding niet openen:"
+
+msgid "This is your copy of the manual, to read and to try things in. To go back to your folder, choose it in the palette (Ctrl+P)."
+msgstr "Dit is uw kopie van de handleiding (in het Engels), om te lezen en te oefenen. Terug naar uw map gaat via het palet (Ctrl+P)."
+
+msgid "Version"
+msgstr "Versie"
+
+msgid "A word processor that keeps your documents as Markdown files."
+msgstr "Een tekstverwerker die uw documenten als Markdown-bestanden bewaart."
+
+msgid "Free software, under the GNU General Public License, version 3 or later."
+msgstr "Vrije software, onder de GNU General Public License, versie 3 of later."
+
+msgid "The project's page"
+msgstr "De pagina van het project"

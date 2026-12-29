@@ -82,7 +82,11 @@ fn a_command_runs_on_the_selection_and_typing_returns_to_the_document() {
     h.run();
     key(&mut h, Key::P, Modifiers::COMMAND);
     assert!(
-        h.query_by_label("Search commands and documents").is_some(),
+        h.query_by_role_and_label(
+            egui::accesskit::Role::TextInput,
+            "Search commands and documents"
+        )
+        .is_some(),
         "the palette opened"
     );
     type_str(&mut h, "bold");
@@ -92,7 +96,11 @@ fn a_command_runs_on_the_selection_and_typing_returns_to_the_document() {
         [Span::new(3, 6, Mark::Bold)]
     );
     assert!(
-        h.query_by_label("Search commands and documents").is_none(),
+        h.query_by_role_and_label(
+            egui::accesskit::Role::TextInput,
+            "Search commands and documents"
+        )
+        .is_none(),
         "the palette closed"
     );
 

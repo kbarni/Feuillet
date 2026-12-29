@@ -432,7 +432,7 @@ proptest! {
     fn undo_all_restores_and_redo_all_replays(start in start_doc(), cmds in prop::collection::vec(cmd(), 1..40)) {
         let mut ed = Editor::new(start.clone());
         let mut counter = Counter::default();
-        ed.set_typography(Typography::new("fr", Options::ALL));
+        ed.set_typography(Typography::new(["fr", "en", "sv"][cmds.len() % 3], Options::ALL));
         for (i, c) in cmds.iter().enumerate() {
             // Alternate short and long pauses so some steps join bursts and some don't.
             let before = shapes(ed.doc());

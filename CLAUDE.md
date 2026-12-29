@@ -201,7 +201,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `store::words`. Grammar, in documents in English only: `proof::grammar`, with Harper's rules (`harper-core`; `OFF` lists
   the rules not used, some because they print the text); `proof::Proof` puts it with the spelling for both front ends,
   which mark it with dots (the terminal: slanted), and `Ctrl+.` and `F7` work on both. Not built: grammar in other
-  languages. French typography while typing (« », no-break spaces, ’, …, dashes) is
+  languages. Typography while typing (the quotes of each language or of one
+  chosen style, ’, arrows when turned on; in French also no-break spaces, …, dashes) is
   `core::typography`; the GUI gives it the document's language and the user's options.
   The mind map (`Ctrl+M`): the document's headings and list items as a tree of cards, in place of the page, sharing
   its caret. The tree and its commands (add, move, put under, turn into a list item or a heading, delete) are

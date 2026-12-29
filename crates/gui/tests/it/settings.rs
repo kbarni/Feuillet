@@ -94,6 +94,9 @@ fn french_typography_follows_the_documents_language_and_its_setting() -> Res {
         h.state().view.editor.doc().first().text.clone()
     };
     let mut h = open(dir.path());
+    // The app's own fonts: a sign they don't have would end the test.
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_fonts(&ctx);
     assert_eq!(type_quote(&mut h), "«\u{a0}un");
     key(&mut h, Key::Z, Modifiers::COMMAND);
     key(&mut h, Key::Z, Modifiers::COMMAND);
@@ -101,6 +104,19 @@ fn french_typography_follows_the_documents_language_and_its_setting() -> Res {
     key(&mut h, Key::Comma, Modifiers::COMMAND);
     h.get_by_label("Typography").click();
     h.run_steps(3);
+    h.get_by_label("Style of the quotes").click();
+    h.run_steps(3);
+    h.get_by_label("„…“  ‚…‘").click();
+    h.run_steps(3);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(
+        type_quote(&mut h),
+        "„un",
+        "the style chosen, not that of French"
+    );
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Comma, Modifiers::COMMAND);
     h.get_by_label_contains("Quotes:").click();
     h.run_steps(3);
     assert!(!Prefs::load(&prefs).typography.quotes);

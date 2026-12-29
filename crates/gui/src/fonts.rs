@@ -113,10 +113,17 @@ pub fn install(ctx: &Context, system: bool) -> Faces {
     if has_system {
         fallbacks.insert(0, SYSTEM.to_owned());
     }
+    // Inter has signs that Source Serif lacks, such as ⇒, and perhaps the system's font too.
+    if !system {
+        fallbacks.insert(usize::from(has_system), INTERFACE.to_owned());
+    }
     // Each family is its own face, if there is one, then the fallbacks: a name always resolves.
     for name in [INTERFACE, REGULAR, BOLD, ITALIC, BOLD_ITALIC] {
         let own = defs.font_data.contains_key(name).then(|| name.to_owned());
-        let list = own.into_iter().chain(fallbacks.iter().cloned()).collect();
+        let list = own
+            .into_iter()
+            .chain(fallbacks.iter().filter(|f| *f != name).cloned())
+            .collect();
         let family = if name == INTERFACE {
             FontFamily::Proportional
         } else {

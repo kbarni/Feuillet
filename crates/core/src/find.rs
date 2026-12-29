@@ -45,8 +45,8 @@ pub(crate) fn fold(c: char) -> char {
         'ť' => 't',
         'ď' => 'd',
         // Typographic apostrophes and quotes match the plain ones.
-        '\u{2019}' | '\u{2018}' => '\'',
-        '\u{201C}' | '\u{201D}' => '"',
+        '\u{2019}' | '\u{2018}' | '\u{201A}' => '\'',
+        '\u{201C}' | '\u{201D}' | '\u{201E}' => '"',
         other => other,
     }
 }

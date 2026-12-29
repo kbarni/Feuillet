@@ -1,7 +1,7 @@
-//! French typography: what typing gives, character by character.
+//! Typography: what typing gives, character by character.
 
 use feuillet_core::table::{self, Table};
-use feuillet_core::typography::{Options, Typography};
+use feuillet_core::typography::{Options, QuoteStyle, Typography};
 use feuillet_core::{Align, BlockKind, Document, Editor, Mark, Motion};
 
 fn editor(tag: &str, options: Options) -> Editor {
@@ -66,7 +66,12 @@ fn times_addresses_and_source_stay_as_typed() {
         "cargo --release",
         "R&amp;D",
         "un écran de 12\"",
-        "`let s = \"l'un\"; x`",
+        "`let s = \"l'un\"; x -> y => z`",
+        "$a -> b <- c$",
+        "<!-- a -->",
+        "a --> b ==> c",
+        "a <= b >= c",
+        "x<-1 et",
         "$f'(x) \"a\"; b$",
         "[[Note: l'été",
         "[voir @a; @b]",
@@ -74,22 +79,23 @@ fn times_addresses_and_source_stay_as_typed() {
         "<a href=\"x\">",
         "![l](a.png){#fig:a alt=\"b\"}",
     ] {
-        let mut plain = editor("en", Options::ALL);
+        let mut plain = editor("en", Options::NONE);
         type_all(&mut plain, keys);
-        assert_eq!(typed("fr", keys), plain.doc().plain_text(), "{keys:?}");
+        for tag in ["fr", "en", "de", "sv"] {
+            assert_eq!(typed(tag, keys), plain.doc().plain_text(), "{tag} {keys:?}");
+        }
     }
     assert_eq!(typed("fr", "Voir ![x"), "Voir ![x", "a picture's sign");
 }
 
 #[test]
-fn only_french_documents_change_and_canada_has_its_own_spaces() {
+fn only_french_has_spaces_and_dashes_and_canada_has_its_own_spaces() {
     let keys = "Il dit \"oui\" ! Et l'an: 1";
-    assert_eq!(typed("en", keys), keys);
-    assert_eq!(
-        typed("frp", keys),
-        keys,
-        "another language that starts the same"
-    );
+    let plain = "un ! deux: trois... quatre -- cinq";
+    // The second is another language that starts the same.
+    for tag in ["en", "frp", "de"] {
+        assert_eq!(typed(tag, plain), plain, "{tag}");
+    }
     assert_eq!(typed("fr-CA", keys), "Il dit «~oui~» ! Et l’an~: 1");
 }
 
@@ -174,4 +180,78 @@ fn the_text_after_the_caret_and_the_other_cells_dont_count() {
         ed.doc().first().text,
         format!("{text}«\u{a0}b\u{a0}»\u{202f}?")
     );
+}
+
+#[test]
+fn each_language_has_its_quotes() {
+    let keys = "a \"b \"c\" d\" (\"e\").";
+    for (tag, shown) in [
+        ("en-GB", "a “b ‘c’ d” (“e”)."),
+        ("de", "a „b ‚c‘ d“ („e“)."),
+        ("de_CH", "a «b ‹c› d» («e»)."),
+        ("hu", "a „b »c« d” („e”)."),
+        ("pl", "a „b «c» d” („e”)."),
+        ("ru", "a «b „c“ d» («e»)."),
+        ("it", "a «b “c” d» («e»)."),
+        ("pt-BR", "a “b ‘c’ d” (“e”)."),
+        ("pt-PT", "a «b “c” d» («e»)."),
+        ("sv", "a ”b ’c’ d” (”e”)."),
+    ] {
+        assert_eq!(typed(tag, keys), shown, "{tag}");
+    }
+}
+
+#[test]
+fn the_style_chosen_goes_before_the_language_and_closes_what_it_opens() {
+    for style in QuoteStyle::ALL {
+        let options = Options {
+            style: Some(style),
+            ..Options::ALL
+        };
+        let mut texts = ["en", "fr", "hu"].map(|tag| {
+            let mut ed = editor(tag, options);
+            type_all(&mut ed, "\"a \"b\" c\" d \"e\"");
+            ed.doc().plain_text()
+        });
+        assert!(!texts[0].contains('"'), "{style:?}: {}", texts[0]);
+        texts.sort();
+        assert_eq!(texts[0], texts[2], "{style:?}");
+    }
+}
+
+#[test]
+fn apostrophes_and_single_quotes_are_told_apart() {
+    for (tag, keys, shown) in [
+        ("en", "\"I don't,\" he said", "“I don’t,” he said"),
+        ("en", "'It's no.' Yes", "‘It’s no.’ Yes"),
+        ("en", "\"He said 'no'\" x", "“He said ‘no’” x"),
+        ("en", "'He said \"no\"' x", "‘He said “no”’ x"),
+        ("en", "\"the dogs'\" x", "“the dogs’” x"),
+        (
+            "en",
+            "'tis the '90s, rock 'n' roll",
+            "’tis the ’90s, rock ’n’ roll",
+        ),
+        ("nl", "'s avonds in 't bos", "’s avonds in ’t bos"),
+        ("de", "'Wort' und geht's", "'Wort' und geht’s"),
+        ("it", "l'\"albero\" x", "l’«albero» x"),
+        ("en", "a 5' wall, 6\" deep", "a 5' wall, 6\" deep"),
+    ] {
+        assert_eq!(typed(tag, keys), shown, "{tag} {keys:?}");
+    }
+}
+
+#[test]
+fn arrows_are_drawn_when_asked_for() {
+    let keys = "a -> b <- c <-> d => e <=> f->g <- ";
+    assert_eq!(typed("en", keys), "a → b ← c ↔ d ⇒ e ⇔ f→g ← ");
+    assert_eq!(typed("fr", keys), typed("en", keys));
+    let mut ed = editor("en", Options::default());
+    type_all(&mut ed, keys);
+    assert_eq!(ed.doc().plain_text(), keys, "off by default");
+
+    let mut ed = editor("en", Options::ALL);
+    type_all(&mut ed, "a ->");
+    ed.undo();
+    assert_eq!(ed.doc().plain_text(), "a ->");
 }

@@ -196,7 +196,7 @@ fn the_interface_changes_language_from_the_settings() -> Res {
         return Ok(());
     }
     let mut b = Bench::sized(&[("a.md", "un\n")], 110, 24)?;
-    let to_language = |b: &mut Bench| (0..9).for_each(|_| b.key(KeyCode::Down));
+    let to_language = |b: &mut Bench| (0..11).for_each(|_| b.key(KeyCode::Down));
     b.command("Settings…");
     to_language(&mut b);
     // From the system's language to English, then to each of the others.

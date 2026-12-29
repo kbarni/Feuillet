@@ -1,3 +1,4 @@
+use feuillet_core::typography::QuoteStyle;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -136,6 +137,9 @@ fn preferences_round_trip_and_keep_recent_documents_unique()
     p.grammar_off = true;
     p.frames_off = true;
     p.focus_mode = true;
+    p.typography.dashes = false;
+    p.typography.arrows = true;
+    p.typography.style = Some(QuoteStyle::Hungarian);
     p.system_fonts = true;
     p.typewriter = true;
     p.daily_goal = Some(500);

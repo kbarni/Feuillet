@@ -272,13 +272,20 @@ Die Grammatik wird nur in englischen Dokumenten geprüft. All das geschieht auf 
 > [!tip] Sagen Sie jedem Dokument seine Sprache
 > Die Eigenschaft `lang` (`en`, `en-GB`, `de`…) entscheidet, welches Wörterbuch benutzt wird. Siehe [Eigenschaften, die Feuillet benutzt](#document-properties-properties-feuillet-uses). Die Sprache der Oberfläche ist eine eigene Einstellung.
 
-#### Französische Typografie {#spelling-and-typography-french-typography}
+#### Typografie {#spelling-and-typography-typography}
 
-In einem französischen Dokument kümmert sich Feuillet beim Tippen um die Typografie:
+Beim Tippen setzt Feuillet die typografischen Zeichen an die Stelle derer der Tastatur:
+
+- `"Wort"` bekommt die Anführungszeichen der Sprache des Dokuments: „Wort“ auf Deutsch, “word” auf Englisch, « mot » auf Französisch, „szó” auf Ungarisch… In den Einstellungen lässt sich auch eine Art für alle Dokumente wählen,
+- der Apostroph wird zu ’,
+- wenn Sie es einschalten, werden `->`, `<-`, `<->`, `=>` und `<=>` zu den Pfeilen →, ←, ↔, ⇒ und ⇔.
+
+In einem französischen Dokument außerdem:
 
 - geschützte Leerzeichen vor `: ; ! ?` und innerhalb von « »,
-- Anführungszeichen und Apostrophe,
 - aus drei Punkten wird …, aus zwei oder drei Bindestrichen ein Gedankenstrich.
+
+Code, Formeln und Links bleiben unverändert.
 
 Jede Regel lässt sich in den Einstellungen unter *Typografie* abschalten. `Ctrl+Z` direkt nach einer Änderung nimmt nur diese Änderung zurück.
 
@@ -433,7 +440,7 @@ Eigenschaften sind Angaben zu einem Dokument: sein Titel, seine Schlagwörter, s
 |:--------------------------|:----------------------------------------------------------------------------------------------------------|
 | `title`, `author`, `tags` | Werden in die exportierten Dateien geschrieben                                                            |
 | `description`, `date`     | Werden in Word- und OpenDocument-Dateien geschrieben                                                      |
-| `lang`                    | Bestimmt das Wörterbuch, die französische Typografie und die Wörter „Abb.“ und „Tabelle“ in Verweisen     |
+| `lang`                    | Bestimmt das Wörterbuch, die Typografie und die Wörter „Abb.“ und „Tabelle“ in Verweisen     |
 | `bibliography`, `csl`     | Die Datei mit Ihren Quellen und der Stil der Zitate                                                       |
 | `word-goal`               | Die Zahl der Wörter, die erreicht werden soll                                                             |
 

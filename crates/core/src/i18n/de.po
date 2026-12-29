@@ -1562,17 +1562,32 @@ msgstr "Die anderen Blöcke erscheinen in einer zurückhaltenderen Farbe."
 msgid "The page scrolls under the line as you write. A click doesn't move it."
 msgstr "Die Seite läuft beim Schreiben unter der Zeile durch. Ein Klick verschiebt sie nicht."
 
+msgid "Quotes: \"word\" becomes “word”"
+msgstr "Anführungszeichen: \"Wort\" wird zu „Wort“"
+
+msgid "Style of the quotes"
+msgstr "Art der Anführungszeichen"
+
+msgid "That of the document's language"
+msgstr "Die der Sprache des Dokuments"
+
+msgid "Apostrophes: it's becomes it’s"
+msgstr "Apostrophe: geht's wird zu geht’s"
+
+msgid "Arrows: ->, <-, <->, => and <=> become →, ←, ↔, ⇒ and ⇔"
+msgstr "Pfeile: ->, <-, <->, => und <=> werden zu →, ←, ↔, ⇒ und ⇔"
+
+msgid "While typing"
+msgstr "Beim Tippen"
+
+msgid "The language of a document is its property lang, such as lang: fr, or else the one chosen under Spelling. Undo right after a change gives back what you typed. Code, formulas and links are left alone."
+msgstr "Die Sprache eines Dokuments ist seine Eigenschaft lang, etwa lang: fr, sonst die unter Rechtschreibung gewählte. Rückgängig direkt nach einer Änderung stellt das Getippte wieder her. Code, Formeln und Links bleiben unverändert."
+
 msgid "While typing in French"
 msgstr "Beim Tippen auf Französisch"
 
-msgid "Quotes: \"mot\" becomes « mot »"
-msgstr "Anführungszeichen: \"mot\" wird zu « mot »"
-
 msgid "No-break spaces before : ; ! ? and inside « »"
 msgstr "Geschützte Leerzeichen vor : ; ! ? und innerhalb von « »"
-
-msgid "Apostrophes: l'arbre becomes l’arbre"
-msgstr "Apostrophe: l'arbre wird zu l’arbre"
 
 msgid "Three dots become …"
 msgstr "Drei Punkte werden zu …"
@@ -2048,14 +2063,8 @@ msgstr "Keine Korrekturen gefunden."
 msgid "the system's"
 msgstr "die des Systems"
 
-msgid "French: “ ” become « »"
-msgstr "Französisch: “ ” werden zu « »"
-
 msgid "French: no-break spaces before : ; ! ?"
 msgstr "Französisch: geschützte Leerzeichen vor : ; ! ?"
-
-msgid "French: ' becomes ’"
-msgstr "Französisch: ' wird zu ’"
 
 msgid "French: ... becomes …"
 msgstr "Französisch: ... wird zu …"
@@ -2278,9 +2287,6 @@ msgstr "OK"
 
 msgid "Feuillet uses the Hunspell dictionaries of your system. Install the one for this language (such as the package hunspell-fr), or put its .aff and .dic files in the folder “dictionaries” next to Feuillet's preferences, then start Feuillet again."
 msgstr "Feuillet verwendet die Hunspell-Wörterbücher Ihres Systems. Installieren Sie das für diese Sprache (etwa das Paket hunspell-de) oder legen Sie seine .aff- und .dic-Dateien in den Ordner „dictionaries“ neben den Einstellungen von Feuillet, und starten Sie Feuillet dann neu."
-
-msgid "This applies to documents in French: those with the property lang: fr, and those without a language when the one chosen under Spelling is French. Undo right after a change gives back what you typed. Code, formulas and links are left alone."
-msgstr "Dies gilt für Dokumente auf Französisch: für die mit der Eigenschaft lang: fr und für die ohne Sprachangabe, wenn unter Rechtschreibung Französisch gewählt ist. Rückgängig direkt nach einer Ersetzung bringt zurück, was Sie getippt haben. Code, Formeln und Links bleiben unberührt."
 
 msgid "Language of the interface"
 msgstr "Sprache der Oberfläche"

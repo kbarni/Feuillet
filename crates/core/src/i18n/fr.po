@@ -1562,17 +1562,32 @@ msgstr "Les autres blocs sont affichés dans une couleur plus discrète."
 msgid "The page scrolls under the line as you write. A click doesn't move it."
 msgstr "La page défile sous la ligne pendant que vous écrivez. Un clic ne la déplace pas."
 
+msgid "Quotes: \"word\" becomes “word”"
+msgstr "Guillemets : \"mot\" devient « mot »"
+
+msgid "Style of the quotes"
+msgstr "Style des guillemets"
+
+msgid "That of the document's language"
+msgstr "Celui de la langue du document"
+
+msgid "Apostrophes: it's becomes it’s"
+msgstr "Apostrophes : l'arbre devient l’arbre"
+
+msgid "Arrows: ->, <-, <->, => and <=> become →, ←, ↔, ⇒ and ⇔"
+msgstr "Flèches : ->, <-, <->, => et <=> deviennent →, ←, ↔, ⇒ et ⇔"
+
+msgid "While typing"
+msgstr "Pendant la frappe"
+
+msgid "The language of a document is its property lang, such as lang: fr, or else the one chosen under Spelling. Undo right after a change gives back what you typed. Code, formulas and links are left alone."
+msgstr "La langue d’un document est sa propriété lang, par exemple lang: fr, ou à défaut celle choisie sous Orthographe. Annuler juste après un changement rend ce que vous avez tapé. Le code, les formules et les liens ne changent pas."
+
 msgid "While typing in French"
 msgstr "Pendant la frappe en français"
 
-msgid "Quotes: \"mot\" becomes « mot »"
-msgstr "Guillemets : \"mot\" devient « mot »"
-
 msgid "No-break spaces before : ; ! ? and inside « »"
 msgstr "Espaces insécables avant : ; ! ? et à l’intérieur de « »"
-
-msgid "Apostrophes: l'arbre becomes l’arbre"
-msgstr "Apostrophes : l'arbre devient l’arbre"
 
 msgid "Three dots become …"
 msgstr "Trois points deviennent …"
@@ -2048,14 +2063,8 @@ msgstr "Aucune correction trouvée."
 msgid "the system's"
 msgstr "celle du système"
 
-msgid "French: “ ” become « »"
-msgstr "Français : “ ” deviennent « »"
-
 msgid "French: no-break spaces before : ; ! ?"
 msgstr "Français : espaces insécables avant : ; ! ?"
-
-msgid "French: ' becomes ’"
-msgstr "Français : ' devient ’"
 
 msgid "French: ... becomes …"
 msgstr "Français : ... devient …"
@@ -2278,9 +2287,6 @@ msgstr "OK"
 
 msgid "Feuillet uses the Hunspell dictionaries of your system. Install the one for this language (such as the package hunspell-fr), or put its .aff and .dic files in the folder “dictionaries” next to Feuillet's preferences, then start Feuillet again."
 msgstr "Feuillet utilise les dictionnaires Hunspell de votre système. Installez celui de cette langue (par exemple le paquet hunspell-fr), ou mettez ses fichiers .aff et .dic dans le dossier « dictionaries » à côté des préférences de Feuillet, puis relancez Feuillet."
-
-msgid "This applies to documents in French: those with the property lang: fr, and those without a language when the one chosen under Spelling is French. Undo right after a change gives back what you typed. Code, formulas and links are left alone."
-msgstr "Ceci s’applique aux documents en français : ceux qui ont la propriété lang: fr, et ceux qui n’indiquent pas de langue quand celle choisie sous Orthographe est le français. Annuler juste après un remplacement rend ce que vous avez tapé. Le code, les formules et les liens ne sont pas touchés."
 
 msgid "Language of the interface"
 msgstr "Langue de l’interface"

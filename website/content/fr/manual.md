@@ -272,13 +272,20 @@ La grammaire n’est vérifiée que dans les documents en anglais. Tout cela se 
 > [!tip] Dites à chaque document sa langue
 > La propriété `lang` (`en`, `en-GB`, `fr`…) décide du dictionnaire utilisé. Voir [Les propriétés que Feuillet utilise](#document-properties-properties-feuillet-uses). La langue de l’interface est un réglage distinct.
 
-#### Typographie française {#spelling-and-typography-french-typography}
+#### Typographie {#spelling-and-typography-typography}
 
-Dans un document en français, Feuillet s’occupe de la typographie pendant la frappe :
+Pendant la frappe, Feuillet met les signes de la typographie à la place de ceux du clavier :
 
-- les espaces insécables avant `: ; ! ?` et à l’intérieur des « »,
-- les guillemets et les apostrophes,
+- `"mot"` prend les guillemets de la langue du document : « mot » en français, “word” en anglais, „Wort“ en allemand, „szó” en hongrois… Les réglages peuvent aussi donner le même style à tous les documents,
+- l’apostrophe devient ’,
+- si vous l’activez, `->`, `<-`, `<->`, `=>` et `<=>` deviennent les flèches →, ←, ↔, ⇒ et ⇔.
+
+Dans un document en français, en plus :
+
+- les espaces insécables avant `: ; ! ?` et à l’intérieur des « »,
 - trois points deviennent …, et deux ou trois traits d’union un tiret.
+
+Le code, les formules et les liens ne changent pas.
 
 Chaque règle peut être désactivée dans les réglages, sous *Typographie*. `Ctrl+Z` juste après un changement n’annule que ce changement.
 
@@ -433,7 +440,7 @@ Les propriétés sont des informations sur un document : son titre, ses mots-cl
 |:--------------------------|:--------------------------------------------------------------------------------------------------|
 | `title`, `author`, `tags` | Écrites dans les fichiers que vous exportez                                                       |
 | `description`, `date`     | Écrites dans les fichiers Word et OpenDocument                                                    |
-| `lang`                    | Choisit le dictionnaire, la typographie française, et les mots « Fig. » et « Tableau » des renvois |
+| `lang`                    | Choisit le dictionnaire, la typographie, et les mots « Fig. » et « Tableau » des renvois |
 | `bibliography`, `csl`     | Le fichier de vos sources, et le style des citations                                              |
 | `word-goal`               | Le nombre de mots à atteindre                                                                     |
 

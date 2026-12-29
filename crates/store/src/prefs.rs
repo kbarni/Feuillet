@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use feuillet_core::i18n::Language;
 use feuillet_core::props::parse_goal;
-use feuillet_core::typography::Options;
+use feuillet_core::typography::{Options, QuoteStyle};
 
 const RECENT_MAX: usize = 20;
 const LIBRARIES_MAX: usize = 10;
@@ -56,7 +56,7 @@ impl Theme {
     }
 }
 
-/// The typography rules, by their names in the file, where those turned off are listed.
+/// The typography rules that are on by default, by their names in the file, where those turned off are listed.
 fn typography_rules(o: &mut Options) -> [(&'static str, &mut bool); 5] {
     [
         ("quotes", &mut o.quotes),
@@ -100,7 +100,7 @@ pub struct Prefs {
     pub frames_off: bool,
     /// The language of documents that don't say theirs (`fr`, `en_US`); `None` is the system's.
     pub language: Option<String>,
-    /// What typing French changes.
+    /// What typing changes.
     pub typography: Options,
     pub assistant: Assistant,
     pub library: Option<PathBuf>,
@@ -143,6 +143,11 @@ impl Prefs {
                         *on = !v.split(',').any(|w| w.trim() == name);
                     }
                 }
+                Some(("quote-style", v)) => {
+                    let mut all = QuoteStyle::ALL.into_iter();
+                    p.typography.style = all.find(|s| s.key() == v.trim());
+                }
+                Some(("arrows", v)) => p.typography.arrows = v.trim() == "on",
                 Some(("assistant-server", v)) => p.assistant.address = v.trim().to_owned(),
                 Some(("assistant-model", v)) => p.assistant.model = v.trim().to_owned(),
                 Some(("assistant-reasoning", v)) => {
@@ -213,6 +218,12 @@ impl Prefs {
             .collect();
         if !off.is_empty() {
             text.push_str(&format!("typography-off={}\n", off.join(",")));
+        }
+        if let Some(style) = self.typography.style {
+            text.push_str(&format!("quote-style={}\n", style.key()));
+        }
+        if self.typography.arrows {
+            text.push_str("arrows=on\n");
         }
         if self.assistant.model_reasoning {
             text.push_str("assistant-reasoning=model\n");

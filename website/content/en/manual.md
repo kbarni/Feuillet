@@ -272,13 +272,20 @@ Grammar is checked in English documents only. All of this happens on your comput
 > [!tip] Tell each document its language
 > The property `lang` (`en`, `en-GB`, `fr`…) decides which dictionary is used. See [Properties Feuillet uses](#document-properties-properties-feuillet-uses). The language of the interface is a separate setting.
 
-#### French typography {#spelling-and-typography-french-typography}
+#### Typography {#spelling-and-typography-typography}
 
-In a document in French, Feuillet takes care of the typography while you type:
+While you type, Feuillet puts the signs of good typography in place of those of the keyboard:
+
+- `"word"` gets the quotation marks of the document's language: “word” in English, « mot » in French, „Wort“ in German, „szó” in Hungarian… The settings can also give every document the same style,
+- the apostrophe becomes ’,
+- if you turn it on, `->`, `<-`, `<->`, `=>` and `<=>` become the arrows →, ←, ↔, ⇒ and ⇔.
+
+In a document in French, also:
 
 - no-break spaces before `: ; ! ?` and inside « »,
-- quotation marks and apostrophes,
 - three dots become …, and two or three hyphens a dash.
+
+Code, formulas and links are left alone.
 
 Each rule can be turned off in the settings, under *Typography*. `Ctrl+Z` right after a change takes back only that change.
 
@@ -433,7 +440,7 @@ Properties are details about a document: its title, its tags, its language. `Ctr
 |:--------------------------|:-------------------------------------------------------------------------------------------------------|
 | `title`, `author`, `tags` | Written into the files you export                                                                      |
 | `description`, `date`     | Written into Word and OpenDocument files                                                               |
-| `lang`                    | Chooses the spelling dictionary, the French typography, and the words “Fig.” and “Table” in references |
+| `lang`                    | Chooses the spelling dictionary, the typography, and the words “Fig.” and “Table” in references |
 | `bibliography`, `csl`     | The file of your sources, and the style of the citations                                               |
 | `word-goal`               | The number of words to reach                                                                           |
 

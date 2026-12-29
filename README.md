@@ -20,7 +20,8 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 - Mind map (`Ctrl+M`): the headings and lists of a document as a map, to put ideas in order before writing. It is the
   same Markdown file, so the map is already the outline of the text.
 - Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals for a document or for each day, six themes.
-- Spelling with your system's Hunspell dictionaries, and French typography while you type.
+- Spelling with your system's Hunspell dictionaries, and typography while you type: the quotes of each
+  language, French spaces and dashes, arrows if you want them.
 - Grammar in English documents, checked on your computer with the rules of [Harper](https://github.com/Automattic/harper).
   `F7` goes to the next mistake and `Ctrl+.` corrects it.
 - An interface in English, French, German, Spanish, Italian, Dutch and Brazilian Portuguese: your system's language,

@@ -6,7 +6,7 @@
 use egui::{
     Align2, Context, CornerRadius, Id, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
-use feuillet_core::typography::Options;
+use feuillet_core::typography::{Options, QuoteStyle};
 use feuillet_store::{Prefs, Theme, prefs};
 
 use crate::app::App;
@@ -279,18 +279,43 @@ fn sample(ui: &mut Ui, p: &Colours) {
     line(25.0, 19.0, 1.5, p.muted);
 }
 
-/// What typing French changes.
+/// What typing changes.
 fn typography(ui: &mut Ui, o: &mut Options) {
+    ui.strong(tr("While typing"));
+    ui.checkbox(&mut o.quotes, tr("Quotes: \"word\" becomes “word”"));
+    ui.add_enabled_ui(o.quotes, |ui| {
+        ui.horizontal(|ui| {
+            let label = ui.label(tr("Style of the quotes"));
+            let shown = |s: Option<QuoteStyle>| {
+                s.map_or_else(
+                    || tr("That of the document's language").to_owned(),
+                    QuoteStyle::sample,
+                )
+            };
+            egui::ComboBox::from_id_salt("quote-style")
+                .selected_text(shown(o.style))
+                .width(240.0)
+                .height(320.0)
+                .show_ui(ui, |ui| {
+                    for s in std::iter::once(None).chain(QuoteStyle::ALL.map(Some)) {
+                        ui.selectable_value(&mut o.style, s, shown(s));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        });
+    });
+    ui.checkbox(&mut o.apostrophes, tr("Apostrophes: it's becomes it’s"));
+    ui.checkbox(
+        &mut o.arrows,
+        tr("Arrows: ->, <-, <->, => and <=> become →, ←, ↔, ⇒ and ⇔"),
+    );
+    ui.add_space(8.0);
     ui.strong(tr("While typing in French"));
     for (on, name) in [
-        (&mut o.quotes, tr("Quotes: \"mot\" becomes « mot »")),
         (
             &mut o.spaces,
             tr("No-break spaces before : ; ! ? and inside « »"),
-        ),
-        (
-            &mut o.apostrophes,
-            tr("Apostrophes: l'arbre becomes l’arbre"),
         ),
         (&mut o.ellipsis, tr("Three dots become …")),
         (&mut o.dashes, tr("Dashes: -- becomes –, --- becomes —")),
@@ -302,9 +327,8 @@ fn typography(ui: &mut Ui, o: &mut Options) {
 }
 
 const TYPOGRAPHY_HELP: &str = mark(
-    "This applies to documents in French: those with the property lang: fr, and \
-those without a language when the one chosen under Spelling is French. Undo right after a change gives back \
-what you typed. Code, formulas and links are left alone.",
+    "The language of a document is its property lang, such as lang: fr, or else the one \
+chosen under Spelling. Undo right after a change gives back what you typed. Code, formulas and links are left alone.",
 );
 
 /// Whether spelling and grammar are checked, in which language, and the user's own words. Returns the word to take out.

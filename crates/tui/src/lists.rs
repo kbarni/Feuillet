@@ -13,6 +13,7 @@ use feuillet_core::i18n::{Language, tr, use_language};
 use feuillet_core::keymap::Command;
 use feuillet_core::numbering::label_of;
 use feuillet_core::props::{self, PropError, Value, parse_goal};
+use feuillet_core::typography::QuoteStyle;
 use feuillet_core::{
     Attrs, BlockAction, BlockId, BlockKind, CaptionError, Family, NewBlock, Pos, Selection, figure,
     footnotes, math,
@@ -211,8 +212,10 @@ pub enum Setting {
     Frames,
     Language,
     Quotes,
-    Spaces,
+    QuoteStyle,
     Apostrophes,
+    Arrows,
+    Spaces,
     Ellipsis,
     Dashes,
     FocusMode,
@@ -1039,19 +1042,32 @@ impl App {
                 Setting::Language,
             ),
             (
-                tr("French: “ ” become « »"),
+                tr("Quotes: \"word\" becomes “word”"),
                 on_off(t.quotes).to_owned(),
                 Setting::Quotes,
+            ),
+            (
+                tr("Style of the quotes"),
+                t.style.map_or_else(
+                    || tr("That of the document's language").to_owned(),
+                    QuoteStyle::sample,
+                ),
+                Setting::QuoteStyle,
+            ),
+            (
+                tr("Apostrophes: it's becomes it’s"),
+                on_off(t.apostrophes).to_owned(),
+                Setting::Apostrophes,
+            ),
+            (
+                tr("Arrows: ->, <-, <->, => and <=> become →, ←, ↔, ⇒ and ⇔"),
+                on_off(t.arrows).to_owned(),
+                Setting::Arrows,
             ),
             (
                 tr("French: no-break spaces before : ; ! ?"),
                 on_off(t.spaces).to_owned(),
                 Setting::Spaces,
-            ),
-            (
-                tr("French: ' becomes ’"),
-                on_off(t.apostrophes).to_owned(),
-                Setting::Apostrophes,
             ),
             (
                 tr("French: ... becomes …"),
@@ -1490,6 +1506,16 @@ server, and nothing else of your documents: not their names, their properties or
             Setting::Grammar => &mut self.settings.grammar_off,
             Setting::Frames => &mut self.settings.frames_off,
             Setting::Quotes => &mut t.quotes,
+            Setting::QuoteStyle => {
+                // The next one: that of the language, then each of those there are.
+                let mut all = std::iter::once(None).chain(QuoteStyle::ALL.map(Some));
+                all.find(|s| *s == t.style);
+                t.style = all.next().flatten();
+                self.keep_settings();
+                self.fill_list();
+                return;
+            }
+            Setting::Arrows => &mut t.arrows,
             Setting::Spaces => &mut t.spaces,
             Setting::Apostrophes => &mut t.apostrophes,
             Setting::Ellipsis => &mut t.ellipsis,

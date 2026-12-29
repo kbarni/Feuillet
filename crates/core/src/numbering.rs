@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use crate::attrs::Attrs;
+use crate::comments;
 use crate::inline::{self, Token};
 use crate::labels::Words;
 use crate::model::{Block, BlockKind, Document};
@@ -51,7 +52,8 @@ impl Numbers {
                         Some(Target::Equation(next(&mut equations)))
                     }
                     BlockKind::Heading(_) if label.starts_with("sec:") => {
-                        let text = Attrs::split_trailing(&b.text).map_or("", |(t, _)| t);
+                        let text = comments::without(b);
+                        let text = Attrs::split_trailing(&text).map_or("", |(t, _)| t);
                         Some(Target::Section(text.to_owned()))
                     }
                     _ => None,

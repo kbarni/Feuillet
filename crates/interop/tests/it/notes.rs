@@ -76,3 +76,38 @@ fn every_format_writes_the_notes_not_their_markdown() -> Res {
     }
     Ok(())
 }
+
+#[test]
+fn notes_to_self_stay_out_of_every_export() -> Res {
+    let md = "# Titre <!-- SECRET -->\n\n\
+        Un <!-- SECRET --> texte.\n\n\
+        <!-- SECRET -->\n\n\
+        <!-- SECRET\n\nSECRET -->\n\n\
+        <!-- SECRET -->\nSuite **grasse**.\n\n\
+        - point <!-- SECRET -->\n- <!-- SECRET -->\n- fin\n\n\
+        > <!-- SECRET -->\n\n\
+        | A <!-- SECRET --> | B |\n|---|---|\n| <!-- SECRET --> c | d |\n\n\
+        Appel[^1].\n\n[^1]: Bas <!-- SECRET --> de page.\n";
+    let doc = feuillet_md::read(md);
+    for format in [Format::Docx, Format::Odt, Format::Html] {
+        let bytes = export(&doc, format, &none)?.bytes;
+        let back = import(&bytes, format, &mut feuillet_interop::NoPictures)?;
+        let out = feuillet_md::write(&back.doc);
+        assert!(!out.contains("SECRET"), "{format:?}: {out}");
+        for kept in [
+            "# Titre\n",
+            "Un texte.",
+            "Suite **grasse**.",
+            "- point\n- fin",
+            "Bas de page.",
+        ] {
+            assert!(out.contains(kept), "{format:?}, {kept:?}: {out}");
+        }
+        assert!(!out.contains('>'), "no empty quote, {format:?}: {out}");
+    }
+    let plain = export(&doc, Format::Html, &none)?.bytes;
+    assert!(!String::from_utf8(plain)?.contains("SECRET"));
+    let tex = export(&doc, Format::Latex, &none)?.bytes;
+    assert!(!String::from_utf8_lossy(&tex).contains("SECRET"));
+    Ok(())
+}

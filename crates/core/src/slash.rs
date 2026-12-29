@@ -115,6 +115,11 @@ pub fn entries() -> Vec<SlashEntry> {
             &["note de bas de page", "fn", "renvoi"],
             BlockAction::Footnote,
         ),
+        e(
+            "Note to self",
+            &["comment", "commentaire", "<!--", "todo", "annotation"],
+            BlockAction::Comment,
+        ),
     ]
 }
 

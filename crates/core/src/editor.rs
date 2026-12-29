@@ -26,6 +26,8 @@ pub enum BlockAction {
     Wrap(BlockKind),
     /// Inserts a footnote there, see [`Editor::insert_footnote`].
     Footnote,
+    /// Inserts a note to self there, see [`Editor::insert_comment`].
+    Comment,
 }
 
 /// Caret motions that don't need layout. Up/down and visual line start/end depend on wrapping, so the
@@ -617,6 +619,9 @@ impl Editor {
 
     /// Shift+Enter: a line break inside the block.
     pub fn line_break(&mut self, now: f64) {
+        if self.leave_comment() {
+            return;
+        }
         self.edit(EditKind::Other, now, |ed| {
             let mut caret = ed.delete_selection_inner()?;
             let kind = &ed.block(caret.block)?.kind;
@@ -648,7 +653,7 @@ impl Editor {
     /// quote it leaves the list (outdenting a nested item first). At the start of a heading, it pushes the
     /// heading down and leaves an empty paragraph above.
     pub fn newline(&mut self, now: f64) {
-        if self.fence_enter(now) || self.math_fence(now) {
+        if self.leave_comment() || self.fence_enter(now) || self.math_fence(now) {
             return;
         }
         self.typeset_line_end(now);
@@ -1100,6 +1105,7 @@ impl Editor {
                 BlockAction::Divider => ed.divider_at(from).map(Selection::caret),
                 BlockAction::Insert(block) => ed.block_at(from, block).map(Selection::caret),
                 BlockAction::Wrap(kind) => ed.wrap_block(from, kind).map(Selection::caret),
+                BlockAction::Comment => ed.comment_at(from).map(Selection::caret),
                 BlockAction::Footnote => {
                     let at = ed.footnote_at(from)?;
                     let end = inline::tokens(ed.block(at.block)?)

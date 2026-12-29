@@ -157,6 +157,12 @@ Für Links zwischen Ihren eigenen Dokumenten siehe [Links und Wiki-Seiten](#link
 
 Text, der aus einer Webseite oder einer Textverarbeitung kopiert wurde, behält seine Überschriften, Listen, Tabellen und Links, als saubere Blöcke. `Ctrl+Shift+V` fügt nur den Text ein.
 
+#### Eigene Notizen {#formatting-text-notes-to-self}
+
+Für alles, was nicht für den Leser bestimmt ist (ein Datum prüfen, eine Szene neu schreiben), drücken Sie `Ctrl+Shift+N` oder wählen Sie *Eigene Notiz* im Menü `/`. Tippen Sie die Notiz, dann `Enter`. Setzen Sie den Cursor auf eine Notiz, um sie zu ändern.
+
+Notizen sind nur auf der Seite zu sehen: Sie stehen in keinem Export und zählen nicht als Wörter. In der Datei sind es Kommentare, `<!-- Datum prüfen -->`: Wer die `.md`-Datei bekommt, kann sie lesen.
+
 #### Das Markdown ansehen {#formatting-text-see-the-markdown}
 
 `Ctrl+/` zeigt das Dokument, wie es in der Datei steht, zum Lesen und Kopieren. `Escape` führt zur Seite zurück.
@@ -621,6 +627,7 @@ Die Palette (`Ctrl+P`) zeigt das Tastenkürzel jedes Befehls, der eines hat. Auf
 | `Ctrl+E`       | Code                      |
 | `Ctrl+K`       | Link zu einer Adresse     |
 | `Ctrl+Shift+M` | Formel in der Zeile       |
+| `Ctrl+Shift+N` | Eigene Notiz              |
 | `Ctrl+Shift+V` | Als reinen Text einfügen  |
 
 #### Blöcke {#keyboard-shortcuts-blocks}

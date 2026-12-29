@@ -24,7 +24,7 @@ impl Count {
 }
 
 /// The count of chars `from..to` of a block as a reader sees them: a link counts as its text, the marks of
-/// footnotes and the attributes of a block as nothing.
+/// footnotes, notes to self and the attributes of a block as nothing.
 pub fn count_in(b: &Block, from: usize, to: usize) -> Count {
     let tokens = inline::tokens(b);
     if tokens.is_empty() && from == 0 && to >= b.char_len() {
@@ -40,7 +40,10 @@ pub fn count_in(b: &Block, from: usize, to: usize) -> Count {
         }
         let shown = match &f.token {
             Token::Wiki(w) if !w.embed => w.shown(),
-            Token::Footnote { .. } | Token::Attrs(_) | Token::BlockId(_) => String::new(),
+            Token::Footnote { .. }
+            | Token::Comment { .. }
+            | Token::Attrs(_)
+            | Token::BlockId(_) => String::new(),
             _ => continue,
         };
         seen.extend(&chars[at..f.start]);

@@ -94,6 +94,8 @@ pub fn shown(token: &Token, numbers: &Numbers) -> String {
         Token::Image { alt, url, .. } => format!("[{}]", if alt.is_empty() { url } else { alt }),
         Token::Ref { label } => numbers.shown(label).unwrap_or_else(|| format!("@{label}")),
         Token::Cite { source } => source.clone(),
+        Token::Comment { text } if text.is_empty() => "…".to_owned(),
+        Token::Comment { text } => text.clone(),
         Token::Attrs(_) | Token::BlockId(_) => String::new(),
     }
 }

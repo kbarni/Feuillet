@@ -416,3 +416,22 @@ fn a_question_that_follows_has_what_was_said_before() -> Res {
     assert!(c.earlier(&other, &p).is_empty());
     Ok(())
 }
+
+#[test]
+fn notes_to_self_are_never_sent() {
+    let doc = feuillet_md::read(
+        "# Titre <!-- SECRET -->\n\n<!-- SECRET -->\nUn texte <!-- SECRET --> ici.\n\n\
+         <!-- SECRET\n\nSECRET -->\n\n- <!-- SECRET -->\n\n| a <!-- SECRET --> | b |\n|---|---|\n| c | d |\n",
+    );
+    let mut all = feuillet_core::Editor::new(doc.clone());
+    all.select_all();
+    for passage in [
+        Passage::document(&doc),
+        Passage::new(&doc, all.selection()),
+        Passage::to_change(&doc, all.selection()),
+    ] {
+        let text = passage.map(|p| p.text().to_owned()).unwrap_or_default();
+        assert!(text.contains("Un texte"), "{text}");
+        assert!(!text.contains("SECRET"), "{text}");
+    }
+}

@@ -239,6 +239,10 @@ fn glyphs(b: &Block, base: Look, place: &Place, page: &Shared<'_>) -> Vec<Glyph>
                     None => base,
                 }
             }
+            Token::Comment { .. } => {
+                text = format!("‹{text}›");
+                Look::WEAK | Look::ITALIC
+            }
             Token::Image { .. } | Token::Attrs(_) | Token::BlockId(_) => Look::WEAK,
         };
         push_glyphs(&mut out, &text, |_, _| (f.start, f.end, look));

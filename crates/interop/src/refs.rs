@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use craft_flow::{FBlock, Fmt, Inline, Para};
 use craft_wordmodel::Align;
+use feuillet_core::comments;
 use feuillet_core::inline::{self, Token};
 use feuillet_core::numbering::Numbers;
 use feuillet_core::{BlockKind, Document, Mark, NewBlock, Span, spans};
@@ -311,9 +312,19 @@ impl Writer<'_> {
                 let raw = NewBlock::new(BlockKind::Raw, source(b));
                 self.push(raw, Role::Text, ctx);
             }
+            BlockKind::Raw if comments::only_comments(&b.text) => {}
             _ => {
+                let original = b;
                 let mut b = b.clone();
                 self.resolve(&mut b, ctx);
+                // Only notes to self: nothing is left, unless ideas are under it.
+                let above = matches!(b.kind, BlockKind::ListItem { .. })
+                    && (self.blocks.get(range.end)).is_some_and(|n| {
+                        matches!(n.kind, BlockKind::ListItem { .. }) && n.indent > b.indent
+                    });
+                if b.text.trim().is_empty() && !original.text.trim().is_empty() && !above {
+                    return;
+                }
                 if ctx.quoted && b.kind == BlockKind::Paragraph {
                     b.kind = BlockKind::Quote;
                 }
@@ -428,6 +439,7 @@ impl Writer<'_> {
                         continue;
                     }
                 },
+                Token::Comment { .. } => continue,
                 Token::Attrs(_) => String::new(),
                 Token::Wiki(w) if w.embed => {
                     let Some((image, attrs)) = self.embedded(w) else {
@@ -443,6 +455,8 @@ impl Writer<'_> {
             };
             changes.push((f.start, f.end, with, false));
         }
+        let notes = comments::ranges(&b.kind, &b.text, &b.spans);
+        changes.extend(notes.into_iter().map(|(a, z)| (a, z, String::new(), false)));
         changes.sort_by_key(|(start, end, _, _)| (*start, *end));
         for (start, end, with, raw) in changes.into_iter().rev() {
             replace(b, start, end, &with);

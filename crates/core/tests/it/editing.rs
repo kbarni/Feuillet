@@ -126,3 +126,27 @@ fn caret_steps_over_a_combining_accent_and_across_blocks() {
     ed.delete_backward(false, 0.1);
     assert_eq!(texts(&ed), ["x"]);
 }
+
+#[test]
+fn a_note_is_written_in_place_and_enter_ends_it() {
+    use feuillet_core::keymap::Command;
+    let mut e = Editor::new(Document::from_blocks([(
+        BlockKind::Paragraph,
+        "un deux".to_owned(),
+    )]));
+    e.set_selection(Selection::caret(Pos::new(e.doc().first().id, 2)));
+    assert!(Command::Comment.run(&mut e, 0.0));
+    e.type_text("à", 0.0);
+    e.type_text("!", 0.0);
+    e.newline(0.0);
+    e.type_text("x", 0.0);
+    let b = e.doc().first();
+    assert_eq!((e.doc().len(), b.text.as_str()), (1, "un<!-- à! -->x deux"));
+    let count = feuillet_core::count::count_document(e.doc());
+    assert_eq!(count.words, 2, "the note isn't counted");
+    assert_eq!(feuillet_core::comments::without(b), "unx deux");
+    while e.doc().first().text != "un deux" {
+        assert!(e.can_undo());
+        e.undo();
+    }
+}

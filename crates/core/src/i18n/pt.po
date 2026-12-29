@@ -170,6 +170,15 @@ msgstr "Mudar a linguagem do código…"
 msgid "Copy the code block"
 msgstr "Copiar o bloco de código"
 
+msgid "Insert a note to self (not exported)"
+msgstr "Inserir uma nota pessoal (não exportada)"
+
+msgid "Note to self"
+msgstr "Nota pessoal"
+
+msgid "A note can't go here."
+msgstr "Uma nota não pode ficar aqui."
+
 msgid "Insert footnote"
 msgstr "Inserir uma nota de rodapé"
 

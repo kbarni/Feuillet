@@ -1,5 +1,5 @@
 //! Inline elements kept in the text as their Markdown source: math (`$x$`), footnote references (`[^1]`),
-//! wiki links (`[[Note#Heading|shown]]`), inline images and cross-references (`@fig:x`). All but the last
+//! wiki links (`[[Note#Heading|shown]]`), inline images, notes to self (`<!-- … -->`) and cross-references (`@fig:x`). All but the last
 //! carry [`Mark::Raw`], so they are written back exactly. Front ends use [`tokens`] to draw them in their
 //! final form, and show the source when the caret is on them.
 
@@ -27,6 +27,8 @@ pub enum Token {
     /// `[@smith2020, p. 4]`, or `@smith2020` in prose: `source` is all of it. Front ends show it as
     /// written unless the bibliography has it.
     Cite { source: String },
+    /// `<!-- text -->`, a note to self (see [`crate::comments`]). `text` is on one line.
+    Comment { text: String },
     /// Attributes at the end of a heading: `{#sec:intro}`.
     Attrs(Attrs),
     /// ` ^id` at the end of a paragraph or list item: the name links to the block use.
@@ -257,6 +259,11 @@ pub fn token_at(chars: &[char], at: usize, end: usize) -> Option<Found> {
                 display: false,
             },
         )
+    } else if starts("<!--") {
+        let close = find(4, "-->")?;
+        let words = text(4, close);
+        let text = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        (close + 3, Token::Comment { text })
     } else if starts("[^") {
         let close = find(2, "]")?;
         let label = text(2, close);
@@ -361,6 +368,10 @@ pub fn completed(chars: &[char], from: usize, offset: usize) -> Option<usize> {
                 // `![[a]]` is found from its `!`, not from the `[[` inside.
                 !(i > from && chars[i] == '[' && chars[i - 1] == '!') && whole(i)
             }),
+        '>' if chars[from..offset].ends_with(&['-', '-', '>']) => candidates
+            .filter(|&i| chars[i] == '<' && !escaped(i))
+            .take(64)
+            .find(|&i| whole(i)),
         _ => None,
     }
 }
@@ -441,5 +452,7 @@ mod tests {
         assert_eq!(at("[[Note]]"), Some(0));
         assert_eq!(at("![[i.png]]"), Some(0));
         assert_eq!(at("plain [link]"), None);
+        assert_eq!(at("a <!-- b -->"), Some(2));
+        assert_eq!(at("a <!-- b --> c -->"), None);
     }
 }

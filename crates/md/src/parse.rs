@@ -73,6 +73,14 @@ pub(crate) fn parse_paragraph(source: &str) -> Option<(String, Vec<Span>)> {
     if source.is_empty() {
         return Some((String::new(), Vec::new()));
     }
+    if source.trim_start().starts_with("<!--") {
+        // At the start of a line a comment is an HTML block; after a letter it is part of the text.
+        let (text, mut spans) = parse_paragraph(&format!("x{}", source.trim_start()))?;
+        for s in &mut spans {
+            (s.start, s.end) = (s.start.saturating_sub(1), s.end - 1);
+        }
+        return Some((text.strip_prefix('x')?.to_owned(), spans));
+    }
     let full = with_footnotes(source, "");
     let arena = Arena::new();
     let root = parse_document(&arena, &full, &options(false));
@@ -277,9 +285,9 @@ fn build(
     let mut special = special.into_iter().peekable();
     // Lines up to here are in `out`.
     let mut done = 0;
-    for node in nodes {
+    for (i, &node) in nodes.iter().enumerate() {
         let pos = node.data().sourcepos;
-        let (line, end) = (pos.start.line, pos.end.line.clamp(pos.start.line, count));
+        let (line, mut end) = (pos.start.line, pos.end.line.clamp(pos.start.line, count));
         while let Some((a, b, block)) = special.next_if(|s| s.0 <= line) {
             keep_uncovered(&mut out, &src, done + 1, a - 1);
             out.blocks.push(block);
@@ -321,6 +329,18 @@ fn build(
                     .filter(|b| !src.check || survives(b))
                     .unwrap_or_else(|| raw(node, &src)),
             ),
+            NodeValue::HtmlBlock(_) => {
+                let next = nodes.get(i + 1).copied();
+                match after_comment(node, next, &src) {
+                    Some((block, joined)) => {
+                        out.blocks.push(block);
+                        if let Some(n) = next.filter(|_| joined) {
+                            end = n.data().sourcepos.end.line.min(count);
+                        }
+                    }
+                    None => out.blocks.push(raw(node, &src)),
+                }
+            }
             _ => {
                 // The caption of the table just above.
                 if let Some(NewBlock {
@@ -710,6 +730,52 @@ fn raw<'a>(node: &'a AstNode<'a>, src: &Source<'_>) -> NewBlock {
     NewBlock::new(BlockKind::Raw, src.lines(pos.start.line, pos.end.line))
 }
 
+/// The text that starts with a comment, which comrak takes for an HTML block: what is after it on its line,
+/// and the paragraph `next` when it goes on right under it. Says whether it does.
+fn after_comment<'a>(
+    node: &'a AstNode<'a>,
+    next: Option<&'a AstNode<'a>>,
+    src: &Source<'_>,
+) -> Option<(NewBlock, bool)> {
+    let NodeValue::HtmlBlock(html) = &node.data().value else {
+        return None;
+    };
+    let first = html.literal.trim();
+    // One left open is source, and may have run into the lines added after the text.
+    if !first.starts_with("<!--")
+        || !first.contains("-->")
+        || node.data().sourcepos.end.line > src.count
+    {
+        return None;
+    }
+    let read = |source: &str| {
+        let (text, spans) = parse_paragraph(source)?;
+        let block = NewBlock::new(BlockKind::Paragraph, text).spans(spans);
+        (!src.check || survives(&block)).then_some(block)
+    };
+    let under = next.filter(|n| {
+        let (data, end) = (n.data(), node.data().sourcepos.end.line);
+        data.sourcepos.start.line == end + 1
+            && matches!(data.value, NodeValue::Paragraph)
+            && image(n, src).is_none()
+            && !is_grid(n, src)
+    });
+    // Nor a formula or a table that stands there.
+    let under = under.and_then(|n| src.span(n).filter(|s| !s.contains(MASK)));
+    let joined = under.and_then(|under| {
+        let mut source = first.to_owned();
+        for l in under.split('\n') {
+            source.push('\n');
+            source.push_str(l.trim_start_matches([' ', '\t', '>']));
+        }
+        read(&source)
+    });
+    match joined {
+        Some(block) => Some((block, true)),
+        None => read(first).map(|block| (block, false)),
+    }
+}
+
 /// The items of a list as flat blocks, or `None` if an item holds more than one paragraph followed by
 /// nested lists, or the list doesn't start at 1 (those stay raw).
 fn list_blocks<'a>(list: &'a AstNode<'a>, indent: u8, src: &Source<'_>) -> Option<Vec<NewBlock>> {
@@ -736,6 +802,14 @@ fn list_blocks<'a>(list: &'a AstNode<'a>, indent: u8, src: &Source<'_>) -> Optio
                 }
                 inlines(first, src)
             }
+            Some(NodeValue::HtmlBlock(_)) => {
+                let first = children.next()?;
+                let (block, joined) = after_comment(first, children.peek().copied(), src)?;
+                if joined {
+                    children.next();
+                }
+                (block.text, block.spans)
+            }
             _ => (String::new(), Vec::new()),
         };
         out.push(
@@ -755,16 +829,22 @@ fn list_blocks<'a>(list: &'a AstNode<'a>, indent: u8, src: &Source<'_>) -> Optio
 
 /// A quote made only of paragraphs, as one quote block per paragraph.
 fn quote_blocks<'a>(quote: &'a AstNode<'a>, src: &Source<'_>) -> Option<Vec<NewBlock>> {
-    quote
-        .children()
-        .map(|c| match c.data().value {
-            NodeValue::Paragraph if !is_grid(c, src) => {
-                let (text, spans) = inlines(c, src);
-                Some(NewBlock::new(BlockKind::Quote, text).spans(spans))
+    let mut out = Vec::new();
+    let mut children = quote.children().peekable();
+    while let Some(c) = children.next() {
+        let (text, spans) = match c.data().value {
+            NodeValue::Paragraph if !is_grid(c, src) => inlines(c, src),
+            _ => {
+                let (block, joined) = after_comment(c, children.peek().copied(), src)?;
+                if joined {
+                    children.next();
+                }
+                (block.text, block.spans)
             }
-            _ => None,
-        })
-        .collect()
+        };
+        out.push(NewBlock::new(BlockKind::Quote, text).spans(spans));
+    }
+    Some(out)
 }
 
 /// The text and marks of a block's inline content.

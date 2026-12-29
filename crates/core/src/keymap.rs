@@ -97,6 +97,8 @@ pub enum Command {
     EditFootnote,
     FollowFootnote,
     DeleteUnusedFootnotes,
+    /// A note to self, that isn't exported.
+    Comment,
     /// The selection as an inline formula, or back.
     InlineMath,
     InsertFormula,
@@ -195,7 +197,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 121] = [
+pub const ALL: [Command; 122] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -278,6 +280,7 @@ pub const ALL: [Command; 121] = [
     Command::EditFootnote,
     Command::FollowFootnote,
     Command::DeleteUnusedFootnotes,
+    Command::Comment,
     Command::InsertCitation,
     Command::InlineMath,
     Command::InsertFormula,
@@ -365,6 +368,7 @@ impl Command {
             Command::EditFootnote => tr("Edit the footnote"),
             Command::FollowFootnote => tr("Go to the footnote or back to the text"),
             Command::DeleteUnusedFootnotes => tr("Delete unused footnotes"),
+            Command::Comment => tr("Insert a note to self (not exported)"),
             Command::InlineMath => tr("Inline formula"),
             Command::InsertFormula => tr("Insert formula"),
             Command::EquationLabel => tr("Equation label…"),
@@ -487,6 +491,7 @@ impl Command {
             Command::Checklist => ctrl_shift('9'),
             Command::Quote => ctrl_shift('.'),
             Command::InlineMath => ctrl_shift('M'),
+            Command::Comment => ctrl_shift('N'),
             Command::ToggleFold => ctrl_shift('T'),
             Command::Divider
             | Command::Callout
@@ -709,6 +714,7 @@ impl Command {
                 }
             }
             Command::LineBreak => ed.line_break(now),
+            Command::Comment => return ed.insert_comment(now),
             _ => return false,
         }
         true

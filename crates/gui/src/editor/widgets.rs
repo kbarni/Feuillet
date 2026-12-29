@@ -3,6 +3,7 @@
 
 use egui::{Context, Id, Key, Modifiers, Pos2, Rect, Ui};
 use feuillet_core::containers::callout;
+use feuillet_core::i18n::tr;
 use feuillet_core::{BlockId, BlockKind};
 
 use super::EditorView;
@@ -89,6 +90,13 @@ impl EditorView {
             Command::CodeLanguage => self.open_language_picker(ctx),
             Command::CopyCode => self.copy_code(ctx),
             Command::Footnote => self.insert_footnote(now),
+            Command::Comment => {
+                if self.editor.insert_comment(now) {
+                    self.after_edit();
+                } else {
+                    self.notice = Some(tr("A note can't go here.").to_owned());
+                }
+            }
             Command::EditFootnote => self.edit_footnote_at_caret(),
             Command::FollowFootnote => self.follow_footnote(),
             Command::DeleteUnusedFootnotes => self.delete_unused_footnotes(now),

@@ -267,3 +267,24 @@ fn blocks_text_and_selection_are_exposed_to_screen_readers() {
         "got {selected:?}"
     );
 }
+
+#[test]
+fn a_note_to_self_is_typed_from_its_shortcut_and_enter_goes_on_after_it() {
+    let mut h = harness(&["un"]);
+    let ctrl_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    h.key_press_modifiers(ctrl_shift, Key::N);
+    h.run_steps(3);
+    h.event(Event::Text("à voir".to_owned()));
+    h.run_steps(3);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    h.event(Event::Text(".".to_owned()));
+    h.run_steps(3);
+    let all = texts(&h);
+    assert_eq!(all.len(), 1, "Enter doesn't cut the note: {all:?}");
+    let text = &all[0];
+    let without =
+        feuillet_core::comments::without(h.state().view.editor.doc().first()).into_owned();
+    assert!(text.contains("<!-- à voir -->"), "{text}");
+    assert_eq!(without.replace(' ', "").len(), 3, "{without}");
+}

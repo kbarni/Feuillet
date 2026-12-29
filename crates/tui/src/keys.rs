@@ -56,7 +56,8 @@ const ALTERNATES: [(Command, char); 24] = [
     (Command::ToggleOutline, 'O'),
     (Command::ToggleProperties, 'P'),
 ];
-const MORE_ALTERNATES: [(Command, char); 7] = [
+const MORE_ALTERNATES: [(Command, char); 8] = [
+    (Command::Comment, 'N'),
     (Command::AssistantChange, 'A'),
     (Command::AssistantCorrect, 'G'),
     (Command::SourceView, 'S'),

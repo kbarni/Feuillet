@@ -14,7 +14,8 @@ use egui::{
 };
 use feuillet_core::map::{Idea, Map, Refused, Step};
 use feuillet_core::{
-    BlockId, BlockKind, Document, Editor, Family, Motion, Pos, Selection, Span, inline, spans,
+    BlockId, BlockKind, Document, Editor, Family, Motion, Pos, Selection, Span, comments, inline,
+    spans,
 };
 
 use crate::app::App;
@@ -318,9 +319,12 @@ fn job(text: &str, marks: &[Span], kind: &BlockKind, tokens: &Tokens) -> LayoutJ
 /// The first words of an idea's text on the page, on two lines.
 fn preview(doc: &Document, idea: &Idea, tokens: &Tokens) -> Option<LayoutJob> {
     let blocks = || idea.body.iter().map(|i| &doc.blocks()[*i]);
-    let words = blocks().find(|b| b.kind.converts() && !b.text.trim().is_empty());
+    let words = blocks()
+        .filter(|b| b.kind.converts())
+        .map(comments::without)
+        .find(|t| !t.trim().is_empty());
     let text = match words {
-        Some(b) => b.text.replace('\n', " "),
+        Some(t) => t.replace('\n', " "),
         // A table, a picture…
         None if blocks().any(|b| b.kind != BlockKind::Paragraph) => "…".to_owned(),
         None => return None,

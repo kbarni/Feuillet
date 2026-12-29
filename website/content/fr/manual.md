@@ -157,6 +157,12 @@ Pour les liens entre vos propres documents, voir [Liens et pages de wiki](#links
 
 Le texte copié d’une page web ou d’un traitement de texte garde ses titres, listes, tableaux et liens, sous forme de blocs propres. `Ctrl+Shift+V` ne colle que le texte.
 
+#### Notes personnelles {#formatting-text-notes-to-self}
+
+Pour écrire ce qui n’est pas destiné au lecteur (une date à vérifier, une scène à réécrire), appuyez sur `Ctrl+Shift+N` ou choisissez *Note personnelle* dans le menu `/`. Tapez la note, puis `Entrée`. Placez le curseur sur une note pour la modifier.
+
+Les notes ne se voient que sur la page : elles ne sont dans aucun export et ne comptent pas comme des mots. Dans le fichier, ce sont des commentaires, `<!-- vérifier cette date -->` : toute personne à qui vous envoyez le fichier `.md` peut les lire.
+
 #### Voir le Markdown {#formatting-text-see-the-markdown}
 
 `Ctrl+/` montre le document tel qu’il est dans le fichier, à lire et à copier. `Escape` (Échap) ramène à la page.
@@ -621,6 +627,7 @@ La palette (`Ctrl+P`) montre le raccourci de chaque commande qui en a un. Sur un
 | `Ctrl+E`       | Code                    |
 | `Ctrl+K`       | Lien vers une adresse   |
 | `Ctrl+Shift+M` | Formule dans la ligne   |
+| `Ctrl+Shift+N` | Note personnelle        |
 | `Ctrl+Shift+V` | Coller en texte simple  |
 
 #### Blocs {#keyboard-shortcuts-blocks}

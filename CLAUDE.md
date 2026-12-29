@@ -204,6 +204,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   languages. Typography while typing (the quotes of each language or of one
   chosen style, ’, arrows when turned on; in French also no-break spaces, …, dashes) is
   `core::typography`; the GUI gives it the document's language and the user's options.
+  Notes to self (`<!-- … -->`, `Ctrl+Shift+N`; `core::comments`): inline elements left out of exports and word counts.
   The mind map (`Ctrl+M`): the document's headings and list items as a tree of cards, in place of the page, sharing
   its caret. The tree and its commands (add, move, put under, turn into a list item or a heading, delete) are
   `core::map`; the drawing, keys and mouse `gui/src/map.rs`. Text under a heading is shown shortened and is edited on

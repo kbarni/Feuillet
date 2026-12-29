@@ -446,6 +446,13 @@ impl Tokens {
             }
             Token::Ref { .. } => f.color = self.link,
             Token::Image { .. } => f.color = self.muted,
+            Token::Comment { .. } => {
+                // Beside the text, not in it: slanted, on a ground of its own.
+                f = self.format(kind, &[Mark::Italic]);
+                f.font_id.size *= NOTE_SCALE;
+                f.color = self.raw_text;
+                f.background = self.raw_bg;
+            }
             Token::Math { .. } | Token::Attrs(_) | Token::BlockId(_) | Token::Cite { .. } => {}
         }
         f

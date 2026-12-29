@@ -170,6 +170,15 @@ msgstr "Taal van de code wijzigen…"
 msgid "Copy the code block"
 msgstr "Codeblok kopiëren"
 
+msgid "Insert a note to self (not exported)"
+msgstr "Eigen notitie invoegen (wordt niet geëxporteerd)"
+
+msgid "Note to self"
+msgstr "Eigen notitie"
+
+msgid "A note can't go here."
+msgstr "Een notitie kan hier niet staan."
+
 msgid "Insert footnote"
 msgstr "Voetnoot invoegen"
 

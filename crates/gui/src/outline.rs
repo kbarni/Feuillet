@@ -4,7 +4,7 @@
 //! whole section.
 
 use egui::{Key, Modifiers, RichText, Sense, Stroke, Ui};
-use feuillet_core::{BlockId, BlockKind, Document, containers};
+use feuillet_core::{BlockId, BlockKind, Document, comments, containers};
 
 use crate::i18n::tr;
 
@@ -23,7 +23,7 @@ pub fn headings(doc: &Document) -> Vec<Heading> {
             BlockKind::Heading(level) => Some(Heading {
                 block: b.id,
                 level,
-                text: b.text.clone(),
+                text: comments::without(b).into_owned(),
             }),
             _ => None,
         })

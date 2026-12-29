@@ -178,7 +178,7 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8, memo: &mut M
         }
         match b.kind {
             BlockKind::Paragraph => {
-                let md = memo.get(b, 0, || inline(b.text, b.spans, ""));
+                let md = memo.get(b, 0, || lines(b.text, b.spans, ""));
                 // Not the caption of the table above.
                 if md.starts_with(": ") && takes_caption(blocks, next - 1) {
                     out.push('\\');
@@ -219,7 +219,7 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8, memo: &mut M
             }
             BlockKind::Quote => {
                 out.push_str("> ");
-                out.push_str(&memo.get(b, 0, || inline(b.text, b.spans, "> ")));
+                out.push_str(&memo.get(b, 0, || lines(b.text, b.spans, "> ")));
             }
             // `---` on the first line would open front matter.
             BlockKind::Divider if out.is_empty() && depth == 0 => out.push_str("***"),
@@ -267,7 +267,11 @@ fn write_into(out: &mut String, blocks: &[BlockRef<'_>], depth: u8, memo: &mut M
                 }
                 if !empty {
                     out.push(' ');
-                    out.push_str(&memo.get(b, pad, || inline(b.text, b.spans, &" ".repeat(pad))));
+                    let cont = " ".repeat(pad);
+                    out.push_str(&memo.get(b, pad, || match checked {
+                        None => lines(b.text, b.spans, &cont),
+                        Some(_) => inline(b.text, b.spans, &cont),
+                    }));
                 }
             }
         }
@@ -562,6 +566,39 @@ fn inline(text: &str, spans: &[Span], cont: &str) -> String {
     let md = form
         .whole(text, &spans)
         .unwrap_or_else(|| render(text, &spans, Escape::Minimal, Emphasis::Markdown));
+    md.replace('\n', &format!("\n{cont}"))
+}
+
+/// The same as [`inline`], for text at the start of a line. Notes to self that it starts with (`<!-- … -->`) go
+/// on a line of their own: Markdown reads the rest of their line as HTML, and other apps would show its
+/// `**` and links as they are written.
+fn lines(text: &str, spans: &[Span], cont: &str) -> String {
+    let md = inline(text, spans, "");
+    let mut end = 0;
+    while let Some(n) = md[end..]
+        .trim_start_matches(' ')
+        .strip_prefix("<!--")
+        .and_then(|inside| inside.find("-->").map(|i| inside.len() - i - 3))
+    {
+        end = md.len() - n;
+    }
+    let read = crate::parse::parse_paragraph;
+    let own_line = |rest: &str| {
+        // The HTML ends with the line of the first `-->`. What starts another kind of block stays behind the note.
+        let one_line = md[..end]
+            .split_once("-->")
+            .is_some_and(|(_, more)| !more.contains('\n'));
+        if !one_line
+            || rest.starts_with(['!', '$', ':', '+', '|', '^', ' '])
+            || rest.starts_with("[^")
+            || read(rest).is_none()
+        {
+            return None;
+        }
+        Some(format!("{}\n{rest}", &md[..end])).filter(|new| read(new) == read(&md))
+    };
+    let rest = md[end..].strip_prefix(' ').filter(|_| end > 0);
+    let md = rest.and_then(own_line).unwrap_or(md);
     md.replace('\n', &format!("\n{cont}"))
 }
 

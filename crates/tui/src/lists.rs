@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use feuillet_ai::Task;
+use feuillet_core::comments;
 use feuillet_core::diff::{self, Hunk, Tag};
 use feuillet_core::find::Match;
 use feuillet_core::i18n::{Language, tr, use_language};
@@ -894,10 +895,11 @@ impl App {
         blocks
             .filter_map(|b| match b.kind {
                 BlockKind::Heading(level) => {
-                    let text = if b.text.trim().is_empty() {
+                    let text = comments::without(b);
+                    let text = if text.trim().is_empty() {
                         tr("(untitled heading)").to_owned()
                     } else {
-                        b.text.clone()
+                        text.into_owned()
                     };
                     let mut i = item(text, "", Pick::Heading(b.id));
                     i.indent = 2 * usize::from(level.saturating_sub(1));

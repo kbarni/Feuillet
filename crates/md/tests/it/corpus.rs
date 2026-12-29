@@ -401,6 +401,11 @@ const LINES: &[&str] = &[
     "<div>html",
     "</div>",
     "<!-- comment",
+    "<!-- remark -->",
+    "<!-- before --> some *words*",
+    "- <!-- first --> in an item",
+    "> <!-- quoted -->",
+    "words <!-- inside --> more",
     "[r]: https://example.org",
     "*open **marks",
     "$a$ and $b",
@@ -474,4 +479,83 @@ fn source_that_is_not_whole_is_written_the_same_at_the_next_save() {
             assert!(!shown.contains("br"), "{md}");
         }
     }
+}
+
+#[test]
+fn a_comment_is_part_of_the_text_wherever_it_is() {
+    let one = |md: &str| {
+        let doc = read(md);
+        let kinds: Vec<_> = doc.blocks().iter().map(|b| b.kind.clone()).collect();
+        (kinds, doc.first().text.clone())
+    };
+    for (md, kind, text) in [
+        (
+            "Un <!-- a --> deux.\n",
+            BlockKind::Paragraph,
+            "Un <!-- a --> deux.",
+        ),
+        ("<!-- a -->\n", BlockKind::Paragraph, "<!-- a -->"),
+        (
+            "<!-- a -->\nUn **deux**\\\ntrois.\n",
+            BlockKind::Paragraph,
+            "<!-- a --> Un deux\ntrois.",
+        ),
+        ("<!-- a -->un\n", BlockKind::Paragraph, "<!-- a -->un"),
+        // What would be a list on a line of its own.
+        ("<!-- a --> - un\n", BlockKind::Paragraph, "<!-- a --> - un"),
+        (
+            "<!-- a --> <!-- b -->\nUn.\n",
+            BlockKind::Paragraph,
+            "<!-- a --> <!-- b --> Un.",
+        ),
+        (
+            "<!-- a\nb -->\nUn.\n",
+            BlockKind::Paragraph,
+            "<!-- a\nb --> Un.",
+        ),
+        ("> <!-- a -->\n> Un.\n", BlockKind::Quote, "<!-- a --> Un."),
+        (
+            "- <!-- a -->\n  Un.\n",
+            BlockKind::ListItem {
+                ordered: false,
+                checked: None,
+            },
+            "<!-- a --> Un.",
+        ),
+        (
+            "- [ ] <!-- a --> Un.\n",
+            BlockKind::ListItem {
+                ordered: false,
+                checked: Some(false),
+            },
+            "<!-- a --> Un.",
+        ),
+    ] {
+        assert_eq!(one(md), (vec![kind], text.to_owned()), "{md:?}");
+        assert_eq!(write(&read(md)), md);
+    }
+    // On the same line in the file: the same text.
+    assert_eq!(write(&read("<!-- a --> Un.\n")), "<!-- a -->\nUn.\n");
+    // Beside another block, or with a blank line in it, it stays apart.
+    for md in [
+        "<!-- a -->\n\n![Vue](a.png)\n",
+        "<!-- a -->\n\n- un\n",
+        "<!-- a\n\nb -->\n",
+        "<!-- a -->\n\n$$ x $$\n",
+        "<!-- a -->\n\nUn.\n",
+    ] {
+        assert_eq!(write(&read(md)), md);
+    }
+    // Right above something that isn't the rest of its text, or left open.
+    for md in [
+        "<!-- a --> Un.\n===\n",
+        "<!-- a --> Un.\n+---+---+\n| a | b |\n+===+===+\n| c     |\n+-------+\n",
+        "- > [^3]: un\n<!-- a\n",
+        "<!-- a -->\n=\n",
+    ] {
+        let once = write(&read(md));
+        assert_eq!(write(&read(&once)), once, "{md:?}");
+    }
+    let picture = read("<!-- a -->\n![Vue](a.png)\n");
+    assert!(matches!(picture.blocks()[1].kind, BlockKind::Image { .. }));
 }

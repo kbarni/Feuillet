@@ -170,6 +170,15 @@ msgstr "Sprache des Codes ändern…"
 msgid "Copy the code block"
 msgstr "Codeblock kopieren"
 
+msgid "Insert a note to self (not exported)"
+msgstr "Eigene Notiz einfügen (wird nicht exportiert)"
+
+msgid "Note to self"
+msgstr "Eigene Notiz"
+
+msgid "A note can't go here."
+msgstr "Eine Notiz ist hier nicht möglich."
+
 msgid "Insert footnote"
 msgstr "Fußnote einfügen"
 

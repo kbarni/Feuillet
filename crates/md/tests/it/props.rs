@@ -296,3 +296,27 @@ proptest! {
         prop_assert_eq!(write_blocks(None, &back), md);
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+    /// Text that starts with a note to self reads back the same, whatever is after the note.
+    #[test]
+    fn a_note_at_the_start_changes_nothing(
+        kind in prop_oneof![
+            Just(BlockKind::Paragraph),
+            Just(BlockKind::Quote),
+            any::<bool>().prop_map(|ordered| BlockKind::ListItem { ordered, checked: None }),
+            Just(BlockKind::ListItem { ordered: false, checked: Some(true) }),
+        ],
+        space in " ?",
+        rest in "[a-z1#*_`=~<>\\[\\]()!&$\\\\.\\-+|^:{}]([a-z 1#*_`=~<>\\[\\]()!&$\\\\.\\-+|^:{}\n]{0,12}[a-z.])?",
+    ) {
+        let note = "<!-- a, *b* -->";
+        let (rest, _) = collapse_breaks(&rest, &[]);
+        let text = format!("{note}{space}{rest}");
+        let block = NewBlock::new(kind, text).spans(vec![Span::new(0, note.len(), Mark::Raw)]);
+        let after = NewBlock::new(BlockKind::Heading(1), "after");
+        let md = write_blocks(None, &[block.clone(), after.clone()]);
+        prop_assert_eq!(parse(&md).blocks, [block, after], "{}", md);
+    }
+}

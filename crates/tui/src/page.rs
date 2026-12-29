@@ -866,6 +866,11 @@ impl Page {
                 Some(at) => self.edit_note(at),
                 None => self.say(tr("A footnote can't go here.")),
             },
+            Command::Comment => {
+                if !self.editor.insert_comment(now) {
+                    self.say(tr("A note can't go here."));
+                }
+            }
             Command::EditFootnote => self.edit_note(caret),
             Command::FollowFootnote => self.follow_footnote(caret),
             Command::DeleteUnusedFootnotes => {

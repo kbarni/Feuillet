@@ -3,6 +3,7 @@
 //! only when someone links to it, written at the end of its text (` ^id`).
 
 use crate::attrs::Attrs;
+use crate::comments;
 use crate::editor::Editor;
 use crate::history::EditKind;
 use crate::id::BlockId;
@@ -30,8 +31,9 @@ pub fn anchors(doc: &Document) -> Vec<Anchor> {
     for (i, b) in doc.blocks().iter().enumerate() {
         match b.kind {
             BlockKind::Heading(level) => {
-                let (name, attrs) = Attrs::split_trailing(&b.text)
-                    .unwrap_or_else(|| (b.text.as_str(), Attrs::default()));
+                let text = comments::without(b);
+                let (name, attrs) =
+                    Attrs::split_trailing(&text).unwrap_or_else(|| (&*text, Attrs::default()));
                 out.push(Anchor {
                     block: i,
                     name: name.to_owned(),

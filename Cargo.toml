@@ -65,6 +65,8 @@ sys-locale = "0.3.2"
 rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# Compares version numbers, for the update check; already in the build through typst.
+semver = "1.0"
 tokio = { version = "1.55", default-features = false, features = ["rt"] }
 # Pictures in the page, decoded by the crates the exports already use; no network, no plugins.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }

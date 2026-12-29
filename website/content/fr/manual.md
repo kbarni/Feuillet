@@ -492,7 +492,7 @@ Quand un autre programme modifie le document ouvert, Feuillet charge le changeme
 
 #### Votre vie privée {#saving-and-earlier-versions-your-privacy}
 
-Feuillet n’a pas de compte et ne collecte rien. Il n’utilise le réseau que pour montrer les images qu’un document prend sur le web, pour les liens que vous suivez, et pour l’[Assistant d’écriture](#writing-assistant) si vous le configurez.
+Feuillet n’a pas de compte et ne collecte rien. Il n’utilise le réseau que pour montrer les images qu’un document prend sur le web, pour les liens que vous suivez, et pour l’[Assistant d’écriture](#writing-assistant) si vous le configurez. Il demande aussi à GitHub, au démarrage, s’il existe une nouvelle version ; vous pouvez désactiver cela dans les réglages, sous *Interface*.
 
 ### Importer et exporter {#import-and-export}
 

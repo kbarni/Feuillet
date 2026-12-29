@@ -492,7 +492,7 @@ Eine Version wird aufbewahrt, wenn Sie ein Dokument öffnen, etwa alle fünf Min
 
 #### Ihre Privatsphäre {#saving-and-earlier-versions-your-privacy}
 
-Feuillet hat kein Konto und sammelt nichts. Das Netzwerk benutzt es nur, um Bilder anzuzeigen, die ein Dokument aus dem Web holt, für Links, denen Sie folgen, und für den [Schreibassistenten](#writing-assistant), wenn Sie ihn einrichten.
+Feuillet hat kein Konto und sammelt nichts. Das Netzwerk benutzt es nur, um Bilder anzuzeigen, die ein Dokument aus dem Web holt, für Links, denen Sie folgen, und für den [Schreibassistenten](#writing-assistant), wenn Sie ihn einrichten. Außerdem fragt es beim Start GitHub, ob es eine neue Version gibt; das lässt sich in den Einstellungen unter *Oberfläche* abschalten.
 
 ### Importieren und exportieren {#import-and-export}
 

@@ -8,6 +8,7 @@ use feuillet_store::manual;
 
 use crate::app::App;
 use crate::i18n::tr;
+use crate::update::Updates;
 
 const PROJECT: &str = "https://github.com/kbarni/Feuillet";
 const ICON: &[u8] = include_bytes!("../assets/icon-128.png");
@@ -42,7 +43,7 @@ impl About {
         self.open
     }
 
-    fn show(&mut self, ctx: &Context) {
+    fn show(&mut self, ctx: &Context, updates: &mut Updates) {
         if self.icon.is_none()
             && let Ok(icon) = eframe::icon_data::from_png_bytes(ICON)
         {
@@ -68,6 +69,8 @@ impl About {
                     }
                     ui.heading("Feuillet");
                     ui.label(format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
+                    ui.add_space(8.0);
+                    updates.show(ui);
                     ui.add_space(8.0);
                     ui.label(tr(
                         "A word processor that keeps your documents as Markdown files.",
@@ -95,7 +98,7 @@ impl About {
 impl App {
     pub(crate) fn show_about(&mut self, ctx: &Context) {
         if self.about.is_open() {
-            self.about.show(ctx);
+            self.about.show(ctx, &mut self.updates);
             if !self.about.is_open() {
                 self.view.focus();
             }

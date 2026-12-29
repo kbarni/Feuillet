@@ -492,7 +492,7 @@ When another program changes the open document, Feuillet loads the change, and m
 
 #### Your privacy {#saving-and-earlier-versions-your-privacy}
 
-Feuillet has no account and collects nothing. It uses the network only to show the pictures that a document takes from the web, for the links you follow, and for the [Writing assistant](#writing-assistant) if you set it up.
+Feuillet has no account and collects nothing. It uses the network only to show the pictures that a document takes from the web, for the links you follow, and for the [Writing assistant](#writing-assistant) if you set it up. It also asks GitHub at startup whether there is a new version; you can turn that off in the settings, under *Interface*.
 
 ### Import and export {#import-and-export}
 

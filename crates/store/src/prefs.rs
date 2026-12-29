@@ -103,6 +103,8 @@ pub struct Prefs {
     /// What typing changes.
     pub typography: Options,
     pub assistant: Assistant,
+    /// New versions aren't looked for when the app starts.
+    pub updates_off: bool,
     pub library: Option<PathBuf>,
     /// Recently opened documents, most recent first.
     pub recent: Vec<PathBuf>,
@@ -137,6 +139,7 @@ impl Prefs {
                 Some(("daily-goal", v)) => p.daily_goal = parse_goal(v),
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
                 Some(("grammar", v)) => p.grammar_off = v.trim() == "off",
+                Some(("updates", v)) => p.updates_off = v.trim() == "off",
                 Some(("picture-frames", v)) => p.frames_off = v.trim() == "off",
                 Some(("typography-off", v)) => {
                     for (name, on) in typography_rules(&mut p.typography) {
@@ -203,6 +206,9 @@ impl Prefs {
         }
         if self.grammar_off {
             text.push_str("grammar=off\n");
+        }
+        if self.updates_off {
+            text.push_str("updates=off\n");
         }
         if self.frames_off {
             text.push_str("picture-frames=off\n");

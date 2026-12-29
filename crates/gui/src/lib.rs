@@ -31,4 +31,5 @@ pub mod sidebar;
 mod source;
 pub mod spelling;
 pub mod theme;
+pub mod update;
 pub mod web;

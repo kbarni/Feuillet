@@ -87,7 +87,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 
 | Data | What it contains | Folder |
 |---|---|---|
-| Preferences | Your settings (the theme, the language of the interface if you chose one, whether the system's fonts are used, whether focus and typewriter modes are on, the daily goal if you set one, whether spelling and grammar are checked and in which language, whether the terminal version draws frames for pictures, the typography rules turned on or off and the style of quotes if you chose one), the writing assistant's server if you set one up (its address, the model, whether the model decides how much it reasons, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
+| Preferences | Your settings (the theme, the language of the interface if you chose one, whether the system's fonts are used, whether focus and typewriter modes are on, the daily goal if you set one, whether spelling and grammar are checked and in which language, whether the terminal version draws frames for pictures, the typography rules turned on or off and the style of quotes if you chose one, whether new versions are looked for at startup), the writing assistant's server if you set one up (its address, the model, whether the model decides how much it reasons, and whether you agreed to send it whole documents), the library folder and the last 10 used, the last 20 documents opened and the favourites (their paths), in `prefs.txt` | config |
 | Custom dictionary | Words you added to the spelling dictionary, in `dictionary.txt`, one per line | config |
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |
@@ -161,8 +161,8 @@ synced. Information written into a document, such as its properties, stays in th
 
 ## Network
 
-Feuillet uses the network only for what a document shows and for what you ask for. It doesn't look for updates.
-It never sends your documents, their names or your settings. The one exception is the text you
+Feuillet uses the network only for what a document shows, for what you ask for, and to look for a new version when
+it starts, which you can turn off. It never sends your documents, their names or your settings. The one exception is the text you
 give to the writing assistant.
 
 - **Images on the web:** when you open a document that shows an image from a web address
@@ -171,6 +171,14 @@ give to the writing assistant.
   and that the request comes from Feuillet. It can therefore tell that someone opened a document with that
   image: keep this in mind with documents you receive from others. Feuillet sends no cookies and nothing about
   the document. Fetched images are kept in memory until you quit, never on disk (an export contains them).
+- **New versions:** each time the desktop app starts, it asks GitHub, where Feuillet is published, which version is the
+  newest (one request to `api.github.com`). **This is on by default**, from the first start; turn it off in the
+  settings, under *Interface*: *Check for updates at startup*. *Check for updates*, in the palette and in the *About*
+  window, asks when you choose it, also when the check at startup is off. GitHub sees your IP address, the time, and
+  that the request comes from Feuillet, under [its own privacy
+  statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). The request doesn't
+  say which version you have, and holds nothing about you, your settings or your documents. The answer is kept in memory
+  only. Feuillet downloads and installs nothing: it shows a link to the new version's page.
 - **Links:** clicking a web link opens it in your default browser, whose own privacy policy then applies.
 
 ### Writing assistant

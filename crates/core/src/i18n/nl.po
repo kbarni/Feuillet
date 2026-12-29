@@ -2413,3 +2413,30 @@ msgstr "Vrije software, onder de GNU General Public License, versie 3 of later."
 
 msgid "The project's page"
 msgstr "De pagina van het project"
+
+msgid "New version available:"
+msgstr "Nieuwe versie beschikbaar:"
+
+msgid "Check for updates"
+msgstr "Zoeken naar updates"
+
+msgid "Looking for a new version…"
+msgstr "Zoeken naar een nieuwe versie…"
+
+msgid "This is the newest version."
+msgstr "Dit is de nieuwste versie."
+
+msgid "GitHub answers no more requests for now. Try again later."
+msgstr "GitHub beantwoordt voorlopig geen verzoeken meer. Probeer het later opnieuw."
+
+msgid "Can't look for a new version."
+msgstr "Kan niet naar een nieuwe versie zoeken."
+
+msgid "Updates"
+msgstr "Updates"
+
+msgid "Check for updates at startup"
+msgstr "Bij het opstarten zoeken naar updates"
+
+msgid "Asks GitHub which version is the newest. Nothing about you or your documents is sent, and nothing is installed."
+msgstr "Vraagt GitHub wat de nieuwste versie is. Er wordt niets over jou of je documenten verzonden en er wordt niets geïnstalleerd."

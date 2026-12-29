@@ -32,6 +32,7 @@ use crate::sidebar::Library;
 use crate::source::Source;
 use crate::spelling::Spelling;
 use crate::theme::{self, Colours, Tokens};
+use crate::update::Updates;
 use crate::web::Web;
 
 /// The two versions of a document that conflict, compared.
@@ -73,6 +74,8 @@ pub struct App {
     palette: Palette,
     pub(crate) settings: Settings,
     pub(crate) about: About,
+    /// The newest version, looked for on the web.
+    pub(crate) updates: Updates,
     /// Where the manual is copied; `None` for an app without one (tests, the sample).
     pub(crate) manual: Option<PathBuf>,
     /// The settings in use.
@@ -148,6 +151,7 @@ impl App {
             palette: Palette::default(),
             settings: Settings::default(),
             about: About::default(),
+            updates: Updates::default(),
             manual: None,
             values: Values::default(),
             spelling: Spelling::default(),
@@ -449,7 +453,7 @@ impl App {
         // App-wide shortcuts, before the editor sees the keys.
         for cmd in commands::ALL.into_iter().filter(|c| c.is_app()) {
             if cmd.all_keys().any(|sc| consume_exact(ui, &sc)) {
-                self.run_app_command(cmd, now);
+                self.run_app_command(ui.ctx(), cmd, now);
             }
         }
         if self.settings.is_open()
@@ -484,6 +488,7 @@ impl App {
                 .request_repaint_after(std::time::Duration::from_secs_f64(next));
         }
         self.count_today();
+        self.poll_updates();
         if ui.input(|i| i.viewport().close_requested()) {
             self.close_document(now);
             if !self.quit_anyway && !self.is_saved() {
@@ -653,7 +658,7 @@ impl App {
         }
     }
 
-    pub(crate) fn run_app_command(&mut self, cmd: Command, now: f64) {
+    pub(crate) fn run_app_command(&mut self, ctx: &egui::Context, cmd: Command, now: f64) {
         if let Some(place) = Place::of(cmd) {
             self.run_side_command(place);
             return;
@@ -666,6 +671,7 @@ impl App {
             Command::Settings => self.settings.open(),
             Command::Help => self.open_manual(),
             Command::About => self.about.open(),
+            Command::CheckUpdates => self.check_updates(ctx),
             Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
             Command::SourceView => self.toggle_source(),
             Command::MapView => self.toggle_map(),
@@ -761,7 +767,7 @@ impl App {
                 self.view.focus();
             }
             Some(Item::Command(cmd)) if cmd.is_app() => {
-                self.run_app_command(cmd, now);
+                self.run_app_command(ui.ctx(), cmd, now);
                 // These may open nothing that takes the keyboard: there is no place to go back to, or a file
                 // dialog was cancelled. A message above the page keeps it for its button.
                 let stays = matches!(
@@ -870,7 +876,10 @@ impl App {
                         ui.label(format!("{}: {:.1} ms", tr("frame"), self.frame_ms));
                     }
                     let right = egui::Layout::right_to_left(egui::Align::Center);
-                    ui.with_layout(right, |ui| self.settings_button(ui));
+                    ui.with_layout(right, |ui| {
+                        self.settings_button(ui);
+                        self.update_status(ui);
+                    });
                 });
             });
     }

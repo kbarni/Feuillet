@@ -81,8 +81,9 @@ others. [How to start them on each system](packaging/README.md#packages-and-rele
 
 ## Your privacy
 
-Feuillet uses the network only to show pictures that a document takes from the web, for links you follow, and for the
-writing assistant once you have set it up. [PRIVACY.md](PRIVACY.md) says what is stored, where, and how to delete it.
+Feuillet uses the network only to show pictures that a document takes from the web, for links you follow, to ask GitHub at
+startup whether there is a new version (you can turn this off in the settings), and for the writing assistant once you have
+set it up. [PRIVACY.md](PRIVACY.md) says what is stored, where, and how to delete it.
 
 ## Working on Feuillet
 

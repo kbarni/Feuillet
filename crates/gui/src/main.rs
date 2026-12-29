@@ -80,7 +80,10 @@ fn main() -> eframe::Result {
             if let Some(dir) = feuillet_store::manual::default_dir() {
                 app.set_manual(dir);
             }
-            app.web = Some(feuillet_gui::web::Web::default());
+            let web = feuillet_gui::web::Web::default();
+            app.set_updates(feuillet_gui::update::github(web.clone()));
+            app.check_updates_at_start(&cc.egui_ctx);
+            app.web = Some(web);
             app.background_saves = true;
             Ok(Box::new(app))
         }),

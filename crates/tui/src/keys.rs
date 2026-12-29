@@ -24,8 +24,8 @@ const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
 /// Every command, in the palette's order.
 pub fn all() -> impl Iterator<Item = Act> {
-    // The mind map isn't built in the terminal.
-    let here = |c: &Command| *c != Command::MapView && !c.is_idea();
+    // The mind map and the update check are the desktop app's only.
+    let here = |c: &Command| !matches!(c, Command::MapView | Command::CheckUpdates) && !c.is_idea();
     ALL.into_iter().filter(here).map(Act::Core).chain(OWN)
 }
 

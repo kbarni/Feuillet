@@ -1,5 +1,5 @@
-//! Fetching the pictures a document shows from the web: with the writing assistant (`feuillet-ai`), the
-//! app's only network code. `PRIVACY.md` says what
+//! Fetching the pictures a document shows from the web, and asking GitHub for the newest version
+//! (`update.rs`): with the writing assistant (`feuillet-ai`), the app's only network code. `PRIVACY.md` says what
 //! a request reveals. Nothing is kept on disk, no cookie is stored, and no request says which document it
 //! is for.
 
@@ -9,11 +9,15 @@ use std::time::Duration;
 
 use ureq::tls::{RootCerts, TlsConfig};
 
+use crate::update::CheckError;
+
 /// What a request says it comes from.
 const AGENT: &str = "Feuillet";
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// The largest file fetched.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
+/// The largest answer read from GitHub.
+const MAX_ANSWER: u64 = 1024 * 1024;
 /// What the files kept in memory may take together.
 const MAX_KEPT: usize = 128 * 1024 * 1024;
 
@@ -81,6 +85,26 @@ impl Web {
         }
         kept.insert(url, Arc::clone(&bytes));
         Some(bytes)
+    }
+
+    /// GitHub's answer at `url`, an address of its API; HTTPS only, and nothing is kept. Waits for the server.
+    pub(crate) fn github(&self, url: &str) -> Result<String, CheckError> {
+        let failed = |e: ureq::Error| match e {
+            ureq::Error::StatusCode(403 | 429) => CheckError::RateLimited,
+            e => CheckError::Failed(e.to_string()),
+        };
+        let request = self
+            .agent
+            .get(url)
+            .header("Accept", "application/vnd.github+json");
+        let mut answer = request
+            .config()
+            .https_only(true)
+            .build()
+            .call()
+            .map_err(failed)?;
+        let body = answer.body_mut().with_config().limit(MAX_ANSWER);
+        body.read_to_string().map_err(failed)
     }
 
     /// Fetches several files at once, before they are needed together. Waits for all of them.

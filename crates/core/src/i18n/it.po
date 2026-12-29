@@ -2413,3 +2413,30 @@ msgstr "Software libero, con licenza GNU General Public License, versione 3 o su
 
 msgid "The project's page"
 msgstr "La pagina del progetto"
+
+msgid "New version available:"
+msgstr "Nuova versione disponibile:"
+
+msgid "Check for updates"
+msgstr "Cerca aggiornamenti"
+
+msgid "Looking for a new version…"
+msgstr "Ricerca di una nuova versione…"
+
+msgid "This is the newest version."
+msgstr "Questa è la versione più recente."
+
+msgid "GitHub answers no more requests for now. Try again later."
+msgstr "Per ora GitHub non risponde ad altre richieste. Riprova più tardi."
+
+msgid "Can't look for a new version."
+msgstr "Impossibile cercare una nuova versione."
+
+msgid "Updates"
+msgstr "Aggiornamenti"
+
+msgid "Check for updates at startup"
+msgstr "Cerca aggiornamenti all'avvio"
+
+msgid "Asks GitHub which version is the newest. Nothing about you or your documents is sent, and nothing is installed."
+msgstr "Chiede a GitHub qual è la versione più recente. Non viene inviato nulla su di te o sui tuoi documenti, e non viene installato nulla."

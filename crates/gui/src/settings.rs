@@ -64,6 +64,7 @@ pub struct Values {
     pub language: Option<String>,
     pub typography: Options,
     pub assistant: prefs::Assistant,
+    pub updates_off: bool,
 }
 
 impl From<&Prefs> for Values {
@@ -80,6 +81,7 @@ impl From<&Prefs> for Values {
             language: p.language.clone(),
             typography: p.typography,
             assistant: p.assistant.clone(),
+            updates_off: p.updates_off,
         }
     }
 }
@@ -205,6 +207,15 @@ fn interface(ui: &mut Ui, values: &mut Values, focus: bool) {
         })
         .response
         .labelled_by(title.id);
+    ui.add_space(8.0);
+    ui.strong(tr("Updates"));
+    let mut on = !values.updates_off;
+    ui.checkbox(&mut on, tr("Check for updates at startup"));
+    values.updates_off = !on;
+    let help = tr(
+        "Asks GitHub which version is the newest. Nothing about you or your documents is sent, and nothing is installed.",
+    );
+    ui.label(egui::RichText::new(help).small());
 }
 
 /// How the page behaves while writing.
@@ -422,6 +433,7 @@ impl App {
                 p.grammar_off = values.grammar_off;
                 p.language = values.language;
                 p.typography = values.typography;
+                p.updates_off = values.updates_off;
             });
             self.apply_theme(ui.ctx());
         }

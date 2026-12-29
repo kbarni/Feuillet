@@ -248,7 +248,7 @@ impl App {
             self.toggle_sidebar();
         }
         if let Some(cmd) = run {
-            self.run_app_command(cmd, now);
+            self.run_app_command(ui.ctx(), cmd, now);
         }
         if let Some(tab) = clicked {
             let focus = self.side.state.click(tab);

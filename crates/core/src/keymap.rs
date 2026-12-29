@@ -168,6 +168,8 @@ pub enum Command {
     /// Opens the manual that comes with the program, as a library.
     Help,
     About,
+    /// Looks for a newer version of the program (the desktop app only).
+    CheckUpdates,
     /// How the page is shown while writing: the block being written stands out, its line stays in the middle.
     FocusMode,
     TypewriterMode,
@@ -202,7 +204,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 125] = [
+pub const ALL: [Command; 126] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -245,6 +247,7 @@ pub const ALL: [Command; 125] = [
     Command::Settings,
     Command::Help,
     Command::About,
+    Command::CheckUpdates,
     Command::FocusMode,
     Command::TypewriterMode,
     Command::SourceView,
@@ -443,6 +446,7 @@ impl Command {
             Command::Settings => tr("Settings…"),
             Command::Help => tr("Open the manual"),
             Command::About => tr("About Feuillet"),
+            Command::CheckUpdates => tr("Check for updates"),
             Command::FocusMode => tr("Focus mode: only the current block stands out"),
             Command::TypewriterMode => tr("Typewriter mode: the current line stays in the middle"),
             Command::SourceView => tr("Show the Markdown source or go back"),
@@ -569,7 +573,7 @@ impl Command {
             Command::FocusLibrary => ctrl_shift('E'),
             Command::Settings => ctrl(','),
             Command::Help => plain(Key::F(1)),
-            Command::About => return None,
+            Command::About | Command::CheckUpdates => return None,
             Command::FocusMode => plain(Key::F(8)),
             Command::TypewriterMode => plain(Key::F(8)).shift(),
             Command::SourceView => ctrl('/'),
@@ -662,6 +666,7 @@ impl Command {
                 | Command::Settings
                 | Command::Help
                 | Command::About
+                | Command::CheckUpdates
                 | Command::FocusMode
                 | Command::TypewriterMode
                 | Command::SourceView

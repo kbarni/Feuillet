@@ -3503,6 +3503,8 @@ dependencies = [
  "resvg",
  "rfd",
  "rustls",
+ "semver",
+ "serde_json",
  "syntect",
  "tempfile",
  "two-face",

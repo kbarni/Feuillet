@@ -5,7 +5,7 @@ description: Wie Sie Feuillet benutzen, von der ersten Seite bis zum eigenen Wik
 
 Drücken Sie `Ctrl+P` und tippen Sie, was Sie tun möchten: Feuillet zeigt die passenden Befehle mit ihren Tastenkürzeln. Der Rest dieser Seite ist für alle, die mehr wissen möchten.
 
-Dieses Handbuch beschreibt Feuillet 1.6 mit den Namen der deutschen Oberfläche; die Bilder zeigen die englische. Die Tasten heißen hier wie in der App: `Ctrl` ist die Taste Strg, `Shift` die Umschalttaste, `Enter` die Eingabetaste. Auf einem Mac ist `Ctrl` die Befehlstaste. Denselben Text gibt es auf Englisch als [Wiki aus verknüpften Seiten](https://github.com/kbarni/Feuillet/tree/main/docs/sample), zum Öffnen in Feuillet und zum Üben.
+Dieses Handbuch beschreibt Feuillet 1.7 mit den Namen der deutschen Oberfläche; die Bilder zeigen die englische. Die Tasten heißen hier wie in der App: `Ctrl` ist die Taste Strg, `Shift` die Umschalttaste, `Enter` die Eingabetaste. Auf einem Mac ist `Ctrl` die Befehlstaste. Denselben Text gibt es auf Englisch als [Wiki aus verknüpften Seiten](https://github.com/kbarni/Feuillet/tree/main/docs/sample), zum Öffnen in Feuillet und zum Üben.
 
 ## Beginnen {#part-start}
 

@@ -49,4 +49,4 @@ Welcome. This manual is a small wiki: a folder of ordinary documents that link t
 - [[Glossary]]
 
 > [!note]- About this manual
-> It describes Feuillet 1.6. The names of commands are those of the English interface; `Ctrl` is the Command key on a Mac. The pages are real files, so what you type in them is saved: use the [[Practice page]] for experiments.
+> It describes Feuillet 1.7. The names of commands are those of the English interface; `Ctrl` is the Command key on a Mac. The pages are real files, so what you type in them is saved: use the [[Practice page]] for experiments.

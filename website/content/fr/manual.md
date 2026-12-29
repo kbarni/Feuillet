@@ -5,7 +5,7 @@ description: Comment utiliser Feuillet, de la première page à votre propre wik
 
 Appuyez sur `Ctrl+P` et tapez ce que vous voulez faire : Feuillet liste les commandes qui conviennent, avec leurs raccourcis. Le reste de cette page est là pour en savoir plus.
 
-Ce manuel décrit Feuillet 1.6, avec les noms de l’interface en français ; les images montrent l’interface en anglais. Les touches sont nommées comme dans l’application : `Shift` est la touche Maj, `Enter` la touche Entrée. Sur un Mac, `Ctrl` est la touche Commande. Le même texte existe en anglais sous la forme d’un [wiki de pages liées](https://github.com/kbarni/Feuillet/tree/main/docs/sample), à ouvrir dans Feuillet pour s’exercer.
+Ce manuel décrit Feuillet 1.7, avec les noms de l’interface en français ; les images montrent l’interface en anglais. Les touches sont nommées comme dans l’application : `Shift` est la touche Maj, `Enter` la touche Entrée. Sur un Mac, `Ctrl` est la touche Commande. Le même texte existe en anglais sous la forme d’un [wiki de pages liées](https://github.com/kbarni/Feuillet/tree/main/docs/sample), à ouvrir dans Feuillet pour s’exercer.
 
 ## Commencer {#part-start}
 

@@ -5,7 +5,7 @@ description: How to use Feuillet, from the first page to a wiki of your own.
 
 Press `Ctrl+P` and type what you want to do: Feuillet lists the commands that fit, with their shortcuts. The rest of this page is for when you want to know more.
 
-This manual describes Feuillet 1.6, with the names of the English interface. On a Mac, `Ctrl` is the Command key. The same text comes as a [wiki of linked pages](https://github.com/kbarni/Feuillet/tree/main/docs/sample), to open in Feuillet and practise on.
+This manual describes Feuillet 1.7, with the names of the English interface. On a Mac, `Ctrl` is the Command key. The same text comes as a [wiki of linked pages](https://github.com/kbarni/Feuillet/tree/main/docs/sample), to open in Feuillet and practise on.
 
 ## Start {#part-start}
 

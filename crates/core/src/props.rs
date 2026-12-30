@@ -300,6 +300,11 @@ fn write_scalar(s: &str, in_flow: bool) -> String {
     out
 }
 
+/// A value as it is written after `key: `, in quotes if other programs would misread it.
+pub fn scalar_text(s: &str) -> String {
+    write_scalar(s, false)
+}
+
 /// The lines for `key: value`. A list keeps the style of `old` lines (flow or block, indent).
 fn write_entry(key: &str, value: &Value, old: &[&str], eol: &str) -> Option<Vec<String>> {
     match value {

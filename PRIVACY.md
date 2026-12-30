@@ -1,6 +1,6 @@
 # Feuillet privacy policy
 
-> This policy describes version 1.7.0. Each change to what the app stores or sends updates this file in the same
+> This policy describes version 1.7.0 and the changes made since. Each change to what the app stores or sends updates this file in the same
 > change (rules 21–26 in `CLAUDE.md`).
 
 Feuillet is a desktop text editor that works on Markdown files in folders you choose. It runs entirely on
@@ -43,6 +43,10 @@ They are read when you export, and also while the document is open, to show its 
 kept in memory only. The open
 and save dialogs are your system's (on Linux, through the desktop portal), so your desktop may remember
 recently used folders.
+
+A template is a document in a folder of your library, *Templates*, which Feuillet makes when you first keep a document as
+a template. A document made from one is a new `.md` file at the top of the library, under the name you give; the day and
+the time are written in it only where the template asks for them.
 
 PDF export runs entirely inside Feuillet. It reads the fonts installed on your computer to typeset the page
 and downloads nothing for it (no fonts, no packages). The PDF carries the document's title, author and tags

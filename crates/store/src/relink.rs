@@ -116,6 +116,38 @@ pub fn affected(index: &Index, old: &Path, new: &Path) -> Vec<(PathBuf, Names)> 
     out
 }
 
+/// The text of a document of the folder `from`, copied to the folder `to`: its pictures, its links to files and
+/// the files in its properties are still those of the original. `None` when it can't be done safely.
+pub fn carried(text: &str, from: &Path, to: &Path) -> Option<String> {
+    let doc = Doc::of(from, &feuillet_md::read(text));
+    let place = Place {
+        from,
+        to,
+        moved: &|p| p.to_path_buf(),
+    };
+    let embeds = doc.links.iter().map(|l| &l.to);
+    let embeds = embeds.filter(|w| w.embed && is_attachment(&w.target));
+    let names = Names {
+        links: embeds
+            .filter_map(|w| Some((w.target.clone(), place.embed(&w.target)?)))
+            .collect(),
+        addresses: doc
+            .addresses
+            .iter()
+            .filter_map(|a| Some((a.clone(), place.address(a)?)))
+            .collect(),
+        files: doc
+            .files
+            .iter()
+            .filter_map(|f| Some((f.clone(), place.file(&f.replace('%', "%25"))?)))
+            .collect(),
+    };
+    if names.is_empty() {
+        return Some(text.to_owned());
+    }
+    relink(text, &names)
+}
+
 /// How many documents outside `folder` link to a document in it, or use one of its files.
 pub fn users(index: &Index, folder: &Path) -> usize {
     let inside = |p: &Path| p.starts_with(folder);

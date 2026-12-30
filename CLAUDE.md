@@ -170,7 +170,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `feuillet-gui`: the editor widget and its UI (`editor/`), library sidebar, the external-change prompt. The
   command table with its shortcuts is `core::keymap`; `gui/src/commands.rs` translates it to egui's keys. The library folder is chosen with `Ctrl+O`; documents and folders are
   renamed (`F2`), moved to another folder (`gui/src/mover.rs`) or to the trash, with their versions and the links to them
-  (`store::moves`, `store::relink`), from the sidebar or the palette (`gui/src/files.rs`). The settings window (`Ctrl+,`,
+  (`store::moves`, `store::relink`), from the sidebar or the palette (`gui/src/files.rs`). Documents are made from templates, those of the library's *Templates* folder (`store::templates`, `gui/src/templates.rs`). The settings window (`Ctrl+,`,
   `gui/src/settings.rs`) has five sections, Interface (the theme: the system's, or one of six in `gui/src/theme/colours.rs`; the fonts: Inter with Source Serif 4 for the page, bundled, or the system's, `gui/src/fonts.rs`), Page (focus and typewriter modes), Spelling, Typography and Writing assistant; new
   settings go there. The interface is in English, French, German, Spanish, Italian, Dutch and Portuguese: `core::i18n`,
   with a catalogue for each in `crates/core/src/i18n/*.po`. A new text needs its translation in every one (a test of `core`

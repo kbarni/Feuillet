@@ -2440,3 +2440,36 @@ msgstr "Buscar actualizaciones al iniciar"
 
 msgid "Asks GitHub which version is the newest. Nothing about you or your documents is sent, and nothing is installed."
 msgstr "Pregunta a GitHub cuál es la versión más reciente. No se envía nada sobre usted ni sobre sus documentos, y no se instala nada."
+
+msgid "Templates"
+msgstr "Plantillas"
+
+msgid "New document from a template…"
+msgstr "Nuevo documento a partir de una plantilla…"
+
+msgid "Save a copy as a template"
+msgstr "Guardar una copia como plantilla"
+
+msgid "New document from a template"
+msgstr "Nuevo documento a partir de una plantilla"
+
+msgid "Type a template's name"
+msgstr "Escriba el nombre de una plantilla"
+
+msgid "Name of the new document"
+msgstr "Nombre del nuevo documento"
+
+msgid "There is no template yet. Any document can be one: open it and run “Save a copy as a template”, or put it in the folder Templates of the library."
+msgstr "Todavía no hay plantillas. Cualquier documento puede serlo: ábralo y ejecute «Guardar una copia como plantilla», o póngalo en la carpeta Plantillas de la biblioteca."
+
+msgid "Kept in the folder of templates:"
+msgstr "Guardado en la carpeta de plantillas:"
+
+msgid "Write {{title}}, {{date}} or {{time}} in it: they are filled in when you make a document from it."
+msgstr "Escriba en ella {{title}}, {{date}} o {{time}}: el título, la fecha o la hora los sustituyen al crear un documento."
+
+msgid "Its pictures and links could not be changed to lead to the same files; check them."
+msgstr "No se pudieron cambiar sus imágenes y enlaces para que lleven a los mismos archivos; compruébelos."
+
+msgid "The template wasn't saved:"
+msgstr "La plantilla no se guardó:"

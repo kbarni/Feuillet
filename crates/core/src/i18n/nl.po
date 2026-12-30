@@ -2440,3 +2440,36 @@ msgstr "Bij het opstarten zoeken naar updates"
 
 msgid "Asks GitHub which version is the newest. Nothing about you or your documents is sent, and nothing is installed."
 msgstr "Vraagt GitHub wat de nieuwste versie is. Er wordt niets over jou of je documenten verzonden en er wordt niets geïnstalleerd."
+
+msgid "Templates"
+msgstr "Sjablonen"
+
+msgid "New document from a template…"
+msgstr "Nieuw document op basis van een sjabloon…"
+
+msgid "Save a copy as a template"
+msgstr "Een kopie als sjabloon opslaan"
+
+msgid "New document from a template"
+msgstr "Nieuw document op basis van een sjabloon"
+
+msgid "Type a template's name"
+msgstr "Typ de naam van een sjabloon"
+
+msgid "Name of the new document"
+msgstr "Naam van het nieuwe document"
+
+msgid "There is no template yet. Any document can be one: open it and run “Save a copy as a template”, or put it in the folder Templates of the library."
+msgstr "Er is nog geen sjabloon. Elk document kan er een zijn: open het en kies “Een kopie als sjabloon opslaan”, of zet het in de map Sjablonen van de bibliotheek."
+
+msgid "Kept in the folder of templates:"
+msgstr "Bewaard in de map met sjablonen:"
+
+msgid "Write {{title}}, {{date}} or {{time}} in it: they are filled in when you make a document from it."
+msgstr "Schrijf er {{title}}, {{date}} of {{time}} in: de titel, de datum of de tijd wordt ingevuld als u er een document van maakt."
+
+msgid "Its pictures and links could not be changed to lead to the same files; check them."
+msgstr "De afbeeldingen en links konden niet worden aangepast om naar dezelfde bestanden te leiden; controleer ze."
+
+msgid "The template wasn't saved:"
+msgstr "Het sjabloon is niet opgeslagen:"

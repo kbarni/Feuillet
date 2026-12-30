@@ -30,6 +30,7 @@ pub mod settings;
 pub mod sidebar;
 mod source;
 pub mod spelling;
+mod templates;
 pub mod theme;
 pub mod update;
 pub mod web;

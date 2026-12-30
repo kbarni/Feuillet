@@ -393,6 +393,12 @@ Si d’autres pages mènent à ce que vous avez renommé ou déplacé, Feuillet 
 > [!warning] Renommez dans Feuillet
 > Si vous renommez un fichier avec un autre programme, les liens vers lui ne sont pas mis à jour, et son historique repart de zéro.
 
+#### Modèles {#organising-the-library-templates}
+
+Un modèle est un document ordinaire du dossier *Modèles* de la bibliothèque. *Enregistrer une copie comme modèle*, dans la palette, en place un dans ce dossier, et *Nouveau document à partir d’un modèle…* en fait un document, après en avoir demandé le nom.
+
+Dans un modèle, `{{title}}`, `{{date}}` et `{{time}}` représentent le nom du nouveau document, le jour (`2026-12-30`) et l’heure. Ils fonctionnent aussi dans les propriétés.
+
 #### Favoris et documents récents {#organising-the-library-favourites-and-recent-documents}
 
 *Ajouter le document aux favoris ou l’en retirer* place une page en haut du panneau latéral, un bon endroit pour la page de départ d’un wiki. Les derniers documents ouverts sont listés sous les favoris.

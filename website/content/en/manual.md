@@ -393,6 +393,12 @@ If other pages link to what you renamed or moved, Feuillet asks: *Update the lin
 > [!warning] Rename in Feuillet
 > If you rename a file with another program, the links to it are not updated, and its version history starts again.
 
+#### Templates {#organising-the-library-templates}
+
+A template is an ordinary document in the folder *Templates* of the library. *Save a copy as a template*, in the palette, puts one there, and *New document from a template…* makes a document from it, after asking for its name.
+
+In a template, `{{title}}`, `{{date}}` and `{{time}}` stand for the name of the new document, the day (`2026-12-30`) and the time. They work in the properties too.
+
 #### Favourites and recent documents {#organising-the-library-favourites-and-recent-documents}
 
 *Add the document to favourites or remove it* puts a page at the top of the sidebar, a good place for the start page of a wiki. The documents opened last are listed below the favourites.

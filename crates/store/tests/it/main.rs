@@ -9,4 +9,5 @@ mod library;
 mod manual;
 mod rename;
 mod session;
+mod templates;
 mod words;

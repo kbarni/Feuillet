@@ -156,6 +156,9 @@ pub enum Command {
     GoForward,
     Palette,
     NewDocument,
+    /// A document made from one of the folder of templates, and the open one kept as a template there.
+    NewFromTemplate,
+    KeepAsTemplate,
     FocusLibrary,
     ChooseLibrary,
     /// These act on the sidebar's row with the focus (a document or, but for the last, a folder), or on the
@@ -204,7 +207,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 126] = [
+pub const ALL: [Command; 128] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -238,6 +241,8 @@ pub const ALL: [Command; 126] = [
     Command::AssistantFeedback,
     Command::Palette,
     Command::NewDocument,
+    Command::NewFromTemplate,
+    Command::KeepAsTemplate,
     Command::FocusLibrary,
     Command::ChooseLibrary,
     Command::RenameDocument,
@@ -442,6 +447,8 @@ impl Command {
             Command::GoForward => tr("Go forward"),
             Command::Palette => tr("Search commands and documents"),
             Command::NewDocument => tr("New document"),
+            Command::NewFromTemplate => tr("New document from a template…"),
+            Command::KeepAsTemplate => tr("Save a copy as a template"),
             Command::FocusLibrary => tr("Show the folder's documents"),
             Command::Settings => tr("Settings…"),
             Command::Help => tr("Open the manual"),
@@ -570,6 +577,7 @@ impl Command {
             Command::GoForward => alt(Key::Right),
             Command::Palette => ctrl('P'),
             Command::NewDocument => ctrl('N'),
+            Command::NewFromTemplate | Command::KeepAsTemplate => return None,
             Command::FocusLibrary => ctrl_shift('E'),
             Command::Settings => ctrl(','),
             Command::Help => plain(Key::F(1)),
@@ -657,6 +665,8 @@ impl Command {
                 | Command::GoBack
                 | Command::GoForward
                 | Command::NewDocument
+                | Command::NewFromTemplate
+                | Command::KeepAsTemplate
                 | Command::FocusLibrary
                 | Command::ChooseLibrary
                 | Command::RenameDocument

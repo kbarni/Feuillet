@@ -499,3 +499,48 @@ fn a_folder_is_dragged_into_another_which_unfolds_but_not_into_itself() -> Res {
     assert!(f.path("B/C/A/x.md").exists() && !f.path("A").exists());
     Ok(())
 }
+
+#[test]
+fn a_document_is_made_from_a_template_by_keyboard() -> Res {
+    let f = Folder::new(&[
+        ("a.md", "un\n"),
+        ("Bilan.md", "à moi\n"),
+        ("Templates/Lettre.md", "# {{title}}\n\nBordeaux\n"),
+        ("Templates/Réunion.md", "# Réunion\n"),
+    ])?;
+    let mut h = f.open("a.md")?;
+    type_str(&mut h, "X");
+    key(&mut h, Key::P, Modifiers::COMMAND);
+    type_str(&mut h, "from a template");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    type_str(&mut h, "lett");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    // The template's name is selected. One that is taken is refused, and the window stays.
+    type_str(&mut h, "Bilan");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(shows(&h, "Another document has this name."));
+    assert_eq!(fs::read_to_string(f.path("Bilan.md"))?, "à moi\n");
+    type_str(&mut h, "Client");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+
+    assert_eq!(h.state().path(), Some(f.path("Client.md").as_path()));
+    let text = fs::read_to_string(f.path("Client.md"))?;
+    assert_eq!(text, "# Client\n\nBordeaux\n");
+    assert_eq!(fs::read_to_string(f.path("a.md"))?, "Xun\n");
+    // Typing goes to the new page.
+    type_str(&mut h, "Y");
+    assert_eq!(h.state().view.editor.doc().blocks()[0].text, "YClient");
+    Ok(())
+}
+
+#[test]
+fn the_open_document_is_kept_as_a_template() -> Res {
+    let f = Folder::new(&[("a.md", "un\n")])?;
+    let mut h = f.open("a.md")?;
+    h.state_mut().keep_as_template();
+    h.run_steps(3);
+    assert!(shows(&h, "Kept in the folder of templates"));
+    assert_eq!(fs::read_to_string(f.path("Templates/a.md"))?, "un\n");
+    assert_eq!(h.state().path(), Some(f.path("a.md").as_path()));
+    Ok(())
+}

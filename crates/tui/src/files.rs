@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use chrono::Local;
 use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
@@ -12,7 +13,7 @@ use feuillet_core::sidebar::{Sidebar, Tab};
 use feuillet_interop::{Format, Pictures, losses_text, problem_text};
 use feuillet_store::moves::{self, To, relocate};
 use feuillet_store::relink::{self, Names};
-use feuillet_store::{Entry, OpenFile, Session, attachments, moved_path};
+use feuillet_store::{Entry, OpenFile, Session, attachments, moved_path, templates};
 
 use crate::app::App;
 use crate::keys::Act;
@@ -276,6 +277,58 @@ impl App {
                 self.side.focused = false;
             }
             Err(e) => self.say(format!("{} {}: {e}", tr("Can't create"), path.display())),
+        }
+    }
+
+    pub(crate) fn ask_template(&mut self) {
+        let Some(root) = &self.library else {
+            self.say(tr("Choose a library folder first."));
+            return;
+        };
+        let list = List::Templates(templates::templates(root));
+        self.open_list(tr("New document from a template"), true, list);
+    }
+
+    /// Makes a document from a template at the top of the library, and opens it.
+    pub fn new_from_template(
+        &mut self,
+        template: &Path,
+        name: &str,
+        now: f64,
+    ) -> Result<(), String> {
+        let Some(root) = self.library.clone() else {
+            return Err(tr("Choose a library folder first.").to_owned());
+        };
+        if self.path() == Some(template) {
+            // With what was just typed in it.
+            self.flush(now);
+        }
+        let name = name.trim();
+        let made = templates::create(&root, template, name, Local::now().naive_local());
+        let made = made.map_err(|e| moves::trouble(&e, template, To::Name(name)))?;
+        self.files_changed();
+        if self.open(&made.path, now) && made.links_left {
+            self.say(templates::links_left_text());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn keep_as_template(&mut self) {
+        let (Some(root), Some(path)) = (&self.library, self.path()) else {
+            self.say(tr("Choose a library folder first."));
+            return;
+        };
+        let text = feuillet_md::write(self.page.editor.doc());
+        match templates::keep(root, path, text) {
+            Ok(made) => {
+                self.files_changed();
+                let mut said = templates::kept_text(&made);
+                if made.links_left {
+                    said = format!("{said} {}", templates::links_left_text());
+                }
+                self.say(said);
+            }
+            Err(e) => self.say(format!("{} {e}", tr("The template wasn't saved:"))),
         }
     }
 

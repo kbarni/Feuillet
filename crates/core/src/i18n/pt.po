@@ -2440,3 +2440,36 @@ msgstr "Procurar atualizações ao iniciar"
 
 msgid "Asks GitHub which version is the newest. Nothing about you or your documents is sent, and nothing is installed."
 msgstr "Pergunta ao GitHub qual é a versão mais recente. Nada sobre você ou seus documentos é enviado, e nada é instalado."
+
+msgid "Templates"
+msgstr "Modelos"
+
+msgid "New document from a template…"
+msgstr "Novo documento a partir de um modelo…"
+
+msgid "Save a copy as a template"
+msgstr "Salvar uma cópia como modelo"
+
+msgid "New document from a template"
+msgstr "Novo documento a partir de um modelo"
+
+msgid "Type a template's name"
+msgstr "Digite o nome de um modelo"
+
+msgid "Name of the new document"
+msgstr "Nome do novo documento"
+
+msgid "There is no template yet. Any document can be one: open it and run “Save a copy as a template”, or put it in the folder Templates of the library."
+msgstr "Ainda não há modelos. Qualquer documento pode ser um: abra-o e execute “Salvar uma cópia como modelo”, ou coloque-o na pasta Modelos da biblioteca."
+
+msgid "Kept in the folder of templates:"
+msgstr "Salvo na pasta de modelos:"
+
+msgid "Write {{title}}, {{date}} or {{time}} in it: they are filled in when you make a document from it."
+msgstr "Escreva nele {{title}}, {{date}} ou {{time}}: o título, a data ou a hora os substituem quando você cria um documento."
+
+msgid "Its pictures and links could not be changed to lead to the same files; check them."
+msgstr "Não foi possível alterar as imagens e os links para que levem aos mesmos arquivos; verifique-os."
+
+msgid "The template wasn't saved:"
+msgstr "O modelo não foi salvo:"

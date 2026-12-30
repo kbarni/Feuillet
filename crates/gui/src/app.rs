@@ -31,6 +31,7 @@ use crate::settings::{Settings, Values};
 use crate::sidebar::Library;
 use crate::source::Source;
 use crate::spelling::Spelling;
+use crate::templates::TemplateWindow;
 use crate::theme::{self, Colours, Tokens};
 use crate::update::Updates;
 use crate::web::Web;
@@ -122,6 +123,8 @@ pub struct App {
     /// The folder the user may want in the trash, and the question about it.
     pub(crate) trashing: Option<(PathBuf, String)>,
     pub(crate) mover: Option<Mover>,
+    /// The window that makes a document from a template.
+    pub(crate) template: Option<TemplateWindow>,
     /// The sidebar's row that had the keyboard when the palette opened: its commands act on it.
     palette_row: Option<PathBuf>,
     /// Moves files to the trash; refuses until the app sets the system's one.
@@ -179,6 +182,7 @@ impl App {
             relink: None,
             trashing: None,
             mover: None,
+            template: None,
             palette_row: None,
             trash: no_trash,
             frame_ms: 0.0,
@@ -384,6 +388,7 @@ impl App {
             || self.settings.is_open()
             || self.about.is_open()
             || self.mover.is_some()
+            || self.template.is_some()
             || self.renaming.is_some()
             || self.goal.is_some()
             || self.notice.is_some()
@@ -474,6 +479,7 @@ impl App {
         // Escape outside the editor (sidebar, banners) gives the editor focus back.
         if !self.palette.is_open()
             && self.mover.is_none()
+            && self.template.is_none()
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
             && ui.memory(|m| m.focused().is_none())
         {
@@ -564,6 +570,7 @@ impl App {
         self.show_about(ui.ctx());
         self.show_palette(ui, now);
         self.show_mover(ui);
+        self.show_template_window(ui);
         // The status bar is drawn before the editor, so show a changed count on the next frame.
         let counts = (self.view.count(), self.view.selected_count());
         if counts != self.counts {
@@ -679,6 +686,8 @@ impl App {
             Command::DailyGoal => self.ask_daily_goal(),
             Command::BookLayout => self.toggle_book_layout(now),
             Command::NewDocument => self.new_document(),
+            Command::NewFromTemplate => self.ask_template(),
+            Command::KeepAsTemplate => self.keep_as_template(),
             Command::ChooseLibrary => self.choose_library(),
             Command::RenameDocument
             | Command::MoveDocument

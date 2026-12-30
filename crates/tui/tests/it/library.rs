@@ -333,3 +333,27 @@ fn the_manual_opens_from_f1_and_the_users_folder_is_in_the_palette() -> Res {
     assert_eq!(b.open(), Some(b.path("a.md").as_path()));
     Ok(())
 }
+
+#[test]
+fn a_document_is_kept_as_a_template_and_another_made_from_it() -> Res {
+    let mut b = Bench::new(&[("a.md", "# {{title}}\n"), ("b.md", "deux\n")])?;
+    b.command("New document from a template");
+    assert!(b.shows("no template yet"), "{}", b.screen());
+    b.key(KeyCode::Esc);
+    b.command("Save a copy as a template");
+    assert_eq!(b.file("Templates/a.md"), "# {{title}}\n");
+    b.key(KeyCode::Esc);
+
+    b.command("New document from a template");
+    b.key(KeyCode::Enter);
+    b.ctrl('u');
+    b.type_text("b");
+    b.key(KeyCode::Enter);
+    assert!(b.shows("Another document has this name"), "{}", b.screen());
+    b.type_text("is");
+    b.key(KeyCode::Enter);
+    assert_eq!(b.open(), Some(b.path("bis.md").as_path()));
+    assert_eq!(b.file("bis.md"), "# bis\n");
+    assert_eq!(b.file("b.md"), "deux\n");
+    Ok(())
+}

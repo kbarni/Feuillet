@@ -24,6 +24,7 @@ use feuillet_proof::{Remark, Suggestions};
 use feuillet_store::index::Hits;
 use feuillet_store::library::destinations;
 use feuillet_store::relink::Names;
+use feuillet_store::templates::{Template, how_to_make_one};
 use feuillet_store::{History, Version, attachments};
 
 use crate::app::App;
@@ -155,6 +156,8 @@ impl Question {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     Rename(PathBuf),
+    /// The name of a document made from this template.
+    FromTemplate(PathBuf),
     /// The address of the link on this selection.
     Link(Selection),
     Library,
@@ -234,6 +237,8 @@ pub enum Pick {
     Library(PathBuf),
     /// Moves the first into the second, a folder.
     Move(PathBuf, PathBuf),
+    /// Makes a document from this template.
+    Template(PathBuf),
     Target(Target),
     Heading(BlockId),
     /// Folds the links to the document, or shows them.
@@ -313,6 +318,8 @@ pub enum List {
         path: PathBuf,
         folders: Vec<PathBuf>,
     },
+    /// What a document can be made from.
+    Templates(Vec<Template>),
 }
 
 impl List {
@@ -329,6 +336,7 @@ impl List {
             List::Table(_) => Command::TableMenu,
             List::Image(_) => Command::ImageProperties,
             List::Move { .. } => Command::MoveDocument,
+            List::Templates(_) => Command::NewFromTemplate,
         }
     }
 }
@@ -461,6 +469,7 @@ impl App {
         let on_document = matches!(
             cmd,
             Command::ToggleBacklinks
+                | Command::KeepAsTemplate
                 | Command::WordGoal
                 | Command::BookLayout
                 | Command::ToggleOutline
@@ -548,6 +557,8 @@ impl App {
             }
             Command::GoBack | Command::GoForward => self.go_back(cmd == Command::GoForward, now),
             Command::NewDocument => self.new_document(now),
+            Command::NewFromTemplate => self.ask_template(),
+            Command::KeepAsTemplate => self.keep_as_template(),
             Command::FocusLibrary => {
                 self.say(tr("Choose a library folder first."));
             }
@@ -805,9 +816,20 @@ impl App {
                 let hint = tr("Type a folder's name, or a new one");
                 (items.collect(), hint.to_owned())
             }
+            List::Templates(all) => {
+                let none = if all.is_empty() {
+                    how_to_make_one().to_owned()
+                } else {
+                    empty
+                };
+                let items = all
+                    .iter()
+                    .map(|t| item(t.label.as_str(), "", Pick::Template(t.path.clone())));
+                (ranked(items, query, MAX_ITEMS, |i| i.label.clone()), none)
+            }
         };
         // Some notes only say why a list is empty.
-        let explains = matches!(c.list, List::Palette);
+        let explains = matches!(c.list, List::Palette | List::Templates(_));
         c.note = if explains && !items.is_empty() {
             String::new()
         } else {
@@ -1423,6 +1445,10 @@ impl App {
                     self.say(format!("{} “{}”. {e}", tr("Not moved:"), stem(&path)));
                 }
             }
+            Pick::Template(path) => {
+                let ask = Ask::FromTemplate(path.clone());
+                self.ask(tr("Name of the new document"), stem(&path), "", ask);
+            }
             Pick::Target(t) => self.open_target(&t, now),
             Pick::Heading(b) => {
                 self.leave_place();
@@ -1665,6 +1691,7 @@ server, and nothing else of your documents: not their names, their properties or
         let ed = &mut self.page.editor;
         match ask {
             Ask::Rename(path) => return self.rename_document(path, text, now),
+            Ask::FromTemplate(path) => return self.new_from_template(path, text, now),
             Ask::Link(sel) => self.page.set_link(text, *sel, now),
             Ask::Library => return self.open_library(&self.typed_path(text), now),
             Ask::Export(format) => {

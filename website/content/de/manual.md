@@ -393,6 +393,12 @@ Verweisen andere Seiten auf das, was Sie umbenannt oder verschoben haben, fragt 
 > [!warning] In Feuillet umbenennen
 > Benennen Sie eine Datei mit einem anderen Programm um, werden die Links darauf nicht angepasst, und ihr Versionsverlauf beginnt von vorn.
 
+#### Vorlagen {#organising-the-library-templates}
+
+Eine Vorlage ist ein gewöhnliches Dokument im Ordner *Vorlagen* der Bibliothek. *Eine Kopie als Vorlage speichern*, in der Palette, legt eine dort ab, und *Neues Dokument aus einer Vorlage…* macht daraus ein Dokument, nachdem es nach dem Namen gefragt hat.
+
+In einer Vorlage stehen `{{title}}`, `{{date}}` und `{{time}}` für den Namen des neuen Dokuments, den Tag (`2026-12-30`) und die Uhrzeit. Das geht auch in den Eigenschaften.
+
 #### Favoriten und zuletzt geöffnete Dokumente {#organising-the-library-favourites-and-recent-documents}
 
 *Dokument zu den Favoriten hinzufügen oder daraus entfernen* setzt eine Seite oben in die Seitenleiste, ein guter Platz für die Startseite eines Wikis. Die zuletzt geöffneten Dokumente stehen unter den Favoriten.

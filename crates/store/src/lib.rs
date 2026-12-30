@@ -15,6 +15,7 @@ pub mod prefs;
 pub mod relink;
 pub mod save;
 pub mod session;
+pub mod templates;
 pub mod trash;
 pub mod ui_state;
 pub mod words;

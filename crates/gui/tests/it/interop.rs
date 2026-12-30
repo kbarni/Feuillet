@@ -1,12 +1,14 @@
 //! Export to DOCX and import from it, through the app: files written where asked, nothing overwritten.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use egui_kittest::Harness;
 use feuillet_gui::app::App;
 use feuillet_gui::editor::HtmlClipboard;
 use feuillet_interop::Format;
+use feuillet_store::print::Printed;
 
 type Res = Result<(), Box<dyn std::error::Error>>;
 
@@ -201,5 +203,31 @@ fn pasted_pictures_are_copied_next_to_the_document() -> Res {
         !text.contains("autre"),
         "files a page names aren't read: {text}"
     );
+    Ok(())
+}
+
+#[test]
+fn printing_gives_the_printer_a_pdf_and_says_only_what_went_wrong() -> Res {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("bilan.md"), "# Été\n\nDu texte.\n")?;
+    let mut h = open(dir.path(), Some("bilan.md"));
+    let mut print = |printer: feuillet_gui::interop::Printer| {
+        h.state_mut().printer = printer;
+        h.state_mut().print();
+        h.state_mut().finish_exports();
+        h.state().notice().map(str::to_owned)
+    };
+    let sent = print(|title, pdf| {
+        let right = title == "bilan" && pdf.starts_with(b"%PDF");
+        right
+            .then_some(Printed::Sent)
+            .ok_or(ErrorKind::InvalidData.into())
+    });
+    assert_eq!(sent, None);
+    assert_eq!(print(|_, _| Ok(Printed::Cancelled)), None);
+    let failed = print(|_, _| Err(std::io::Error::other("no paper")));
+    assert!(failed.is_some_and(|n| n.contains("no paper")));
+    let files = fs::read_dir(dir.path())?.count();
+    assert_eq!(files, 1, "nothing is written next to the document");
     Ok(())
 }

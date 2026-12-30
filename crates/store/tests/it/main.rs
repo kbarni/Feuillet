@@ -7,6 +7,7 @@ mod history;
 mod index;
 mod library;
 mod manual;
+mod print;
 mod rename;
 mod session;
 mod templates;

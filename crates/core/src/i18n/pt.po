@@ -2473,3 +2473,15 @@ msgstr "Não foi possível alterar as imagens e os links para que levem aos mesm
 
 msgid "The template wasn't saved:"
 msgstr "O modelo não foi salvo:"
+
+msgid "Print…"
+msgstr "Imprimir…"
+
+msgid "Printing…"
+msgstr "Imprimindo…"
+
+msgid "The document is open in your PDF viewer: print it from there."
+msgstr "O documento está aberto no seu leitor de PDF: imprima-o de lá."
+
+msgid "Can't print:"
+msgstr "Não é possível imprimir:"

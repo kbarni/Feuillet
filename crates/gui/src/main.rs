@@ -72,6 +72,8 @@ fn main() -> eframe::Result {
             app.html_clipboard = feuillet_gui::editor::HtmlClipboard::System;
             app.desk = feuillet_gui::editor::Desk::System;
             app.trash = feuillet_store::move_to_trash;
+            app.printer = feuillet_store::print::print;
+            feuillet_store::print::clear();
             app.set_spelling(feuillet_gui::spelling::Places::system());
             app.set_assistant_keys(
                 feuillet_ai::KeyStore::System,

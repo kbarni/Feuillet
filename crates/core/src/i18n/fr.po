@@ -2473,3 +2473,15 @@ msgstr "Ses images et ses liens n’ont pas pu être adaptés pour mener aux mê
 
 msgid "The template wasn't saved:"
 msgstr "Le modèle n’a pas été enregistré :"
+
+msgid "Print…"
+msgstr "Imprimer…"
+
+msgid "Printing…"
+msgstr "Impression…"
+
+msgid "The document is open in your PDF viewer: print it from there."
+msgstr "Le document est ouvert dans votre lecteur de PDF : imprimez-le de là."
+
+msgid "Can't print:"
+msgstr "Impossible d’imprimer :"

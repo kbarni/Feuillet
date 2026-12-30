@@ -522,6 +522,10 @@ Vous pouvez continuer à écrire pendant un export : il contient le document tel
 > [!note] Liens vers d’autres pages
 > Un export contient un seul document. Ses liens vers d’autres pages du wiki deviennent du simple texte.
 
+#### Imprimer {#import-and-export-print}
+
+*Imprimer…*, dans la palette, imprime le document tel que l’export en PDF le montre. Sous Linux, la fenêtre d’impression de votre bureau s’ouvre ; sous Windows et macOS, le PDF s’ouvre dans votre lecteur, et vous l’imprimez de là.
+
 #### Livres et récits {#import-and-export-books-and-stories}
 
 *Mettre en page les exports comme un livre, ou de nouveau comme un rapport*, dans la palette, sert aux romans et aux nouvelles. La première ligne des paragraphes est en retrait, sans espace entre eux ; un séparateur (`---`) devient un `* * *` centré, et chaque titre de niveau 1 commence un chapitre sur une nouvelle page. La page dans Feuillet ne change pas. Ce choix est la propriété `layout: book` du document : il reste avec le fichier.

@@ -2473,3 +2473,15 @@ msgstr "De afbeeldingen en links konden niet worden aangepast om naar dezelfde b
 
 msgid "The template wasn't saved:"
 msgstr "Het sjabloon is niet opgeslagen:"
+
+msgid "Print…"
+msgstr "Afdrukken…"
+
+msgid "Printing…"
+msgstr "Bezig met afdrukken…"
+
+msgid "The document is open in your PDF viewer: print it from there."
+msgstr "Het document is geopend in uw pdf-lezer: druk het daar af."
+
+msgid "Can't print:"
+msgstr "Kan niet afdrukken:"

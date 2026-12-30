@@ -19,7 +19,7 @@ use crate::fonts::{self, Faces};
 use crate::goal::GoalEdit;
 use crate::history::{self, HistoryView, Line, changed_lines, legend, show_lines};
 use crate::i18n::{mark, tr};
-use crate::interop::Export;
+use crate::interop::{Export, Printer, no_printer};
 use crate::links::Links;
 use crate::map::MapView;
 use crate::mover::Mover;
@@ -104,7 +104,7 @@ pub struct App {
     /// The user is asked whether to quit with edits that can't be saved, and said yes.
     quitting: bool,
     quit_anyway: bool,
-    /// The exports being made, and whether the window closes once they are.
+    /// The exports and prints being made, and whether the window closes once they are.
     pub(crate) exports: Vec<Export>,
     close_after: bool,
     /// The version on disk compared with the document, while the user looks at it.
@@ -129,6 +129,8 @@ pub struct App {
     palette_row: Option<PathBuf>,
     /// Moves files to the trash; refuses until the app sets the system's one.
     pub trash: Trash,
+    /// Prints a PDF; refuses until the app sets the system's way.
+    pub printer: Printer,
     frame_ms: f32,
     /// The page's font faces, once [`App::apply_fonts`] ran.
     faces: Option<Faces>,
@@ -185,6 +187,7 @@ impl App {
             template: None,
             palette_row: None,
             trash: no_trash,
+            printer: no_printer,
             frame_ms: 0.0,
             faces: None,
             html_clipboard: HtmlClipboard::None,
@@ -706,6 +709,7 @@ impl App {
                     _ => self.toggle_favourite(&path),
                 }
             }
+            Command::Print => self.print(),
             Command::Export => self.export_dialog(feuillet_interop::Format::Docx),
             Command::ExportPdf => self.export_dialog(feuillet_interop::Format::Pdf),
             Command::ExportOdt => self.export_dialog(feuillet_interop::Format::Odt),
@@ -787,6 +791,7 @@ impl App {
                         | Command::GoForward
                         | Command::ChooseLibrary
                         | Command::Import
+                        | Command::Print
                         | Command::Export
                         | Command::ExportPdf
                         | Command::ExportOdt
@@ -849,7 +854,7 @@ impl App {
                         ui.separator();
                     }
                     if self.is_exporting() {
-                        ui.label(tr("Exporting…"));
+                        ui.label(self.export_state());
                         ui.separator();
                     }
                     if self.session.as_ref().is_some_and(Session::just_merged) {

@@ -48,6 +48,11 @@ A template is a document in a folder of your library, *Templates*, which Feuille
 a template. A document made from one is a new `.md` file at the top of the library, under the name you give; the day and
 the time are written in it only where the template asks for them.
 
+Printing makes the same PDF as the export. On Linux, Feuillet gives it to your desktop's print window (through the
+desktop portal) and leaves no file of its own. On Windows and macOS, and where there is no such window, it leaves the PDF in the `print`
+folder of its cache and opens it in your PDF viewer. That file holds the document's text and has its name; Feuillet deletes it the
+next time you print or start Feuillet.
+
 PDF export runs entirely inside Feuillet. It reads the fonts installed on your computer to typeset the page
 and downloads nothing for it (no fonts, no packages). The PDF carries the document's title, author and tags
 as its properties, and no creation date.
@@ -96,6 +101,7 @@ Feuillet keeps a small amount of its own data, outside your document folders:
 | Writing assistant's key | The key of the server you set up, if you gave one | your system's keyring, not a file of Feuillet's |
 | Window state | Which tab of the sidebar was shown, whether the sidebar was open, and its width, in `window.txt` (`terminal.txt` for the terminal version) | cache |
 | Words written today | Today's date and one number: the words you wrote in all your documents, in `today.txt`. Written only while you have a daily goal, and replaced the next day you write: no record of earlier days and no document names | cache |
+| Document to print | The PDF of the last document you printed, in the `print` folder, only where your PDF viewer does the printing. Deleted the next time you print or start Feuillet; on Linux, BSD and macOS readable by your user account only | cache |
 | Manual | A copy of the user manual, made the first time you open it (`F1`), in the `Feuillet manual` folder, with the changes you make to its pages. A newer version of Feuillet replaces the pages; one you had changed goes to the version history first. It is not added to the folders and documents listed in the preferences | data |
 | Version history | Earlier versions of the documents you open, as plain Markdown, and the path of each document, in the `history` folder | data |
 
@@ -144,7 +150,7 @@ in it says which document it belongs to.
 
 Quit Feuillet first.
 
-- **Window state and words written today:** delete the cache folder. You lose only the sidebar's state and today's
+- **Window state, words written today and the last document printed:** delete the cache folder. You lose only the sidebar's state and today's
   count. Taking the daily goal away stops the counting; the last day's number stays in `today.txt` until you delete it.
 - **Version history of one document:** with the document open, run *Delete this document's history…* (from
   the command palette, or the button in *Version history*). This works while Feuillet runs. A new version is kept
@@ -221,7 +227,8 @@ policy: read that before sending text that is private or belongs to someone else
 
 ## Other programs
 
-Feuillet makes its exports itself and passes your documents to no other program. A link or a file you open from a
+Feuillet makes its exports itself and passes your documents to no other program, except to print: your desktop's print window, or
+your PDF viewer, receives the document as a PDF. A link or a file you open from a
 document opens in the program your system has for it.
 
 `feuillet-cli` lets scripts and AI agents use the library folder you give it, and nothing outside it: list and

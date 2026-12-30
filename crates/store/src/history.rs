@@ -244,7 +244,7 @@ fn list(dir: &Path) -> io::Result<Vec<Version>> {
 }
 
 /// Creates a folder (and those above it) that only the user can open, or makes an existing one so.
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

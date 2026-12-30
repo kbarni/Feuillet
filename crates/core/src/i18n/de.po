@@ -2473,3 +2473,15 @@ msgstr "Seine Bilder und Links konnten nicht so geändert werden, dass sie zu de
 
 msgid "The template wasn't saved:"
 msgstr "Die Vorlage wurde nicht gespeichert:"
+
+msgid "Print…"
+msgstr "Drucken…"
+
+msgid "Printing…"
+msgstr "Wird gedruckt…"
+
+msgid "The document is open in your PDF viewer: print it from there."
+msgstr "Das Dokument ist in Ihrem PDF-Betrachter geöffnet: Drucken Sie es von dort."
+
+msgid "Can't print:"
+msgstr "Drucken nicht möglich:"

@@ -2473,3 +2473,15 @@ msgstr "Non è stato possibile cambiare le immagini e i link perché portino agl
 
 msgid "The template wasn't saved:"
 msgstr "Il modello non è stato salvato:"
+
+msgid "Print…"
+msgstr "Stampa…"
+
+msgid "Printing…"
+msgstr "Stampa in corso…"
+
+msgid "The document is open in your PDF viewer: print it from there."
+msgstr "Il documento è aperto nel tuo visualizzatore di PDF: stampalo da lì."
+
+msgid "Can't print:"
+msgstr "Impossibile stampare:"

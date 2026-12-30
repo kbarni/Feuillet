@@ -198,6 +198,8 @@ pub enum Command {
     ToggleSidebar,
     History,
     DeleteHistory,
+    /// Prints the document as its PDF export looks (the desktop app only).
+    Print,
     Export,
     ExportPdf,
     ExportOdt,
@@ -207,7 +209,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 128] = [
+pub const ALL: [Command; 129] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -219,6 +221,7 @@ pub const ALL: [Command; 128] = [
     Command::ToggleSidebar,
     Command::History,
     Command::DeleteHistory,
+    Command::Print,
     Command::Export,
     Command::ExportPdf,
     Command::ExportOdt,
@@ -475,6 +478,7 @@ impl Command {
             Command::ToggleSidebar => tr("Show or hide the sidebar"),
             Command::History => tr("Version history"),
             Command::DeleteHistory => tr("Delete this document's history…"),
+            Command::Print => tr("Print…"),
             Command::Export => tr("Export as Word document (.docx)…"),
             Command::ExportPdf => tr("Export as PDF…"),
             Command::ExportOdt => tr("Export as OpenDocument text (.odt)…"),
@@ -602,6 +606,7 @@ impl Command {
             Command::ToggleSidebar => plain(Key::F(9)),
             Command::History => ctrl_shift('Y'),
             Command::Import
+            | Command::Print
             | Command::DeleteHistory
             | Command::ExportPdf
             | Command::ExportOdt
@@ -689,6 +694,7 @@ impl Command {
                 | Command::ToggleSidebar
                 | Command::History
                 | Command::DeleteHistory
+                | Command::Print
                 | Command::Export
                 | Command::ExportPdf
                 | Command::ExportOdt

@@ -92,7 +92,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
       accepts it, as one undo step, and the model is given no tools.
 23. **Local data is limited and documented.** The app keeps only: preferences and recent/favourite paths in the
     config directory; the UI-state cache, today's word count (one date and one number, only while there is a daily
-    goal), search/link index and snapshots in the cache or data directory (from
+    goal), the PDF of the last document printed (only where the viewer prints it), search/link index and snapshots in the cache or data directory (from
     `directories::ProjectDirs::from("", "", "Feuillet")`, so the paths match `PRIVACY.md`; snapshots and the
     index are readable by the user only); a copy of the manual in the data directory, made when the user opens it; the user's custom dictionary; rotating local logs. It writes nothing
     next to the user's documents except the document itself and its `attachments/`.
@@ -196,7 +196,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `webpage.rs`); DOCX export (`crates/interop`, craft-libs at one pinned commit; `gui/src/interop.rs` for the
   dialogs); PDF export with
   typst (`interop/src/pdf.rs`, design §5.6); ODT, HTML, EPUB and LaTeX export, with cross-references, notes and
-  captions worked out in `interop/src/refs.rs`. The property `layout: book` lays every export out as a novel (`interop/src/book.rs`).
+  captions worked out in `interop/src/refs.rs`. *Print…* gives the PDF export to the desktop's print window, or to the PDF viewer (`store::print`). The property `layout: book` lays every export out as a novel (`interop/src/book.rs`).
   Spelling (`crates/proof`, on the system's Hunspell dictionaries with `spellbook`; `gui/src/spelling.rs`,
   `gui/src/editor/spelling.rs`; `Ctrl+.` corrects, `F7` goes to the next mistake); the user's words are in
   `store::words`. Grammar, in documents in English only: `proof::grammar`, with Harper's rules (`harper-core`; `OFF` lists
@@ -221,7 +221,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   (Alt+letter for the shortcuts old terminals can't send). It has the terminal's 16 colours (`theme.rs`), shows
   pictures as a frame in their proportions (`pictures.rs`, which reads only their size; a setting turns it off) with
   their name, and formulas as LaTeX, and pastes only text (read as Markdown). `source.rs` is the
-  Markdown source (`Alt+S`), a read-only `Page` of its own. Not built there: the mind map, dragging blocks, editing
+  Markdown source (`Alt+S`), a read-only `Page` of its own. Not built there: the mind map, printing, dragging blocks, editing
   properties as YAML, syntax colours in code, the preview of formulas.
   AI features started (design §2.6): `feuillet-cli` (`crates/cli`) reads, edits and exports a library's documents
   from the shell and serves it over MCP, where editing and exporting need `--allow-write`; an edit puts the

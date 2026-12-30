@@ -8,14 +8,34 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 pub(crate) use feuillet_interop::losses_text;
 use feuillet_interop::{Format, Pictures, Problem, problem_text};
 
+use feuillet_store::print::Printed;
+
 use crate::app::App;
 use crate::i18n::tr;
+
+/// Prints a PDF with this title. The system's way in the app; tests have their own.
+pub type Printer = fn(&str, &[u8]) -> std::io::Result<Printed>;
+
+/// For an app without one: refuses.
+pub(crate) fn no_printer(_: &str, _: &[u8]) -> std::io::Result<Printed> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Where an export goes.
+#[derive(Clone, Debug)]
+enum Goal {
+    File(PathBuf),
+    Printer,
+}
+
+/// What a finished export couldn't do as asked, and what became of it if it was to be printed.
+type Outcome = Result<(Vec<Problem>, Option<Printed>), String>;
 
 /// An export a thread is making.
 #[derive(Debug)]
 pub(crate) struct Export {
-    path: PathBuf,
-    result: Receiver<Result<Vec<Problem>, String>>,
+    goal: Goal,
+    result: Receiver<Outcome>,
 }
 
 impl App {
@@ -34,10 +54,7 @@ impl App {
             Format::Epub => (tr("Export as e-book"), tr("EPUB e-book")),
         };
         let current = self.document_path();
-        let stem = current.as_deref().and_then(Path::file_stem).map_or_else(
-            || tr("Document").to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        );
+        let stem = self.document_name();
         let mut dialog = rfd::FileDialog::new()
             .set_title(title)
             .add_filter(kind, &[format.extension()])
@@ -58,6 +75,66 @@ impl App {
     /// the library, the web, and those the user asked to see). A thread does it, as servers may be slow and a
     /// PDF long to lay out; [`App::check_exports`] says how it went.
     pub fn export_to(&mut self, path: &Path, format: Format) {
+        let to = path.to_path_buf();
+        self.start_export(Goal::File(to.clone()), format, move |bytes| {
+            feuillet_store::write_atomic(&to, bytes)
+                .map(|()| None)
+                .map_err(|e| e.to_string())
+        });
+    }
+
+    /// Prints the document as its PDF export looks: in the desktop's print window, or through the PDF viewer.
+    pub fn print(&mut self) {
+        if !self.has_doc() {
+            self.set_notice(tr("Open a document first.").to_owned());
+            return;
+        }
+        if self.is_printing() {
+            // Its window is still open.
+            return;
+        }
+        self.flush(0.0);
+        let title = self.document_name();
+        let printer = self.printer;
+        self.start_export(Goal::Printer, Format::Pdf, move |bytes| {
+            let printed = printer(&title, bytes).map_err(|e| e.to_string())?;
+            if let Printed::Viewer(path) = &printed {
+                open::that_detached(path).map_err(|e| e.to_string())?;
+            }
+            Ok(Some(printed))
+        });
+    }
+
+    fn is_printing(&self) -> bool {
+        let printing = |e: &Export| matches!(e.goal, Goal::Printer);
+        self.exports.iter().any(printing)
+    }
+
+    /// What the status bar says meanwhile.
+    pub(crate) fn export_state(&self) -> &'static str {
+        if self.is_printing() {
+            tr("Printing…")
+        } else {
+            tr("Exporting…")
+        }
+    }
+
+    /// The document's file name, without `.md`.
+    fn document_name(&self) -> String {
+        let path = self.document_path();
+        path.as_deref().and_then(Path::file_stem).map_or_else(
+            || tr("Document").to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        )
+    }
+
+    /// Exports the document in a thread, and gives the bytes to `finish`.
+    fn start_export(
+        &mut self,
+        goal: Goal,
+        format: Format,
+        finish: impl FnOnce(&[u8]) -> Result<Option<Printed>, String> + Send + 'static,
+    ) {
         let dir = self
             .document_path()
             .and_then(|p| p.parent().map(Path::to_path_buf));
@@ -67,7 +144,6 @@ impl App {
         pictures.web.clone_from(&self.web);
         let pictures = pictures.for_export();
         let doc = self.view.editor.doc().clone();
-        let to = path.to_path_buf();
         let (send, result) = channel();
         let started = std::thread::Builder::new()
             .name("export".to_owned())
@@ -89,19 +165,15 @@ impl App {
                 let result = feuillet_interop::export(&doc, format, &load)
                     .map_err(|e| e.to_string())
                     .and_then(|out| {
-                        feuillet_store::write_atomic(&to, &out.bytes)
-                            .map(|()| out.problems)
-                            .map_err(|e| e.to_string())
+                        let printed = finish(&out.bytes)?;
+                        Ok((out.problems, printed))
                     });
                 // Nobody waits for it once the app is closed.
                 let _ = send.send(result);
             });
         match started {
-            Ok(_) => self.exports.push(Export {
-                path: path.to_path_buf(),
-                result,
-            }),
-            Err(e) => self.exported(path, Err(e.to_string())),
+            Ok(_) => self.exports.push(Export { goal, result }),
+            Err(e) => self.exported(&goal, Err(e.to_string())),
         }
     }
 
@@ -116,12 +188,12 @@ impl App {
             match e.result.try_recv() {
                 Ok(result) => {
                     failed |= result.is_err();
-                    self.exported(&e.path, result);
+                    self.exported(&e.goal, result);
                 }
                 Err(TryRecvError::Empty) => self.exports.push(e),
                 Err(TryRecvError::Disconnected) => {
                     failed = true;
-                    self.exported(&e.path, Err(tr("the export stopped").to_owned()));
+                    self.exported(&e.goal, Err(tr("the export stopped").to_owned()));
                 }
             }
         }
@@ -136,18 +208,32 @@ impl App {
         }
     }
 
-    fn exported(&mut self, path: &Path, result: Result<Vec<Problem>, String>) {
-        self.set_notice(match result {
-            Ok(problems) => {
-                let mut msg = format!("{} {}.", tr("Exported to"), path.display());
-                for p in &problems {
-                    msg.push(' ');
-                    msg.push_str(&problem_text(p));
-                }
-                msg
+    fn exported(&mut self, goal: &Goal, result: Outcome) {
+        let (problems, said) = match (goal, result) {
+            (_, Ok((_, Some(Printed::Cancelled)))) => return,
+            (_, Ok((problems, Some(Printed::Viewer(_))))) => {
+                let said = tr("The document is open in your PDF viewer: print it from there.");
+                (problems, Some(said.to_owned()))
             }
-            Err(e) => format!("{} {}: {e}", tr("Can't export to"), path.display()),
-        });
+            // The user has just chosen the printer: only what is missing is worth a message.
+            (Goal::Printer, Ok((problems, _))) => (problems, None),
+            (Goal::File(path), Ok((problems, _))) => {
+                let said = format!("{} {}.", tr("Exported to"), path.display());
+                (problems, Some(said))
+            }
+            (Goal::File(path), Err(e)) => {
+                let said = format!("{} {}: {e}", tr("Can't export to"), path.display());
+                (Vec::new(), Some(said))
+            }
+            (Goal::Printer, Err(e)) => (Vec::new(), Some(format!("{} {e}", tr("Can't print:")))),
+        };
+        let parts: Vec<String> = said
+            .into_iter()
+            .chain(problems.iter().map(problem_text))
+            .collect();
+        if !parts.is_empty() {
+            self.set_notice(parts.join(" "));
+        }
     }
 
     /// Asks for a file to import, then imports it.

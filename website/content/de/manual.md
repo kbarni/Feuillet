@@ -522,6 +522,10 @@ Sie können während eines Exports weiterschreiben: Er enthält das Dokument so,
 > [!note] Links zu anderen Seiten
 > Ein Export enthält ein Dokument. Seine Links zu anderen Seiten des Wikis werden zu einfachem Text.
 
+#### Drucken {#import-and-export-print}
+
+*Drucken…*, in der Palette, druckt das Dokument so, wie der PDF-Export es zeigt. Unter Linux öffnet sich das Druckfenster Ihres Desktops; unter Windows und macOS öffnet sich das PDF in Ihrem Betrachter, und Sie drucken es von dort.
+
 #### Bücher und Erzählungen {#import-and-export-books-and-stories}
 
 *Exporte als Buch setzen oder wieder als Bericht*, in der Palette, ist für Romane und Erzählungen gedacht. Absätze haben eine eingezogene erste Zeile und keinen Abstand, eine Trennlinie (`---`) wird zu einem zentrierten `* * *`, und jede Überschrift der Ebene 1 beginnt ein Kapitel auf einer neuen Seite. Die Seite in Feuillet bleibt gleich. Die Wahl ist die Eigenschaft `layout: book` des Dokuments und bleibt so bei der Datei.

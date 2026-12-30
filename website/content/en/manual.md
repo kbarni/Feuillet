@@ -522,6 +522,10 @@ You can go on writing during an export: it contains the document as it was when 
 > [!note] Links to other pages
 > An export holds one document. Its links to other pages of the wiki come out as plain text.
 
+#### Print {#import-and-export-print}
+
+*Print…*, in the palette, prints the document as its PDF export looks. On Linux your desktop's print window opens; on Windows and macOS the PDF opens in your viewer, and you print it from there.
+
 #### Books and stories {#import-and-export-books-and-stories}
 
 *Lay out exports as a book, or as a report again*, in the palette, is for novels and stories. Paragraphs have an indented first line and no space between them, a divider (`---`) becomes a centred `* * *`, and each heading of level 1 starts a chapter on a new page. The page in Feuillet stays the same. The choice is the property `layout: book` of the document, so it goes with the file.

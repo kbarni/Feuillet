@@ -15,7 +15,7 @@ mod goal;
 pub mod history;
 pub mod hits;
 pub mod i18n;
-mod interop;
+pub mod interop;
 pub mod links;
 mod map;
 mod mover;

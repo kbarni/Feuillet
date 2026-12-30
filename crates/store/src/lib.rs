@@ -12,6 +12,7 @@ pub mod library;
 pub mod manual;
 pub mod moves;
 pub mod prefs;
+pub mod print;
 pub mod relink;
 pub mod save;
 pub mod session;

@@ -135,8 +135,9 @@ impl App {
         format: Format,
         finish: impl FnOnce(&[u8]) -> Result<Option<Printed>, String> + Send + 'static,
     ) {
-        let dir = self
-            .document_path()
+        let path = self.document_path();
+        let dir = path
+            .as_deref()
             .and_then(|p| p.parent().map(Path::to_path_buf));
         let library = self.library_root();
         let pictures = &mut self.view.pictures;
@@ -148,6 +149,15 @@ impl App {
         let started = std::thread::Builder::new()
             .name("export".to_owned())
             .spawn(move || {
+                let mut missing = Vec::new();
+                let doc = match &path {
+                    Some(path) => {
+                        let whole = feuillet_store::book::whole(&doc, path, library.as_deref());
+                        missing = whole.missing;
+                        whole.doc
+                    }
+                    None => doc,
+                };
                 pictures.fetch_all(&doc);
                 let load = |dest: &str| {
                     dir.as_deref()
@@ -164,8 +174,11 @@ impl App {
                 };
                 let result = feuillet_interop::export(&doc, format, &load)
                     .map_err(|e| e.to_string())
-                    .and_then(|out| {
+                    .and_then(|mut out| {
                         let printed = finish(&out.bytes)?;
+                        if !missing.is_empty() {
+                            out.problems.push(Problem::MissingParts(missing));
+                        }
                         Ok((out.problems, printed))
                     });
                 // Nobody waits for it once the app is closed.

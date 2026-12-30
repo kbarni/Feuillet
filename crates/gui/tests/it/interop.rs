@@ -5,6 +5,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
 use feuillet_gui::app::App;
 use feuillet_gui::editor::HtmlClipboard;
 use feuillet_interop::Format;
@@ -229,5 +230,24 @@ fn printing_gives_the_printer_a_pdf_and_says_only_what_went_wrong() -> Res {
     assert!(failed.is_some_and(|n| n.contains("no paper")));
     let files = fs::read_dir(dir.path())?.count();
     assert_eq!(files, 1, "nothing is written next to the document");
+    Ok(())
+}
+
+#[test]
+fn a_book_in_several_files_is_exported_whole_and_says_what_it_misses() -> Res {
+    let dir = tempfile::tempdir()?;
+    let book = "# Début\n\n![[Chapitre]]\n\n![[Absent]]\n";
+    fs::write(dir.path().join("livre.md"), book)?;
+    fs::write(dir.path().join("Chapitre.md"), "Le chapitre.\n")?;
+    let out = tempfile::tempdir()?;
+    let html = out.path().join("livre.html");
+
+    let mut h = open(dir.path(), Some("livre.md"));
+    h.state_mut().export_to(&html, Format::Html);
+    h.state_mut().finish_exports();
+    h.run();
+    assert!(fs::read_to_string(&html)?.contains("Le chapitre."));
+    h.get_by_label_contains("left as written: Absent");
+    assert_eq!(fs::read_to_string(dir.path().join("livre.md"))?, book);
     Ok(())
 }

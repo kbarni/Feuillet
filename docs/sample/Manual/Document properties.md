@@ -23,7 +23,11 @@ Properties are details about a document: its title, its tags, its language. `Ctr
 | `lang`                    | Chooses the spelling dictionary, the French typography, and the words “Fig.” and “Table” in references |
 | `bibliography`, `csl`     | The file of your sources, and the style of the citations                                               |
 | `word-goal`               | The number of words to reach                                                                           |
-| `layout`                  | `book` lays the exports out as a novel                                                                 |
+| `layout`                  | `book` lays the exports out as a novel, `manuscript` as publishers ask for                             |
+| `subtitle`                | A second line on the title page of a book or a manuscript                                              |
+| `title-page`              | `false` leaves out the title page                                                                      |
+| `toc`                     | `true` puts a table of contents in exports as a book                                                   |
+| `contact`                 | The name and address at the top of a manuscript: text, or a list with one line each                    |
 
 The `title` also helps to find a page: the list that opens after `[[` searches it, beside the file's name.
 

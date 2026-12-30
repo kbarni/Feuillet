@@ -193,6 +193,9 @@ pub enum Command {
     WordGoal,
     /// Lays the exports of the document out as a book, or as a report again ([`crate::props::LAYOUT`]).
     BookLayout,
+    ManuscriptLayout,
+    /// A table of contents in the exports as a book.
+    BookContents,
     /// Asks for the number of words to write each day.
     DailyGoal,
     /// These go to a tab of the sidebar, as `SearchLibrary`, `ToggleBacklinks` and `FocusLibrary` do
@@ -213,7 +216,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 132] = [
+pub const ALL: [Command; 134] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -274,6 +277,8 @@ pub const ALL: [Command; 132] = [
     Command::WordGoal,
     Command::DailyGoal,
     Command::BookLayout,
+    Command::ManuscriptLayout,
+    Command::BookContents,
     Command::Undo,
     Command::Redo,
     Command::SelectAll,
@@ -484,6 +489,12 @@ impl Command {
             Command::WordGoal => tr("Set a word goal…"),
             Command::DailyGoal => tr("Set a daily goal…"),
             Command::BookLayout => tr("Lay out exports as a book, or as a report again"),
+            Command::ManuscriptLayout => {
+                tr("Lay out exports as a manuscript for publishers, or as a report again")
+            }
+            Command::BookContents => {
+                tr("Put a table of contents in exports as a book, or take it out")
+            }
             Command::ChooseLibrary => tr("Open another library folder…"),
             Command::RenameDocument => tr("Rename the document or folder…"),
             Command::MoveDocument => tr("Move the document or folder to another folder…"),
@@ -614,7 +625,11 @@ impl Command {
             Command::IdeaUnder => plain(Key::Tab),
             Command::IdeaIn => alt(Key::Right).shift(),
             Command::IdeaOut => alt(Key::Left).shift(),
-            Command::WordGoal | Command::DailyGoal | Command::BookLayout => return None,
+            Command::WordGoal
+            | Command::DailyGoal
+            | Command::BookLayout
+            | Command::ManuscriptLayout
+            | Command::BookContents => return None,
             Command::ChooseLibrary => ctrl('O'),
             Command::RenameDocument => plain(Key::F(2)),
             Command::MoveDocument | Command::TrashDocument | Command::ToggleFavourite => {
@@ -711,6 +726,8 @@ impl Command {
                 | Command::WordGoal
                 | Command::DailyGoal
                 | Command::BookLayout
+                | Command::ManuscriptLayout
+                | Command::BookContents
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::ToggleSidebar

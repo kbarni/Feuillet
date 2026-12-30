@@ -159,12 +159,37 @@ fn the_book_layout_is_turned_on_and_off_in_one_step_and_leaves_the_other_propert
     doc.front_matter = before.clone();
     let mut e = Editor::new(doc);
     let layout = |e: &Editor| feuillet_core::props::layout(e.doc().front_matter.as_deref());
-    assert!(e.toggle_book_layout(0.0)?);
+    assert!(e.toggle_layout("book", 0.0)?);
     assert_eq!(layout(&e).as_deref(), Some(feuillet_core::props::BOOK));
     e.undo();
     assert_eq!(e.doc().front_matter, before);
     e.redo();
-    assert!(!e.toggle_book_layout(1.0)?);
+    assert!(!e.toggle_layout("book", 1.0)?);
     assert_eq!(e.doc().front_matter, before);
+    Ok(())
+}
+
+#[test]
+fn a_book_and_a_manuscript_replace_each_other_and_keep_the_contents()
+-> Result<(), feuillet_core::props::PropError> {
+    use feuillet_core::keymap::Command;
+    use feuillet_core::props::{CONTENTS, layout, says};
+    let mut e = Editor::new(Document::from_blocks([(
+        BlockKind::Paragraph,
+        "Texte.".to_owned(),
+    )]));
+    let mut run = |cmd| match e.run_layout(cmd, 0.0) {
+        Some(said) => said.map(|_| {
+            let fm = e.doc().front_matter.as_deref();
+            (layout(fm), says(fm, CONTENTS) == Some(true))
+        }),
+        None => Ok((None, false)),
+    };
+    assert_eq!(run(Command::BookContents)?, (None, true));
+    assert_eq!(run(Command::BookLayout)?, (Some("book".into()), true));
+    let manuscript = Some("manuscript".to_owned());
+    assert_eq!(run(Command::ManuscriptLayout)?, (manuscript, true));
+    assert_eq!(run(Command::ManuscriptLayout)?, (None, true));
+    assert_eq!(run(Command::BookContents)?, (None, false));
     Ok(())
 }

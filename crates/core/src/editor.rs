@@ -1455,15 +1455,68 @@ impl Editor {
         self.set_property(WORD_GOAL, &Value::Text(goal.to_string()), now)
     }
 
-    /// Lays the document's exports out as a book, or as a report again. Returns whether they now are a book.
-    pub fn toggle_book_layout(&mut self, now: f64) -> Result<bool, crate::props::PropError> {
-        use crate::props::{BOOK, LAYOUT, Value, layout};
-        if layout(self.doc.front_matter.as_deref()).as_deref() == Some(BOOK) {
+    /// Lays the document's exports out as `name` (a book, a manuscript), or as a report again if they are
+    /// already. Returns whether they now have that layout.
+    pub fn toggle_layout(&mut self, name: &str, now: f64) -> Result<bool, crate::props::PropError> {
+        use crate::props::{LAYOUT, Value, layout};
+        if layout(self.doc.front_matter.as_deref()).as_deref() == Some(name) {
             self.remove_property(LAYOUT, now)?;
             return Ok(false);
         }
-        self.set_property(LAYOUT, &Value::Text(BOOK.to_owned()), now)?;
+        self.set_property(LAYOUT, &Value::Text(name.to_owned()), now)?;
         Ok(true)
+    }
+
+    /// Puts a table of contents in the document's exports as a book, or takes it out. Returns whether they
+    /// now have one.
+    pub fn toggle_contents(&mut self, now: f64) -> Result<bool, crate::props::PropError> {
+        use crate::props::{CONTENTS, Value, says};
+        if says(self.doc.front_matter.as_deref(), CONTENTS) == Some(true) {
+            self.remove_property(CONTENTS, now)?;
+            return Ok(false);
+        }
+        self.set_property(CONTENTS, &Value::Text("true".to_owned()), now)?;
+        Ok(true)
+    }
+
+    /// Runs a command that changes how the document's exports look, and says what they are now: the page
+    /// doesn't show it. `None` for another command.
+    pub fn run_layout(
+        &mut self,
+        cmd: crate::keymap::Command,
+        now: f64,
+    ) -> Option<Result<&'static str, crate::props::PropError>> {
+        use crate::i18n::tr;
+        use crate::keymap::Command;
+        use crate::props::{BOOK, MANUSCRIPT, layout};
+        let report = || tr("Exports of this document are laid out as a report.");
+        Some(match cmd {
+            Command::BookLayout => self.toggle_layout(BOOK, now).map(|on| {
+                if on {
+                    tr("Exports of this document are laid out as a book.")
+                } else {
+                    report()
+                }
+            }),
+            Command::ManuscriptLayout => self.toggle_layout(MANUSCRIPT, now).map(|on| {
+                if on {
+                    tr("Exports of this document are laid out as a manuscript.")
+                } else {
+                    report()
+                }
+            }),
+            Command::BookContents => self.toggle_contents(now).map(|on| {
+                let is_book = layout(self.doc.front_matter.as_deref()).as_deref() == Some(BOOK);
+                match (on, is_book) {
+                    (true, true) => tr("Exports of this document have a table of contents."),
+                    (true, false) => tr(
+                        "Exports of this document will have a table of contents once they are laid out as a book.",
+                    ),
+                    (false, _) => tr("Exports of this document have no table of contents."),
+                }
+            }),
+            _ => return None,
+        })
     }
 
     /// Adds an empty property. Refused when the key is taken.

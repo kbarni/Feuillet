@@ -93,7 +93,8 @@ fn an_e_book_indents_what_follows_a_paragraph() -> Res {
     let bytes = bytes("layout: book\n", Format::Epub)?;
     let mut epub = craft_epub::Epub::open(&bytes)?;
     let paths: Vec<String> = epub.package.spine_paths().map(str::to_owned).collect();
-    let chapter = String::from_utf8(epub.read(&paths[1])?.ok_or("no chapter")?)?;
+    // After the title page and the text before the first chapter.
+    let chapter = String::from_utf8(epub.read(&paths[2])?.ok_or("no chapter")?)?;
     for line in [
         "<p class=\"first\">First.</p>",
         "<p>Second.</p>",

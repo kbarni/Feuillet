@@ -4,6 +4,7 @@
 //! documents themselves and their attachments (CLAUDE.md, rule 23).
 
 pub mod attachments;
+pub mod book;
 pub mod daily;
 pub mod file;
 pub mod history;

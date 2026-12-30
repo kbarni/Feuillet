@@ -203,7 +203,7 @@ impl Library {
     }
 
     /// The real path of a document, links followed, if that is still a visible document of the library.
-    fn real_document(&self, path: &Path) -> Option<PathBuf> {
+    pub(crate) fn real_document(&self, path: &Path) -> Option<PathBuf> {
         let real = path.canonicalize().ok()?;
         (self.is_visible(&real) && is_document(&real) && real.is_file()).then_some(real)
     }

@@ -303,7 +303,7 @@ impl Page {
             let Some(index) = &self.index else {
                 return false;
             };
-            if w.target.is_empty() || w.embed || is_attachment(&w.target) {
+            if w.target.is_empty() || is_attachment(&w.target) {
                 return false;
             }
             match (index.resolve(&w.target, self.path.as_deref()), &w.anchor) {

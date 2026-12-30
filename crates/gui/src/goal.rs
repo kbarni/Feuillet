@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use egui::{Key, Panel, RichText, Role, Ui, WidgetInfo};
+use feuillet_core::keymap::Command;
 use feuillet_core::props;
 use feuillet_store::{Daily, Session};
 
@@ -23,14 +24,14 @@ pub(crate) struct GoalEdit {
 }
 
 impl App {
-    /// Turns the book layout of the document's exports on or off, and says which it is: the page doesn't show it.
-    pub(crate) fn toggle_book_layout(&mut self, now: f64) {
-        let said = match self.view.editor.toggle_book_layout(now) {
-            Ok(true) => tr("Exports of this document are laid out as a book.").to_owned(),
-            Ok(false) => tr("Exports of this document are laid out as a report.").to_owned(),
-            Err(e) => prop_error(&e).to_owned(),
-        };
-        self.set_notice(said);
+    /// Changes how the document's exports are laid out, and says what they are now.
+    pub(crate) fn change_layout(&mut self, cmd: Command, now: f64) {
+        if !self.has_doc() {
+            return;
+        }
+        if let Some(said) = self.view.editor.run_layout(cmd, now) {
+            self.set_notice(said.unwrap_or_else(|e| prop_error(&e)).to_owned());
+        }
     }
 
     /// Asks for the number of words the document should have.

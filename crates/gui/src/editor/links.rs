@@ -108,7 +108,7 @@ impl<'a> Targets<'a> {
         let Some(index) = self.links.index() else {
             return false;
         };
-        if w.embed || is_attachment(&w.target) {
+        if is_attachment(&w.target) {
             return false;
         }
         match (self.links.resolve(&w.target), anchor) {

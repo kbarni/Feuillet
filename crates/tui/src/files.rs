@@ -10,7 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use feuillet_core::i18n::tr;
 use feuillet_core::keymap::Command;
 use feuillet_core::sidebar::{Sidebar, Tab};
-use feuillet_interop::{Format, Pictures, losses_text, problem_text};
+use feuillet_interop::{Format, Pictures, Problem, losses_text, problem_text};
 use feuillet_store::moves::{self, To, relocate};
 use feuillet_store::relink::{self, Names};
 use feuillet_store::{Entry, OpenFile, Session, attachments, moved_path, templates};
@@ -543,9 +543,20 @@ impl App {
                 std::fs::read(file).ok()
             })
         };
-        let result = feuillet_interop::export(self.page.editor.doc(), format, &load)
+        let doc = self.page.editor.doc();
+        let whole = match self.path() {
+            Some(file) => feuillet_store::book::whole(doc, file, library.as_deref()),
+            None => feuillet_store::book::Whole {
+                doc: doc.clone(),
+                missing: Vec::new(),
+            },
+        };
+        let result = feuillet_interop::export(&whole.doc, format, &load)
             .map_err(|e| e.to_string())
-            .and_then(|out| {
+            .and_then(|mut out| {
+                if !whole.missing.is_empty() {
+                    out.problems.push(Problem::MissingParts(whole.missing));
+                }
                 feuillet_store::write_atomic(path, &out.bytes)
                     .map(|()| out.problems)
                     .map_err(|e| e.to_string())

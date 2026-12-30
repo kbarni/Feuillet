@@ -196,7 +196,7 @@ The app is offline and private (design §1.4). These rules keep it that way.
   `webpage.rs`); DOCX export (`crates/interop`, craft-libs at one pinned commit; `gui/src/interop.rs` for the
   dialogs); PDF export with
   typst (`interop/src/pdf.rs`, design §5.6); ODT, HTML, EPUB and LaTeX export, with cross-references, notes and
-  captions worked out in `interop/src/refs.rs`. *Print…* gives the PDF export to the desktop's print window, or to the PDF viewer (`store::print`). The property `layout: book` lays every export out as a novel (`interop/src/book.rs`).
+  captions worked out in `interop/src/refs.rs`. *Print…* gives the PDF export to the desktop's print window, or to the PDF viewer (`store::print`). The property `layout: book` lays every export out as a novel, `layout: manuscript` as publishers ask for (`interop/src/book.rs`); the title page and the contents (`toc: true`) are in `interop/src/layout.rs`. In exports, a paragraph that holds only `![[Chapter 1]]` is replaced by that document (`store::book`).
   Spelling (`crates/proof`, on the system's Hunspell dictionaries with `spellbook`; `gui/src/spelling.rs`,
   `gui/src/editor/spelling.rs`; `Ctrl+.` corrects, `F7` goes to the next mistake); the user's words are in
   `store::words`. Grammar, in documents in English only: `proof::grammar`, with Harper's rules (`harper-core`; `OFF` lists

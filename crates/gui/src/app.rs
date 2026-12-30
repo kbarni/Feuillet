@@ -691,7 +691,9 @@ impl App {
             Command::MapView => self.toggle_map(),
             Command::WordGoal => self.ask_goal(),
             Command::DailyGoal => self.ask_daily_goal(),
-            Command::BookLayout => self.toggle_book_layout(now),
+            Command::BookLayout | Command::ManuscriptLayout | Command::BookContents => {
+                self.change_layout(cmd, now);
+            }
             Command::NewDocument => self.new_document(),
             Command::NewFromTemplate => self.ask_template(),
             Command::KeepAsTemplate => self.keep_as_template(),

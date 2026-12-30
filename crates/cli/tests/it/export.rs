@@ -110,3 +110,25 @@ fn an_export_takes_pictures_of_the_library_and_nothing_else() -> Res {
     }
     Ok(())
 }
+
+#[test]
+fn a_document_in_several_files_takes_only_those_of_the_library() -> Res {
+    let dir = setup()?;
+    let lib = Library::open(&dir.path().join("lib"))?;
+    fs::write(dir.path().join("secret.md"), "Outside.\n")?;
+    fs::write(dir.path().join("lib/Chapter.md"), "# Inside\n")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        dir.path().join("secret.md"),
+        dir.path().join("lib/Linked.md"),
+    )?;
+    let text = "![[Chapter]]\n\n![[Linked]]\n\n![[../../secret]]\n";
+    let (html, problems) = export_html(&lib, dir.path(), text)?;
+    assert!(
+        html.contains("Inside") && !html.contains("Outside"),
+        "{html}"
+    );
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].contains("Linked, ../../secret"), "{problems:?}");
+    Ok(())
+}

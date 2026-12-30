@@ -21,6 +21,7 @@ use typst::{Library, LibraryExt as _, World};
 use typst_layout::PagedDocument;
 
 use crate::Error;
+use crate::layout::{DEPTH, Layout, Look, PLAIN};
 use crate::math::{self, Formula};
 
 /// Serif faces common on Linux, macOS and Windows, in order of preference; typst falls back to any other
@@ -49,9 +50,9 @@ pub fn pdf(
     flow: &Flow,
     formulas: &[Formula],
     lang: Option<&str>,
-    is_book: bool,
+    layout: &Layout,
 ) -> Result<Vec<u8>, Error> {
-    let doc = typeset(flow, formulas, lang, is_book)?;
+    let doc = typeset(flow, formulas, lang, layout)?;
     typst_pdf::pdf(&doc, &typst_pdf::PdfOptions::default())
         .map_err(|errors| Error::Write(first_message(&errors)))
 }
@@ -61,13 +62,14 @@ fn typeset(
     flow: &Flow,
     formulas: &[Formula],
     lang: Option<&str>,
-    is_book: bool,
+    layout: &Layout,
 ) -> Result<PagedDocument, Error> {
     let mut w = Writer {
         out: String::new(),
         files: Vec::new(),
         formulas,
-        is_book,
+        layout,
+        is_listed: false,
     };
     let source = w.document(flow, lang);
     let world = Closed::new(source, w.files)?;
@@ -177,12 +179,24 @@ const BOOK_RULES: &str = "#set par(first-line-indent: 1.4em, spacing: 0.65em)
 #show heading.where(level: 1): it => { pagebreak(weak: true); v(2.5cm); align(center, it); v(1cm) }
 ";
 
+/// Lines an inch and a half apart from the next but one: a line is 24 points, whatever the typeface.
+const MANUSCRIPT_RULES: &str =
+    "#set text(size: 12pt, top-edge: 0.8em, bottom-edge: -0.2em, hyphenate: false)
+#set par(first-line-indent: 1.27cm, justify: false, leading: 1em, spacing: 1em)
+#show heading: set text(size: 12pt)
+#show heading.where(level: 1): it => { pagebreak(weak: true); v(6cm); align(center, it); v(1cm) }
+";
+/// The faces of a manuscript, or others of the same widths.
+const PLAIN_FONTS: &[&str] = &[PLAIN, "Liberation Serif", "Tinos", "Nimbus Roman", "Times"];
+
 struct Writer<'a> {
     out: String,
     /// Images, as files of the world.
     files: Vec<(String, Bytes)>,
     formulas: &'a [Formula],
-    is_book: bool,
+    layout: &'a Layout,
+    /// Writing a heading that the contents list.
+    is_listed: bool,
 }
 
 impl Writer<'_> {
@@ -208,12 +222,27 @@ impl Writer<'_> {
         if !doc.is_empty() {
             let _ = writeln!(self.out, "#set document({})", doc.join(", "));
         }
-        let fonts: Vec<String> = FONTS.iter().map(|f| lit(f)).collect();
-        let _ = writeln!(
-            self.out,
-            "#set page({}, numbering: \"1\")",
-            if self.is_book { BOOK_PAGE } else { PAGE }
-        );
+        let is_manuscript = self.layout.look == Look::Manuscript;
+        let faces = PLAIN_FONTS.iter().filter(|_| is_manuscript).chain(FONTS);
+        let fonts: Vec<String> = faces.map(|f| lit(f)).collect();
+        let page = if self.layout.look == Look::Book {
+            BOOK_PAGE
+        } else {
+            PAGE
+        };
+        let _ = write!(self.out, "#set page({page}");
+        if is_manuscript {
+            let named = Some(&self.layout.running).filter(|r| !r.is_empty());
+            let named = named.map_or_else(String::new, |r| format!("#{}", lit(&format!("{r} / "))));
+            // Not on the first page when it says the same.
+            let from = if self.layout.front.is_some() { 1 } else { 0 };
+            let _ = writeln!(
+                self.out,
+                ", header: context if counter(page).get().first() > {from} {{ align(right)[{named}#counter(page).display()] }})"
+            );
+        } else {
+            self.out.push_str(", numbering: \"1\")\n");
+        }
         let _ = write!(
             self.out,
             "#set text(font: ({}), size: 11pt",
@@ -228,12 +257,14 @@ impl Writer<'_> {
         }
         self.out.push_str(")\n");
         self.out.push_str("#set par(justify: true)\n");
-        if self.is_book {
-            self.out.push_str(BOOK_RULES);
+        match self.layout.look {
+            Look::Report => {}
+            Look::Book => self.out.push_str(BOOK_RULES),
+            Look::Manuscript => self.out.push_str(MANUSCRIPT_RULES),
         }
         let _ = writeln!(
             self.out,
-            "#show link: it => underline(text(fill: {LINK}, it))"
+            "#show link: it => if type(it.dest) == str {{ underline(text(fill: {LINK}, it)) }} else {{ it }}"
         );
         // Quotes with a bar on the left, as in the editor.
         self.out.push_str(
@@ -243,8 +274,54 @@ impl Writer<'_> {
         if !self.formulas.is_empty() {
             self.out.push_str(&math::typst_fonts());
         }
+        self.front();
         self.blocks(&flow.blocks);
         std::mem::take(&mut self.out)
+    }
+
+    /// The title page and the contents of a book, or the top of a manuscript.
+    fn front(&mut self) {
+        let set = |size: &str, text: &str| match text {
+            "" => String::new(),
+            t => format!(
+                "#block(above: 1.4em, below: 1.4em, text({size})[#{}])",
+                lit(t)
+            ),
+        };
+        if let Some(f) = &self.layout.front {
+            if self.layout.look == Look::Manuscript {
+                let sender: Vec<String> =
+                    f.sender().iter().map(|l| format!("#{}", lit(l))).collect();
+                let _ = writeln!(
+                    self.out,
+                    "#[#set par(leading: 0.2em)\n#grid(columns: (1fr, auto), [{}], [#{}])]\n#v(6cm)\n#align(center)[{}{}{}]\n#v(1cm)\n",
+                    sender.join("#linebreak()"),
+                    lit(&f.length),
+                    set("weight: \"bold\"", &f.title),
+                    set("", &f.subtitle),
+                    set("", &f.author)
+                );
+            } else {
+                let _ = writeln!(
+                    self.out,
+                    "#page(numbering: none)[#set par(justify: false)\n#set text(hyphenate: false)\n#v(1fr)\n#align(center)[{}{}#v(1cm){}]\n#v(2fr)]\n",
+                    set("size: 2.4em, weight: \"bold\"", &f.title),
+                    set("size: 1.4em", &f.subtitle),
+                    set("size: 1.4em", &f.author)
+                );
+            }
+        }
+        if let Some(name) = self.layout.contents {
+            // The notes of headings are not in the contents, where they would be counted twice.
+            self.out.push_str(
+                "#let listing = state(\"listing\", false)\n#show outline: it => { listing.update(true); it; listing.update(false) }\n",
+            );
+            let _ = writeln!(
+                self.out,
+                "#outline(title: [#{}], depth: {DEPTH})\n#pagebreak(weak: true)\n",
+                lit(name)
+            );
+        }
     }
 
     fn blocks(&mut self, blocks: &[FBlock]) {
@@ -277,7 +354,9 @@ impl Writer<'_> {
     }
 
     fn para(&mut self, p: &Para) {
+        self.is_listed = self.layout.contents.is_some() && matches!(p.kind, Kind::Heading(_));
         let body = self.inlines(&p.inlines);
+        self.is_listed = false;
         if let Some(list) = &p.list {
             let indent = "  ".repeat(usize::from(list.level));
             let marker = if list.ordered { '+' } else { '-' };
@@ -322,7 +401,7 @@ impl Writer<'_> {
                     );
                 } else if p.keep_next {
                     let _ = writeln!(self.out, "#block(width: 100%{sticky})[{body}]\n");
-                } else if self.is_book && !body.is_empty() && !crate::book::is_text(p) {
+                } else if !self.layout.is_report() && !body.is_empty() && !crate::book::is_text(p) {
                     // A picture or a formula alone: not a paragraph, which would be indented.
                     let _ = writeln!(self.out, "#block(width: 100%)[{body}]\n");
                 } else if !body.is_empty() {
@@ -379,7 +458,12 @@ impl Writer<'_> {
                         })
                         .collect();
                     // A blank line between paragraphs: a paragraph break in typst markup.
-                    let _ = write!(out, "#footnote[{}]", body.join("\n\n"));
+                    let note = format!("#footnote[{}]", body.join("\n\n"));
+                    if self.is_listed {
+                        let _ = write!(out, "#context if not listing.get() [{note}]");
+                    } else {
+                        out.push_str(&note);
+                    }
                 }
                 _ => {}
             }
@@ -519,7 +603,7 @@ mod tests {
             ],
             ..Flow::default()
         };
-        let doc = typeset(&flow, &[], None, false)?;
+        let doc = typeset(&flow, &[], None, &Layout::default())?;
         assert_eq!(doc.pages().len(), 1);
         Ok(())
     }
@@ -543,6 +627,19 @@ mod tests {
             })
         }
         doc.pages().iter().position(|p| holds(&p.frame, text))
+    }
+
+    #[test]
+    fn a_heading_in_the_contents_leaves_its_note_on_its_own_page() -> Result<(), Error> {
+        let md =
+            "---\ntitle: T\nlayout: book\ntoc: true\n---\n\n# One[^1]\n\nText.\n\n[^1]: Remark.\n";
+        let doc = feuillet_md::read(md);
+        let layout = Layout::of(&doc, None).map_err(Error::Write)?;
+        let flow = crate::flow::build(&doc, &|_| None).flow;
+        let doc = typeset(&flow, &[], None, &layout)?;
+        assert!(page_of(&doc, "Contents") < page_of(&doc, "Text."));
+        assert_eq!(page_of(&doc, "Remark."), page_of(&doc, "Text."));
+        Ok(())
     }
 
     #[test]
@@ -572,7 +669,7 @@ mod tests {
                 blocks,
                 ..Flow::default()
             };
-            let doc = typeset(&flow, &[], None, false)?;
+            let doc = typeset(&flow, &[], None, &Layout::default())?;
             let at = page_of(&doc, "Caption");
             assert!(at.is_some());
             assert_eq!(at, page_of(&doc, "Row"), "after {before} lines");

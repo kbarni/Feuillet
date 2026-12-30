@@ -421,8 +421,26 @@ pub fn language(fm: Option<&str>) -> Option<String> {
 
 /// The property that says how exports are laid out.
 pub const LAYOUT: &str = "layout";
-/// The layout of a novel, the only one with a name of its own.
+/// The layout of a novel.
 pub const BOOK: &str = "book";
+/// The layout publishers ask for: double spacing, the author, the title and the number on each page.
+pub const MANUSCRIPT: &str = "manuscript";
+
+/// The property that puts a table of contents in a book.
+pub const CONTENTS: &str = "toc";
+/// The property that leaves out the title page of a book, when it says no.
+pub const TITLE_PAGE: &str = "title-page";
+
+/// Whether a property says yes or no; `None` when it says neither, or isn't there.
+pub fn says(fm: Option<&str>, key: &str) -> Option<bool> {
+    let p = properties(fm).into_iter().find(|p| p.key == key)?;
+    let Value::Text(t) = p.value else { return None };
+    match t.trim().to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" => Some(true),
+        "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
 
 /// The layout the document asks for, lower case; `None` for the usual one, a report's.
 pub fn layout(fm: Option<&str>) -> Option<String> {

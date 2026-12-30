@@ -27,6 +27,11 @@ pub fn problem_text(p: &Problem) -> String {
             tr("Unknown citation style"),
             tr("the default style (APA) is used.")
         ),
+        Problem::MissingParts(names) => format!(
+            "{} {}.",
+            tr("Documents that can't be put in this one, left as written:"),
+            names.join(", ")
+        ),
         Problem::UnknownLayout(name) => format!(
             "{} \"{name}\"; {}",
             tr("Unknown layout"),

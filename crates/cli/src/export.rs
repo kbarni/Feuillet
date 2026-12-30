@@ -1,12 +1,14 @@
 //! Exporting a library's documents to Word, PDF and other formats, as the app does. Pictures on the web are
 //! left out: nothing here uses the network. A file that exists is never replaced unless the user says so.
 
+use std::cell::OnceCell;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use feuillet_interop::{Format, Problem};
-use feuillet_store::{attachments, write_atomic};
+use feuillet_store::index::{Index, Reader};
+use feuillet_store::{OpenFile, attachments, book, write_atomic};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
 
@@ -56,8 +58,20 @@ impl Library {
         let Loaded { file, doc, .. } = self.load(name)?;
         let dir = file.path().parent().unwrap_or(&self.root);
         let load = |dest: &str| self.linked_file(dir, dest);
-        let out = feuillet_interop::export(&doc, format, &load)
+        let names = OnceCell::new();
+        // Only documents of the library, as when they are read.
+        let find = |part: &str, from: &Path| {
+            let index: &Index = names.get_or_init(|| Reader::new(self.root.clone()).names());
+            let path = self.real_document(&index.resolve(part, Some(from))?.path)?;
+            let (_, text) = OpenFile::open(&path).ok()?;
+            Some((path, text))
+        };
+        let whole = book::assemble(&doc, file.path(), &find);
+        let mut out = feuillet_interop::export(&whole.doc, format, &load)
             .map_err(|e| Error::Invalid(e.to_string()))?;
+        if !whole.missing.is_empty() {
+            out.problems.push(Problem::MissingParts(whole.missing));
+        }
         let failed = |e: io::Error| match e.kind() {
             io::ErrorKind::AlreadyExists => {
                 Error::Invalid(format!("{shown} exists already; nothing was written"))
@@ -126,6 +140,11 @@ fn problem_text(p: &Problem) -> String {
         Problem::UnknownStyle(name) => {
             format!("unknown citation style \"{name}\": the default (APA) is used")
         }
+        Problem::MissingParts(names) => format!(
+            "documents that can't be put in this one (not found in the library, or holding it), left as \
+             written: {}",
+            names.join(", ")
+        ),
         Problem::UnknownLayout(name) => {
             format!("unknown layout \"{name}\": that of a report is used")
         }

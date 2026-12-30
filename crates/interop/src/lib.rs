@@ -15,6 +15,7 @@ mod equations;
 mod flow;
 mod images;
 mod latex;
+mod layout;
 mod math;
 mod pdf;
 mod refs;
@@ -23,6 +24,8 @@ mod webpage;
 mod words;
 
 use feuillet_core::Document;
+
+use layout::Layout;
 
 pub use flow::{from_flow, to_flow};
 pub use images::load_from;
@@ -167,6 +170,9 @@ pub enum Problem {
     Bibliography { file: String, error: String },
     /// A `csl:` style that is neither bundled nor a readable `.csl` file; the default style is used.
     UnknownStyle(String),
+    /// Documents this one is made of (`![[Chapter 1]]`) that couldn't go in it, left as written. The caller
+    /// of [`export`], who puts them together, says so.
+    MissingParts(Vec<String>),
     /// A `layout:` that isn't one Feuillet has; the usual one is used.
     UnknownLayout(String),
     /// Cited keys the bibliography doesn't have; their citations are left as written.
@@ -198,14 +204,12 @@ pub fn export(
     built
         .problems
         .extend(math::refused(&built.formulas, format));
-    let layout = feuillet_core::props::layout(doc.front_matter.as_deref());
-    let is_book = layout.as_deref() == Some(feuillet_core::props::BOOK);
-    if is_book {
-        book::mark(&mut built.flow, format);
-    } else if let Some(name) = layout {
+    let layout = Layout::of(doc, lang(doc).as_deref()).unwrap_or_else(|name| {
         built.problems.push(Problem::UnknownLayout(name));
-    }
-    let bytes = write(doc, &built, format, is_book)?;
+        Layout::default()
+    });
+    layout.mark(&mut built.flow, format);
+    let bytes = write(doc, &built, format, &layout)?;
     Ok(Exported {
         bytes,
         problems: built.problems,
@@ -216,13 +220,12 @@ fn write(
     doc: &Document,
     built: &flow::Built,
     format: Format,
-    is_book: bool,
+    layout: &Layout,
 ) -> Result<Vec<u8>, Error> {
-    let to_doc = |flow: &craft_flow::Flow| {
-        let mut word = craft_flow::to_doc(flow);
-        if is_book {
-            book::dress(&mut word);
-        }
+    let to_doc = |mut flow: craft_flow::Flow| {
+        layout.add_front(&mut flow);
+        let mut word = craft_flow::to_doc(&flow);
+        layout.dress(&mut word);
         word
     };
     let office;
@@ -235,30 +238,36 @@ fn write(
     match format {
         Format::Docx => {
             brand::docx();
-            craft_docx::write(&to_doc(flow)).map_err(|e| Error::Write(e.to_string()))
+            craft_docx::write(&to_doc(flow.clone())).map_err(|e| Error::Write(e.to_string()))
         }
-        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref(), is_book),
+        Format::Pdf => pdf::pdf(flow, &built.formulas, lang(doc).as_deref(), layout),
         Format::Odt => {
-            let bytes = craft_odf::text::export(&to_doc(flow)).map_err(Error::Write)?;
+            let bytes = craft_odf::text::export(&to_doc(flow.clone())).map_err(Error::Write)?;
             brand::odt(bytes)
         }
         // craft's HTML and LaTeX writers drop footnotes: they become notes at the end.
         Format::Html => {
             let lang = lang(doc).unwrap_or_else(|| "en".to_owned());
-            let flow = flow::endnotes(flow);
+            let mut flow = flow.clone();
+            let headings = layout.address_headings(&mut flow);
+            let flow = flow::endnotes(&flow);
             let html = craft_html::doc::export_flow(&flow, &lang);
-            Ok(brand::html(html, is_book).into_bytes())
+            Ok(brand::html(html, layout, &headings).into_bytes())
         }
         Format::Epub => {
             let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S").to_string();
-            epub::epub(flow, lang(doc).as_deref(), &now, is_book)
+            epub::epub(flow, lang(doc).as_deref(), &now, layout)
         }
         Format::Latex => {
             let mut flow = flow::endnotes(flow);
             math::mark(&mut flow);
             let (flow, marks) = latex::mark(&flow, &built.sources);
             let tex = brand::latex(craft_latex::export(&craft_flow::to_doc(&flow)));
-            let tex = if is_book { book::latex(&tex) } else { tex };
+            let tex = if layout.is_report() {
+                tex
+            } else {
+                book::latex(&tex, layout)
+            };
             let tex = latex::finish(tex, &marks, lang(doc).as_deref());
             Ok(math::finish(tex, &built.formulas).into_bytes())
         }

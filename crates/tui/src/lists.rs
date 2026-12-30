@@ -472,6 +472,8 @@ impl App {
                 | Command::KeepAsTemplate
                 | Command::WordGoal
                 | Command::BookLayout
+                | Command::ManuscriptLayout
+                | Command::BookContents
                 | Command::ToggleOutline
                 | Command::ToggleProperties
                 | Command::History
@@ -540,13 +542,11 @@ impl App {
                 );
             }
             Command::DailyGoal => self.change_setting(Setting::DailyGoal),
-            Command::BookLayout => {
-                let said = match self.page.editor.toggle_book_layout(now) {
-                    Ok(true) => tr("Exports of this document are laid out as a book."),
-                    Ok(false) => tr("Exports of this document are laid out as a report."),
-                    Err(e) => property_error(&e),
-                };
-                self.page.notice = Some(said.to_owned());
+            Command::BookLayout | Command::ManuscriptLayout | Command::BookContents => {
+                if let Some(said) = self.page.editor.run_layout(cmd, now) {
+                    let said = said.unwrap_or_else(|e| property_error(&e));
+                    self.page.notice = Some(said.to_owned());
+                }
             }
             Command::History => self.open_history(),
             Command::DeleteHistory => {

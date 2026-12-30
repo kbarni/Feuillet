@@ -2500,3 +2500,24 @@ msgstr "Zoom"
 
 msgid "The language of the document, for spelling and typography: its property lang, or else the one chosen in the settings, under Spelling."
 msgstr "El idioma del documento, para la ortografía y la tipografía: su propiedad lang o, si no, el elegido en los ajustes, en Ortografía."
+
+msgid "Lay out exports as a manuscript for publishers, or as a report again"
+msgstr "Maquetar las exportaciones como un manuscrito para editoriales, o de nuevo como un informe"
+
+msgid "Put a table of contents in exports as a book, or take it out"
+msgstr "Poner un índice en las exportaciones como libro, o quitarlo"
+
+msgid "Exports of this document are laid out as a manuscript."
+msgstr "Las exportaciones de este documento se maquetarán como un manuscrito."
+
+msgid "Exports of this document have a table of contents."
+msgstr "Las exportaciones de este documento tendrán un índice."
+
+msgid "Exports of this document will have a table of contents once they are laid out as a book."
+msgstr "Las exportaciones de este documento tendrán un índice cuando se maqueten como un libro."
+
+msgid "Exports of this document have no table of contents."
+msgstr "Las exportaciones de este documento no tendrán índice."
+
+msgid "Documents that can't be put in this one, left as written:"
+msgstr "Documentos que no se pueden incluir en este, dejados tal cual:"

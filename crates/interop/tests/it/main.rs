@@ -10,6 +10,7 @@ mod html;
 mod images;
 mod imports;
 mod latex;
+mod layouts;
 mod math;
 mod notes;
 mod props;

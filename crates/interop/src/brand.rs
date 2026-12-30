@@ -4,6 +4,7 @@
 //! sheet for web pages.
 
 use crate::Error;
+use crate::layout::{Layout, Look};
 
 pub const NAME: &str = "Feuillet";
 const CRAFT: &str = "WordCraft";
@@ -40,18 +41,48 @@ p[style*='center']+p,li p,td p,th p,blockquote p,hr~p{text-indent:0}
 @media print{h1{break-before:page}h1:first-child{break-before:auto}}
 </style>";
 
-pub fn html(html: String, is_book: bool) -> String {
+/// Added for a manuscript.
+const MANUSCRIPT_STYLE: &str = "<style>
+body{font-family:'Times New Roman',Times,serif;font-size:12pt;line-height:2}
+h1,h2,h3,h4,h5,h6{font-family:inherit;font-size:1em;text-align:center;margin:3em 0 1em}
+p{margin:0}
+p+p{text-indent:3em}
+p[style*='center'],p[style*='center']+p,li p,td p,th p,blockquote p,hr~p{text-indent:0}
+@media print{h1{break-before:page}}
+</style>";
+
+/// The first pages of a book or a manuscript.
+const FRONT_STYLE: &str = "<style>
+.title-page{text-align:center;margin:6em 0}
+.title-page h1{margin:0 0 .5em;break-before:auto}
+.title-page p,.contents p,.contact p{text-indent:0}
+.title-page p{margin:.5em 0}
+.contents{text-align:left}
+.contents .level2{margin-left:1.5em}
+.contact{display:flex;justify-content:space-between;line-height:1.2}
+</style>";
+
+pub fn html(html: String, layout: &Layout, headings: &[(u8, String, String)]) -> String {
     let html = html.replacen(
         &format!("<meta name=\"generator\" content=\"{CRAFT}\">"),
         &format!("<meta name=\"generator\" content=\"{NAME}\">"),
         1,
     );
+    let to: Vec<String> = headings.iter().map(|(_, _, a)| format!("#{a}")).collect();
+    let lines = headings.iter().zip(&to);
+    let contents = layout.contents_html(lines.map(|((l, t, _), to)| (*l, t.as_str(), to.as_str())));
+    let first = format!("{}{contents}", layout.title_html());
+    let html = html.replacen("<body>\n", &format!("<body>\n{first}"), 1);
     match (html.find("<style>"), html.find("</style>")) {
         (Some(a), Some(b)) if a < b => {
             format!(
                 "{}{HTML_STYLE}{}{}",
                 &html[..a],
-                if is_book { BOOK_STYLE } else { "" },
+                match layout.look {
+                    Look::Report => String::new(),
+                    Look::Book => format!("{BOOK_STYLE}{FRONT_STYLE}"),
+                    Look::Manuscript => format!("{MANUSCRIPT_STYLE}{FRONT_STYLE}"),
+                },
                 &html[b + "</style>".len()..]
             )
         }

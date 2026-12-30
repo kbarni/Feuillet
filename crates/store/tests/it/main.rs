@@ -1,6 +1,7 @@
 //! Store tests on real files in temporary folders.
 
 mod attachments;
+mod book;
 mod daily;
 mod files;
 mod history;

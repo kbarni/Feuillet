@@ -457,7 +457,11 @@ Eigenschaften sind Angaben zu einem Dokument: sein Titel, seine Schlagwörter, s
 | `lang`                    | Bestimmt das Wörterbuch, die Typografie und die Wörter „Abb.“ und „Tabelle“ in Verweisen     |
 | `bibliography`, `csl`     | Die Datei mit Ihren Quellen und der Stil der Zitate                                                       |
 | `word-goal`               | Die Zahl der Wörter, die erreicht werden soll                                                             |
-| `layout`                  | `book` setzt die Exporte wie einen Roman                                                                  |
+| `layout`                  | `book` setzt die Exporte wie einen Roman, `manuscript` so, wie Verlage es verlangen                       |
+| `subtitle`                | Eine zweite Zeile auf der Titelseite eines Buchs oder Manuskripts                                         |
+| `title-page`              | `false` lässt die Titelseite weg                                                                          |
+| `toc`                     | `true` gibt Exporten als Buch ein Inhaltsverzeichnis                                                      |
+| `contact`                 | Name und Anschrift am Anfang eines Manuskripts: Text oder eine Liste mit je einer Zeile                   |
 
 Der `title` hilft auch, eine Seite zu finden: Die Liste, die sich nach `[[` öffnet, durchsucht ihn neben dem Dateinamen.
 
@@ -521,7 +525,7 @@ Bilder werden in die Datei kopiert, außer bei LaTeX, das auf sie verweist. Tabe
 Sie können während eines Exports weiterschreiben: Er enthält das Dokument so, wie es war, als Sie ihn gestartet haben.
 
 > [!note] Links zu anderen Seiten
-> Ein Export enthält ein Dokument. Seine Links zu anderen Seiten des Wikis werden zu einfachem Text.
+> Ein Export enthält ein Dokument oder mehrere, die Sie zusammenstellen (siehe unten). Links zu anderen Seiten des Wikis werden zu einfachem Text.
 
 #### Drucken {#import-and-export-print}
 
@@ -531,7 +535,25 @@ Sie können während eines Exports weiterschreiben: Er enthält das Dokument so,
 
 *Exporte als Buch setzen oder wieder als Bericht*, in der Palette, ist für Romane und Erzählungen gedacht. Absätze haben eine eingezogene erste Zeile und keinen Abstand, eine Trennlinie (`---`) wird zu einem zentrierten `* * *`, und jede Überschrift der Ebene 1 beginnt ein Kapitel auf einer neuen Seite. Die Seite in Feuillet bleibt gleich. Die Wahl ist die Eigenschaft `layout: book` des Dokuments und bleibt so bei der Datei.
 
+Ein Buch mit einem `title` beginnt mit einer Titelseite: Titel, `subtitle` (Untertitel) und `author` (Autor). Die Eigenschaft `title-page: false` lässt sie weg. *Exporten als Buch ein Inhaltsverzeichnis geben oder es entfernen*, in der Palette, führt danach die Überschriften der Ebenen 1 und 2 auf; das ist die Eigenschaft `toc: true`. Word fragt beim Öffnen der Datei, ob das Verzeichnis aktualisiert werden soll: Antworten Sie mit Ja, dann erscheinen die Seitenzahlen. LibreOffice zeigt sie in einer OpenDocument-Datei sofort; in einer Word-Datei klicken Sie mit der rechten Maustaste auf das Verzeichnis und wählen *Verzeichnis aktualisieren*.
+
 In Word und LibreOffice ändern Sie mit den Formatvorlagen *Book Text*, *Book First Paragraph*, *Book Scene Break* und *Überschrift 1* das ganze Buch auf einmal.
+
+#### Manuskripte für Verlage {#import-and-export-manuscripts}
+
+*Exporte als Manuskript für Verlage setzen oder wieder als Bericht*, in der Palette, ergibt die schlichten Seiten, die die meisten Verlage und Zeitschriften verlangen: Times in 12 Punkt, doppelter Zeilenabstand, breite Ränder und oben auf jeder Seite Autor, Titel und Seitenzahl. Auf der ersten Seite stehen Ihr Name und Ihre Anschrift, die ungefähre Zahl der Wörter, der Titel und der Autor. Schreiben Sie Name und Anschrift in die Eigenschaft `contact`, je eine Zeile. Ein Szenenwechsel ist ein zentriertes `#`. Die Wahl ist die Eigenschaft `layout: manuscript`.
+
+#### Ein Buch aus mehreren Dateien {#import-and-export-several-files}
+
+Schreiben Sie jedes Kapitel in ein eigenes Dokument und legen Sie eines für das Buch an, mit einer Zeile je Kapitel:
+
+```
+![[Kapitel 1]]
+
+![[Kapitel 2]]
+```
+
+Exporte des Buchs und *Drucken…* enthalten anstelle der Zeile den Text des Dokuments, mit seinen Bildern und Fußnoten. Die Kapitel werden aus ihren Dateien gelesen, und keine Datei wird verändert. Es gelten die Eigenschaften des Buchs; die der Kapitel werden weggelassen. Beginnen Sie jedes Kapitel mit einer Überschrift der Ebene 1. Auch ein Kapitel kann aus mehreren Dateien bestehen. Das geht mit jedem Layout. Feuillet sagt Ihnen, wenn es ein Dokument nicht findet.
 
 #### Importieren {#import-and-export-import}
 

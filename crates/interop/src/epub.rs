@@ -12,6 +12,7 @@ use craft_flow::{FBlock, FTable, Flow, Fmt, Inline, Kind, Para};
 use craft_wordmodel::Align;
 
 use crate::Error;
+use crate::layout::{Layout, Look};
 
 const CSS: &str = "body { font-family: serif; line-height: 1.4; }
 h1, h2, h3, h4, h5, h6 { font-family: sans-serif; line-height: 1.2; }
@@ -37,22 +38,65 @@ p.scene { margin: 1.2em 0; text-indent: 0; text-align: center; page-break-after:
 h1 { margin: 3em 0 2em; text-align: center; }
 ";
 
+/// Added for a manuscript, after the style of a book.
+const MANUSCRIPT_CSS: &str = "body { line-height: 2; }
+p { text-align: left; hyphens: none; -webkit-hyphens: none; }
+h1, h2, h3, h4, h5, h6 { font-family: serif; font-size: 1em; text-align: center; }
+";
+
+/// The first pages of a book or a manuscript.
+const FRONT_CSS: &str = "div.title-page { margin: 4em 0; text-align: center; }
+div.title-page h1 { margin: 0 0 0.5em; }
+div.title-page p { margin: 0.5em 0; text-indent: 0; text-align: center; }
+div.contents p, div.contact p { text-indent: 0; text-align: left; }
+div.contents p.level2 { margin-left: 1.5em; }
+div.contact { line-height: 1.2; }
+";
+
 /// Writes the flow as an EPUB. `modified` is the book's modification time (`CCYY-MM-DDThh:mm:ss`).
 pub fn epub(
     flow: &Flow,
     lang: Option<&str>,
     modified: &str,
-    is_book: bool,
+    layout: &Layout,
 ) -> Result<Vec<u8>, Error> {
     let lang = lang.unwrap_or("und");
     let title = book_title(flow);
     let mut w = Writer {
-        is_book,
+        is_book: !layout.is_report(),
         ..Writer::default()
     };
+    let title_page = layout.title_html();
+    if layout.look == Look::Manuscript {
+        // Its text goes on under the title.
+        w.out = title_page;
+    } else if !title_page.is_empty() {
+        w.done.push(title_page);
+    }
+    // The addresses in it are known once the chapters are written.
+    let contents = layout.contents.map(|_| {
+        w.done.push(String::new());
+        w.done.len() - 1
+    });
     w.chapters(&flow.blocks);
+    if let Some(at) = contents {
+        let items = w.toc.iter();
+        w.done[at] =
+            layout.contents_html(items.map(|i| (i.level, i.label.as_str(), i.href.as_str())));
+        if w.done[at].is_empty() {
+            // No heading: an empty page is better than another numbering of the files.
+            w.done[at].push_str("<p></p>\n");
+        }
+    }
 
-    let css = format!("{CSS}{}", if is_book { BOOK_CSS } else { "" });
+    let css = format!(
+        "{CSS}{}",
+        match layout.look {
+            Look::Report => String::new(),
+            Look::Book => format!("{BOOK_CSS}{FRONT_CSS}"),
+            Look::Manuscript => format!("{BOOK_CSS}{MANUSCRIPT_CSS}{FRONT_CSS}"),
+        }
+    );
     let mut resources = vec![Resource::new(
         "css",
         "style.css",

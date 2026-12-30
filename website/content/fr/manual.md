@@ -457,7 +457,11 @@ Les propriétés sont des informations sur un document : son titre, ses mots-cl
 | `lang`                    | Choisit le dictionnaire, la typographie, et les mots « Fig. » et « Tableau » des renvois |
 | `bibliography`, `csl`     | Le fichier de vos sources, et le style des citations                                              |
 | `word-goal`               | Le nombre de mots à atteindre                                                                     |
-| `layout`                  | `book` met en page les exports comme un roman                                                     |
+| `layout`                  | `book` met en page les exports comme un roman, `manuscript` comme le demandent les éditeurs       |
+| `subtitle`                | Une deuxième ligne sur la page de titre d’un livre ou d’un manuscrit                              |
+| `title-page`              | `false` supprime la page de titre                                                                 |
+| `toc`                     | `true` ajoute une table des matières aux exports en livre                                         |
+| `contact`                 | Le nom et l’adresse en tête d’un manuscrit : du texte, ou une liste d’une ligne chacune           |
 
 La propriété `title` aide aussi à trouver une page : la liste qui s’ouvre après `[[` y cherche, en plus du nom du fichier.
 
@@ -521,7 +525,7 @@ Les images sont copiées dans le fichier, sauf en LaTeX, qui y renvoie. Les tabl
 Vous pouvez continuer à écrire pendant un export : il contient le document tel qu’il était quand vous l’avez demandé.
 
 > [!note] Liens vers d’autres pages
-> Un export contient un seul document. Ses liens vers d’autres pages du wiki deviennent du simple texte.
+> Un export contient un document, ou plusieurs que vous réunissez (voir plus bas). Les liens vers d’autres pages du wiki deviennent du simple texte.
 
 #### Imprimer {#import-and-export-print}
 
@@ -531,7 +535,25 @@ Vous pouvez continuer à écrire pendant un export : il contient le document tel
 
 *Mettre en page les exports comme un livre, ou de nouveau comme un rapport*, dans la palette, sert aux romans et aux nouvelles. La première ligne des paragraphes est en retrait, sans espace entre eux ; un séparateur (`---`) devient un `* * *` centré, et chaque titre de niveau 1 commence un chapitre sur une nouvelle page. La page dans Feuillet ne change pas. Ce choix est la propriété `layout: book` du document : il reste avec le fichier.
 
+Un livre qui a un `title` commence par une page de titre : le titre, le `subtitle` (sous-titre) et l’`author` (auteur). La propriété `title-page: false` la supprime. *Ajouter une table des matières aux exports en livre, ou la retirer*, dans la palette, donne ensuite la liste des titres de niveaux 1 et 2 ; c’est la propriété `toc: true`. Word propose de mettre la table à jour à l’ouverture du fichier : répondez oui, et les numéros de page apparaissent. LibreOffice les affiche tout de suite dans un fichier OpenDocument ; dans un fichier Word, faites un clic droit sur la table et choisissez *Mettre à jour l’index*.
+
 Dans Word et LibreOffice, modifiez les styles *Book Text*, *Book First Paragraph*, *Book Scene Break* et *Titre 1* pour changer l’aspect de tout le livre d’un coup.
+
+#### Manuscrits pour éditeurs {#import-and-export-manuscripts}
+
+*Mettre en page les exports comme un manuscrit pour éditeurs, ou de nouveau comme un rapport*, dans la palette, donne les pages sobres que demandent la plupart des éditeurs et des revues : Times en corps 12, double interligne, grandes marges, et l’auteur, le titre et le numéro en haut de chaque page. La première page porte votre nom et votre adresse, le nombre approximatif de mots, le titre et l’auteur. Écrivez le nom et l’adresse dans la propriété `contact`, une ligne chacun. Un changement de scène est un `#` centré. Ce choix est la propriété `layout: manuscript`.
+
+#### Un livre en plusieurs fichiers {#import-and-export-several-files}
+
+Gardez chaque chapitre dans son propre document, et faites-en un de plus pour le livre, avec une ligne par chapitre :
+
+```
+![[Chapitre 1]]
+
+![[Chapitre 2]]
+```
+
+Les exports du livre, et *Imprimer…*, ont le texte de chaque document à la place de sa ligne, avec ses images et ses notes de bas de page. Les chapitres sont lus dans leurs fichiers, et aucun fichier n’est modifié. Les propriétés sont celles du livre ; celles des chapitres sont laissées de côté. Commencez chaque chapitre par un titre de niveau 1. Un chapitre peut lui aussi être fait de plusieurs fichiers. Cela marche avec toutes les mises en page. Feuillet vous prévient s’il ne trouve pas un document.
 
 #### Importer {#import-and-export-import}
 

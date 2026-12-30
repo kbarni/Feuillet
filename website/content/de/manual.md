@@ -35,7 +35,7 @@ Drücken Sie `Ctrl+P` und tippen Sie ein paar Buchstaben dessen, was Sie suchen.
 - **Die Seitenleiste** links hat vier Tabs: *Ordner*, *Inhalt*, *Suche* und *Eigenschaften*. `F9` blendet sie ein oder aus.
 - **Runde Schaltflächen** unten im Streifen links öffnen die Palette, die Einstellungen, das Handbuch (`F1`, auf Englisch) und *Über Feuillet*. Das Handbuch öffnet sich als eigener Ordner, eine Kopie zum Ausprobieren; zurück zu Ihrem Ordner kommen Sie über die Palette (`Ctrl+P`).
 - **Die Seite** ist in der Mitte.
-- **Die Statusleiste** unten sagt, ob das Dokument gespeichert ist, und zählt seine Wörter und Zeichen. Ist Text ausgewählt, zählt sie auch die Auswahl.
+- **Die Statusleiste** unten sagt, ob das Dokument gespeichert ist, und zählt seine Wörter und Zeichen. Ist Text ausgewählt, zählt sie auch die Auswahl. Rechts stehen die Sprache des Dokuments und der Zoom.
 
 #### Nach Ihrem Geschmack {#first-steps-make-it-yours}
 
@@ -303,6 +303,7 @@ Jede Regel lässt sich in den Einstellungen unter *Typografie* abschalten. `Ctrl
 - **Der Fokusmodus** (`F8`) blendet alles ab außer dem Block, an dem Sie schreiben.
 - **Der Schreibmaschinenmodus** (`Shift+F8`) hält die Zeile, an der Sie schreiben, in der Mitte des Fensters.
 - **`F9`** blendet die Seitenleiste aus.
+- **Der Zoom** (`Ctrl++`, `Ctrl+-`) zeigt das Dokument größer oder kleiner, `Ctrl+0` wieder in normaler Größe. Die Statusleiste zeigt den Zoom; ein Klick darauf stellt 100 % wieder her. Die Datei und ihre Exporte ändern sich nicht.
 
 ![Der Fokusmodus: Nur der aktuelle Block tritt hervor](focus)
 
@@ -630,6 +631,9 @@ Die Palette (`Ctrl+P`) zeigt das Tastenkürzel jedes Befehls, der eines hat. Auf
 | `Ctrl+Shift+Y` | Versionsverlauf                 |
 | `F8`           | Fokusmodus                      |
 | `Shift+F8`     | Schreibmaschinenmodus           |
+| `Ctrl++`       | Größerer Text                   |
+| `Ctrl+-`       | Kleinerer Text                  |
+| `Ctrl+0`       | Text in normaler Größe          |
 | `Ctrl+M`       | Mindmap                         |
 | `Ctrl+/`       | Markdown-Quelltext              |
 | `Ctrl+,`       | Einstellungen                   |

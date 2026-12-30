@@ -28,7 +28,7 @@ pub use history::{History, Version};
 pub use index::{Index, Indexer};
 pub use library::{Entry, free_name, is_document, is_valid_name, rename, scan, suggested_root};
 pub use moves::{To, moved_path, relocate};
-pub use prefs::{Prefs, Theme};
+pub use prefs::{Prefs, Theme, Zoom};
 pub use save::write_atomic;
 pub use session::Session;
 pub use trash::move_to_trash;

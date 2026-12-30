@@ -35,6 +35,9 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | `Ctrl+Shift+Y` | Version history          |
 | `F8`           | Focus mode               |
 | `Shift+F8`     | Typewriter mode          |
+| `Ctrl++`       | Larger text              |
+| `Ctrl+-`       | Smaller text             |
+| `Ctrl+0`       | Text at its normal size  |
 | `Ctrl+M`       | Mind map                 |
 | `Ctrl+/`       | Markdown source          |
 | `Ctrl+,`       | Settings                 |

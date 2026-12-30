@@ -453,7 +453,10 @@ impl App {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         let colours = Colours::of(self.values.theme, ui.ctx().theme());
-        let tokens = Tokens::new(&colours, &ui.visuals().text_cursor, self.faces);
+        let zoom = f32::from(self.values.zoom.percent()) / 100.0;
+        let tokens = Tokens::new(&colours, &ui.visuals().text_cursor, self.faces).zoomed(zoom);
+        // egui's own would make the whole interface larger, with the same keys.
+        ui.ctx().options_mut(|o| o.zoom_with_keyboard = false);
         let now = Self::now(ui);
         let dt = ui.input(|i| i.unstable_dt) * 1000.0;
         self.frame_ms = self.frame_ms * 0.9 + dt * 0.1;
@@ -683,6 +686,7 @@ impl App {
             Command::About => self.about.open(),
             Command::CheckUpdates => self.check_updates(ctx),
             Command::FocusMode | Command::TypewriterMode => self.toggle_page_mode(cmd),
+            Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => self.change_zoom(ctx, cmd),
             Command::SourceView => self.toggle_source(),
             Command::MapView => self.toggle_map(),
             Command::WordGoal => self.ask_goal(),
@@ -787,6 +791,9 @@ impl App {
                     cmd,
                     Command::ToggleSidebar
                         | Command::ToggleFavourite
+                        | Command::ZoomIn
+                        | Command::ZoomOut
+                        | Command::ZoomReset
                         | Command::GoBack
                         | Command::GoForward
                         | Command::ChooseLibrary
@@ -892,6 +899,12 @@ impl App {
                     let right = egui::Layout::right_to_left(egui::Align::Center);
                     ui.with_layout(right, |ui| {
                         self.settings_button(ui);
+                        if self.has_doc {
+                            ui.separator();
+                            self.zoom_button(ui);
+                            ui.separator();
+                            self.language_status(ui);
+                        }
                         self.update_status(ui);
                     });
                 });

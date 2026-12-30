@@ -35,7 +35,7 @@ Appuyez sur `Ctrl+P` et tapez quelques lettres de ce que vous cherchez. C’est 
 - **Le panneau latéral**, à gauche, a quatre onglets : *Dossier*, *Plan*, *Recherche* et *Propriétés*. `F9` l’affiche ou le masque.
 - **Des boutons ronds**, en bas de la bande de gauche, ouvrent la palette, les réglages, le manuel (`F1`, en anglais) et *À propos de Feuillet*. Le manuel s’ouvre comme un dossier à part, une copie où vous pouvez faire des essais ; pour revenir au vôtre, choisissez-le dans la palette (`Ctrl+P`).
 - **La page** est au milieu.
-- **La barre d’état**, en bas, dit si le document est enregistré et compte ses mots et ses caractères. Quand du texte est sélectionné, elle compte aussi la sélection.
+- **La barre d’état**, en bas, dit si le document est enregistré et compte ses mots et ses caractères. Quand du texte est sélectionné, elle compte aussi la sélection. À droite se trouvent la langue du document et le zoom.
 
 #### L’adapter à votre goût {#first-steps-make-it-yours}
 
@@ -303,6 +303,7 @@ Chaque règle peut être désactivée dans les réglages, sous *Typographie*. `C
 - **Le mode concentration** (`F8`) estompe tout sauf le bloc que vous écrivez.
 - **Le mode machine à écrire** (`Shift+F8`) garde la ligne que vous écrivez au milieu de la fenêtre.
 - **`F9`** masque le panneau latéral.
+- **Le zoom** (`Ctrl++`, `Ctrl+-`) agrandit ou réduit l’affichage du document, et `Ctrl+0` lui rend sa taille normale. La barre d’état indique le zoom ; un clic dessus revient à 100 %. Le fichier et ses exports ne changent pas.
 
 ![Le mode concentration : seul le bloc en cours ressort](focus)
 
@@ -630,6 +631,9 @@ La palette (`Ctrl+P`) montre le raccourci de chaque commande qui en a un. Sur un
 | `Ctrl+Shift+Y` | Historique des versions              |
 | `F8`           | Mode concentration                   |
 | `Shift+F8`     | Mode machine à écrire                |
+| `Ctrl++`       | Agrandir le texte                    |
+| `Ctrl+-`       | Réduire le texte                     |
+| `Ctrl+0`       | Texte à sa taille normale            |
 | `Ctrl+M`       | Carte mentale                        |
 | `Ctrl+/`       | Source Markdown                      |
 | `Ctrl+,`       | Réglages                             |

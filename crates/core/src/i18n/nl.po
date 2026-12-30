@@ -2485,3 +2485,18 @@ msgstr "Het document is geopend in uw pdf-lezer: druk het daar af."
 
 msgid "Can't print:"
 msgstr "Kan niet afdrukken:"
+
+msgid "Zoom in: larger text"
+msgstr "Inzoomen: grotere tekst"
+
+msgid "Zoom out: smaller text"
+msgstr "Uitzoomen: kleinere tekst"
+
+msgid "Zoom back to 100 %"
+msgstr "Terug naar 100 % zoom"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "The language of the document, for spelling and typography: its property lang, or else the one chosen in the settings, under Spelling."
+msgstr "De taal van het document, voor spelling en typografie: de eigenschap lang, of anders de taal die in de instellingen onder Spelling is gekozen."

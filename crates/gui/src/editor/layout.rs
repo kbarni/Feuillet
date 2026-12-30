@@ -152,9 +152,9 @@ type Inputs = (
     (u64, bool),
 );
 
-/// What every galley depends on: the theme's colours, font faces and pixels per point. Galleys refer to fonts by
+/// What every galley depends on: the theme's colours, font faces, pixels per point and the zoom. Galleys refer to fonts by
 /// index, so a galley laid out before the fonts changed draws the wrong glyphs: any change lays out all.
-type Style = (Colours, Option<Faces>, u32);
+type Style = (Colours, Option<Faces>, u32, u32);
 
 /// Block layout. Galleys are kept per block and reused while the block's revision and width are unchanged.
 /// When no block was inserted or removed, the pass updates entries in place; otherwise it rebuilds the
@@ -225,6 +225,7 @@ impl Layout {
                 tokens.colours,
                 tokens.faces,
                 ctx.pixels_per_point().to_bits(),
+                tokens.zoom.to_bits(),
             ),
             env.active,
             (env.folds.rev, env.pictures.rev()),
@@ -298,7 +299,7 @@ impl Layout {
             let indent = tokens.indent(&b.kind, 0);
             let text_w = (width - x - tokens.right_inset(&b.kind, b.depth)).max(40.0);
             let pre = preedit.filter(|(p, _)| p.block == b.id);
-            let picture = image::picture(b, text_w, env.pictures, &self.numbers);
+            let picture = image::picture(b, text_w, tokens.zoom, env.pictures, &self.numbers);
             let fresh = |p: &Placed| {
                 p.rev == b.rev
                     && p.width_bits == text_w.to_bits()

@@ -114,6 +114,14 @@ impl HtmlClipboard {
     }
 }
 
+/// What stays in place on the screen when the zoom changes: the caret, at this height, or a block, from this
+/// part of it on.
+#[derive(Clone, Copy, Debug)]
+enum Kept {
+    Caret(f32),
+    Block(BlockId, f32),
+}
+
 #[derive(Debug)]
 pub struct EditorView {
     pub editor: Editor,
@@ -174,6 +182,8 @@ pub struct EditorView {
     /// How far the page is scrolled, and where to scroll it next.
     scroll: f32,
     scroll_wanted: Option<f32>,
+    /// The zoom of the last frame.
+    zoom: f32,
     /// The formulas drawn, and what is open for the one being edited.
     formulas: math::Formulas,
     suggesting: Option<formula::Suggesting>,
@@ -259,6 +269,7 @@ impl EditorView {
             complete: None,
             scroll: 0.0,
             scroll_wanted: None,
+            zoom: 1.0,
             formulas: math::Formulas::default(),
             suggesting: None,
             labelling: None,
@@ -280,17 +291,15 @@ impl EditorView {
         if self.find.is_some() {
             self.find_bar(ui, now);
         }
+        let kept = (self.zoom != tokens.zoom).then(|| self.place_to_keep(tokens));
+        self.zoom = tokens.zoom;
         ScrollArea::vertical()
             .auto_shrink(false)
             .show_viewport(ui, |ui, viewport| {
                 self.viewport_height = viewport.height();
                 self.scroll = viewport.top();
                 if let Some(y) = self.scroll_wanted.take() {
-                    let by = vec2(0.0, viewport.top() - y);
-                    ui.scroll_with_delta_animation(by, egui::style::ScrollAnimation::none());
-                    // The offset counts from the next pass: don't show this one.
-                    ui.ctx().request_discard("scrolling to a remembered place");
-                    self.scroll = y;
+                    self.scroll_now(ui, viewport, y * tokens.zoom);
                 }
                 let full_w = ui.available_width();
                 let width = (full_w - 2.0 * tokens.page_margin).clamp(120.0, tokens.page_width);
@@ -301,6 +310,9 @@ impl EditorView {
                 self.pictures
                     .update(ui.ctx(), self.editor.doc(), &in_view, now);
                 self.relayout(ui, width, tokens);
+                if let Some(y) = kept.flatten().and_then(|p| self.scroll_keeping(p, tokens)) {
+                    self.scroll_now(ui, viewport, y);
+                }
                 // Room below the text, for its last line to get to the middle.
                 let below = if self.typewriter { 0.5 } else { 0.4 };
                 let total = vec2(
@@ -446,6 +458,51 @@ impl EditorView {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.01)));
         visible
+    }
+
+    /// Scrolls to `y`, without showing the frame being made.
+    fn scroll_now(&mut self, ui: &Ui, viewport: Rect, y: f32) {
+        let by = vec2(0.0, viewport.top() - y);
+        ui.scroll_with_delta_animation(by, egui::style::ScrollAnimation::none());
+        // The offset counts from the next pass: don't show this one.
+        ui.ctx().request_discard("scrolling to a remembered place");
+        self.scroll = y;
+    }
+
+    /// What stays where it is on the screen when the zoom changes: the caret if it is in view, or else the
+    /// text at the top.
+    fn place_to_keep(&self, tokens: &Tokens) -> Option<Kept> {
+        if self.scroll_wanted.is_some() {
+            return None;
+        }
+        let top = self.scroll - tokens.page_margin;
+        let caret = self.caret_rect(self.editor.selection().head);
+        if let Some(r) =
+            caret.filter(|r| r.top() >= top && r.bottom() <= top + self.viewport_height)
+        {
+            return Some(Kept::Caret(r.center().y - self.scroll));
+        }
+        // At the very top, it stays there.
+        let blocks = self.layout.blocks();
+        let b = blocks
+            .iter()
+            .find(|b| !b.hidden && b.top + b.height > top)?;
+        (top > 0.0).then(|| Kept::Block(b.id, (top - b.top) / b.height.max(1.0)))
+    }
+
+    /// Where to scroll to, now that the page is laid out in another size.
+    fn scroll_keeping(&self, kept: Kept, tokens: &Tokens) -> Option<f32> {
+        let y = match kept {
+            Kept::Caret(on_screen) => {
+                let r = self.caret_rect(self.editor.selection().head)?;
+                r.center().y - on_screen
+            }
+            Kept::Block(id, part) => {
+                let b = self.layout.blocks().iter().find(|b| b.id == id)?;
+                b.top + part * b.height + tokens.page_margin
+            }
+        };
+        Some(y.max(0.0))
     }
 
     fn relayout(&mut self, ui: &Ui, width: f32, tokens: &Tokens) {

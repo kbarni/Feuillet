@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
+use feuillet_core::props::Value;
 use feuillet_core::{Pos, Selection};
 use feuillet_gui::app::App;
 use feuillet_gui::spelling::Places;
@@ -296,5 +297,21 @@ fn grammar_is_checked_only_in_english_and_can_be_turned_off() -> Res {
         marked(h, 0).contains(&"chta".to_owned())
     })?;
     assert!(remarked(&h, 0).is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_status_bar_names_the_language_of_the_document() -> Res {
+    let dir = tempfile::tempdir()?;
+    // The language of the settings, which the document's own replaces.
+    std::fs::write(dir.path().join("prefs.txt"), "language=en_GB\n")?;
+    let mut h = open(dir.path(), "the cat\n")?;
+    assert!(h.query_by_label("English (en_GB)").is_some());
+    let editor = &mut h.state_mut().view.editor;
+    let lang = Value::Text("fr".to_owned());
+    editor.add_property("lang", &lang, 0.0)?;
+    h.run_steps(3);
+    assert!(h.query_by_label("English (en_GB)").is_none());
+    assert!(h.query_by_label("Français").is_some());
     Ok(())
 }

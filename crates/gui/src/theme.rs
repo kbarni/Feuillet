@@ -72,6 +72,8 @@ pub struct Tokens {
     /// What pictures are multiplied by, and the ring and grips of a selected one.
     pub picture_tint: Color32,
     pub picture_ring: Color32,
+    /// How large the document is shown, 1 being its normal size: the sizes below have it already.
+    pub zoom: f32,
     /// Maximum width of the text column, in points.
     pub page_width: f32,
     pub page_margin: f32,
@@ -206,6 +208,7 @@ impl Tokens {
             diff_removed_bg,
             picture_tint: Color32::WHITE,
             picture_ring: link,
+            zoom: 1.0,
             page_width: 700.0,
             page_margin: 40.0,
             block_gap: 9.0,
@@ -242,6 +245,40 @@ impl Tokens {
             mono_scale: 0.9,
             faces,
         }
+    }
+
+    /// These tokens with the document `k` times as large: the text and the room around it alike, so the
+    /// lines break in the same places. The margins stay, for the handles there.
+    pub fn zoomed(mut self, k: f32) -> Self {
+        for size in [
+            &mut self.zoom,
+            &mut self.page_width,
+            &mut self.block_gap,
+            &mut self.list_indent,
+            &mut self.quote_indent,
+            &mut self.container_indent,
+            &mut self.container_right,
+            &mut self.callout_pad,
+            &mut self.callout_margin,
+            &mut self.callout_icon,
+            &mut self.callout_icon_room,
+            &mut self.code_header,
+            &mut self.notes_gap,
+            &mut self.cell_pad,
+            &mut self.table_min_col,
+            &mut self.map_text_width,
+            &mut self.map_text_min,
+            &mut self.body_size,
+        ] {
+            *size *= k;
+        }
+        let sizes = self.heading_gaps.iter_mut().chain(&mut self.heading_sizes);
+        for size in sizes.chain(&mut self.map_sizes) {
+            *size *= k;
+        }
+        self.map_pad *= k;
+        self.map_gap *= k;
+        self
     }
 
     fn size(&self, kind: &BlockKind) -> f32 {

@@ -7,7 +7,7 @@ use egui::{
     Align2, Context, CornerRadius, Id, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use feuillet_core::typography::{Options, QuoteStyle};
-use feuillet_store::{Prefs, Theme, prefs};
+use feuillet_store::{Prefs, Theme, Zoom, prefs};
 
 use crate::app::App;
 use crate::assistant::Assistant;
@@ -56,6 +56,8 @@ pub struct Values {
     pub system_fonts: bool,
     pub focus_mode: bool,
     pub typewriter: bool,
+    /// Not in the window: it has its own commands.
+    pub zoom: Zoom,
     /// The words to write each day.
     pub daily_goal: Option<usize>,
     pub spelling_off: bool,
@@ -75,6 +77,7 @@ impl From<&Prefs> for Values {
             system_fonts: p.system_fonts,
             focus_mode: p.focus_mode,
             typewriter: p.typewriter,
+            zoom: p.zoom,
             daily_goal: p.daily_goal,
             spelling_off: p.spelling_off,
             grammar_off: p.grammar_off,
@@ -458,6 +461,40 @@ impl App {
         self.view.show_caret();
         // From the palette or the sidebar, the text takes the keyboard back; a window still open keeps it.
         if !self.settings.is_open() && !self.palette_is_open() {
+            self.view.focus();
+        }
+    }
+
+    /// Shows the document larger, smaller or in its normal size, and keeps it.
+    pub(crate) fn change_zoom(&mut self, ctx: &Context, cmd: Command) {
+        let zoom = match cmd {
+            Command::ZoomIn => self.values.zoom.larger(),
+            Command::ZoomOut => self.values.zoom.smaller(),
+            _ => Zoom::default(),
+        };
+        if zoom != self.values.zoom {
+            self.values.zoom = zoom;
+            self.change_prefs(|p| p.zoom = zoom);
+            ctx.request_repaint();
+        }
+    }
+
+    /// The zoom, in the status bar: a button back to the normal size.
+    pub(crate) fn zoom_button(&mut self, ui: &mut Ui) {
+        let cmd = Command::ZoomReset;
+        let percent = format!("{} %", self.values.zoom.percent());
+        let keys = [Command::ZoomIn, Command::ZoomOut, cmd].map(|c| {
+            let keys = c.shortcut_text(ui.ctx()).unwrap_or_default();
+            format!("{} ({keys})", c.name())
+        });
+        let r = ui
+            .add(egui::Button::new(&percent).frame(false))
+            .on_hover_text(keys.join("\n"));
+        r.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, true, format!("{} {percent}", tr("Zoom")))
+        });
+        if r.clicked() {
+            self.change_zoom(ui.ctx(), cmd);
             self.view.focus();
         }
     }

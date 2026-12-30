@@ -14,6 +14,7 @@ word-goal: 200
 - **Focus mode** (`F8`) dims everything but the block you are writing.
 - **Typewriter mode** (`Shift+F8`) keeps the line you are writing in the middle of the window.
 - **`F9`** hides the sidebar.
+- **Zoom** (`Ctrl++`, `Ctrl+-`) shows the document larger or smaller, and `Ctrl+0` in its normal size. The status bar shows the zoom; click it to go back to 100 %. The file and its exports don't change.
 
 ![Focus mode: only the current block stands out](attachments/focus-mode.png){width=80%}
 

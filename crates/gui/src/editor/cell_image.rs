@@ -111,7 +111,7 @@ impl BlockText<'_> {
             Token::Wiki(w) => (alias_attrs(w.alias.as_deref()), w.shown()),
             _ => return None,
         };
-        let size = shown_size(&attrs, None, size?, room.text);
+        let size = shown_size(&attrs, None, size?, room.text, self.tokens.zoom);
         let most = room.cell.min(width - 1.0).max(8.0);
         let size = size * (most / size.x).min(1.0);
         let blank = self

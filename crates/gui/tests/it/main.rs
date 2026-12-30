@@ -28,6 +28,7 @@ mod settings;
 mod spelling;
 mod tables;
 mod writing;
+mod zoom;
 
 /// The height of the popup on screen.
 fn popup_height(ctx: &egui::Context) -> Option<f32> {

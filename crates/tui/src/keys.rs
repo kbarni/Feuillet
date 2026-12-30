@@ -24,11 +24,21 @@ const OWN: [Act; 5] = [Act::Copy, Act::Cut, Act::Paste, Act::Save, Act::Quit];
 
 /// Every command, in the palette's order.
 pub fn all() -> impl Iterator<Item = Act> {
-    // These are the desktop app's only.
-    let here = |c: &Command| {
-        !matches!(c, Command::MapView | Command::CheckUpdates | Command::Print) && !c.is_idea()
-    };
-    ALL.into_iter().filter(here).map(Act::Core).chain(OWN)
+    ALL.into_iter().filter(is_here).map(Act::Core).chain(OWN)
+}
+
+/// Whether the terminal has a command: some are the desktop app's only.
+fn is_here(c: &Command) -> bool {
+    !c.is_idea()
+        && !matches!(
+            c,
+            Command::MapView
+                | Command::CheckUpdates
+                | Command::Print
+                | Command::ZoomIn
+                | Command::ZoomOut
+                | Command::ZoomReset
+        )
 }
 
 /// The second keys.
@@ -170,7 +180,7 @@ impl Act {
                 .filter(|a| in_table || !matches!(a, Act::Core(Command::Table(_))))
                 .find(|a| a.shortcut() == Some(s))
                 .or_else(|| {
-                    let mut extra = ALIASES.iter();
+                    let mut extra = ALIASES.iter().filter(|(c, _)| is_here(c));
                     extra.find(|(_, a)| *a == s).map(|(c, _)| Act::Core(*c))
                 })
                 .or_else(|| {

@@ -176,6 +176,10 @@ pub enum Command {
     /// How the page is shown while writing: the block being written stands out, its line stays in the middle.
     FocusMode,
     TypewriterMode,
+    /// The size the document is shown in (the desktop app only: a terminal has its own).
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
     /// The document as the Markdown of its file, to read.
     SourceView,
     /// The document as a mind map ([`crate::map`]), and what only the map has: a new idea next to the chosen
@@ -209,7 +213,7 @@ pub enum Command {
     Import,
 }
 
-pub const ALL: [Command; 129] = [
+pub const ALL: [Command; 132] = [
     Command::SearchLibrary,
     Command::ToggleBacklinks,
     Command::GoBack,
@@ -258,6 +262,9 @@ pub const ALL: [Command; 129] = [
     Command::CheckUpdates,
     Command::FocusMode,
     Command::TypewriterMode,
+    Command::ZoomIn,
+    Command::ZoomOut,
+    Command::ZoomReset,
     Command::SourceView,
     Command::MapView,
     Command::IdeaBeside,
@@ -343,13 +350,19 @@ pub const ALL: [Command; 129] = [
 ];
 
 /// Extra keys for a command, besides its main shortcut (not shown).
-pub const ALIASES: [(Command, Shortcut); 4] = [
+pub const ALIASES: [(Command, Shortcut); 8] = [
     (Command::Redo, Shortcut::ctrl(Key::Char('Y'))),
     // The key of the full stop on a French keyboard, where Shift makes it one.
     (Command::Corrections, Shortcut::ctrl(Key::Char(';'))),
     // The key of the slash there: Shift makes it one, and systems differ on which of the two they report.
     (Command::SourceView, Shortcut::ctrl(Key::Char('/')).shift()),
     (Command::SourceView, Shortcut::ctrl(Key::Char(':'))),
+    // The plus is on the key of the equals sign, with Shift, on French and English keyboards alike.
+    (Command::ZoomIn, Shortcut::ctrl(Key::Char('+')).shift()),
+    (Command::ZoomIn, Shortcut::ctrl(Key::Char('='))),
+    (Command::ZoomIn, Shortcut::ctrl(Key::Char('=')).shift()),
+    // Digits are typed with Shift on a French keyboard.
+    (Command::ZoomReset, Shortcut::ctrl(Key::Char('0')).shift()),
 ];
 
 impl Command {
@@ -459,6 +472,9 @@ impl Command {
             Command::CheckUpdates => tr("Check for updates"),
             Command::FocusMode => tr("Focus mode: only the current block stands out"),
             Command::TypewriterMode => tr("Typewriter mode: the current line stays in the middle"),
+            Command::ZoomIn => tr("Zoom in: larger text"),
+            Command::ZoomOut => tr("Zoom out: smaller text"),
+            Command::ZoomReset => tr("Zoom back to 100 %"),
             Command::SourceView => tr("Show the Markdown source or go back"),
             Command::MapView => tr("Show the mind map or go back"),
             Command::IdeaBeside => tr("Mind map: add an idea beside this one"),
@@ -588,6 +604,9 @@ impl Command {
             Command::About | Command::CheckUpdates => return None,
             Command::FocusMode => plain(Key::F(8)),
             Command::TypewriterMode => plain(Key::F(8)).shift(),
+            Command::ZoomIn => ctrl('+'),
+            Command::ZoomOut => ctrl('-'),
+            Command::ZoomReset => ctrl('0'),
             Command::SourceView => ctrl('/'),
             Command::MapView => ctrl('M'),
             // These work in the map only ([`Command::is_idea`]).
@@ -684,6 +703,9 @@ impl Command {
                 | Command::CheckUpdates
                 | Command::FocusMode
                 | Command::TypewriterMode
+                | Command::ZoomIn
+                | Command::ZoomOut
+                | Command::ZoomReset
                 | Command::SourceView
                 | Command::MapView
                 | Command::WordGoal

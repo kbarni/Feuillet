@@ -2485,3 +2485,18 @@ msgstr "Le document est ouvert dans votre lecteur de PDF : imprimez-le de là."
 
 msgid "Can't print:"
 msgstr "Impossible d’imprimer :"
+
+msgid "Zoom in: larger text"
+msgstr "Agrandir le texte (zoom avant)"
+
+msgid "Zoom out: smaller text"
+msgstr "Réduire le texte (zoom arrière)"
+
+msgid "Zoom back to 100 %"
+msgstr "Revenir au zoom de 100 %"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "The language of the document, for spelling and typography: its property lang, or else the one chosen in the settings, under Spelling."
+msgstr "La langue du document, pour l’orthographe et la typographie : sa propriété lang, ou sinon celle choisie dans les réglages, sous Orthographe."

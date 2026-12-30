@@ -130,7 +130,13 @@ impl ImageState {
 // ---- layout ------------------------------------------------------------------------------------------
 
 /// The picture a block shows, placed in a text column of `width`.
-pub fn picture(b: &Block, width: f32, pictures: &Pictures, numbers: &Numbers) -> Option<Picture> {
+pub fn picture(
+    b: &Block,
+    width: f32,
+    zoom: f32,
+    pictures: &Pictures,
+    numbers: &Numbers,
+) -> Option<Picture> {
     let source = Source::of(b)?;
     let (attrs, align) = match &b.kind {
         BlockKind::Image { attrs, .. } => (attrs.clone(), align_of(attrs)),
@@ -139,7 +145,7 @@ pub fn picture(b: &Block, width: f32, pictures: &Pictures, numbers: &Numbers) ->
     let size = match pictures.status(&source) {
         Status::Ready(natural, _) => {
             let resized = pictures.resizing(b.id).map(|w| w / 100.0 * width);
-            shown_size(&attrs, resized, natural, width)
+            shown_size(&attrs, resized, natural, width, zoom)
         }
         _ => vec2(BOX.x.min(width), BOX.y),
     };
@@ -174,16 +180,17 @@ pub(super) fn alias_attrs(alias: Option<&str>) -> Attrs {
     attrs
 }
 
-/// A picture's size on the page: what its attributes say, its own size otherwise, never wider than the
-/// text.
+/// A picture's size on the page: what its attributes say, its own size otherwise, `zoom` times as large as
+/// the text is, never wider than the text.
 pub(super) fn shown_size(
     attrs: &Attrs,
     resized: Option<f32>,
     natural: Vec2,
     text_width: f32,
+    zoom: f32,
 ) -> Vec2 {
-    let natural = natural.max(Vec2::splat(1.0));
-    let given = |key| attrs.get(key).and_then(|v| length(v, text_width));
+    let natural = natural.max(Vec2::splat(1.0)) * zoom;
+    let given = |key| attrs.get(key).and_then(|v| length(v, text_width, zoom));
     let size = match (resized.or(given("width")), given("height")) {
         (Some(w), Some(h)) if resized.is_none() => vec2(w, h),
         (Some(w), _) => vec2(w, w * natural.y / natural.x),
@@ -195,13 +202,13 @@ pub(super) fn shown_size(
 
 /// A Pandoc length in points of the screen (96 to the inch, as browsers count): `70%` of the text's width,
 /// `5cm`, `40mm`, `2in`, `200pt`, `300px` or `300`. The export reads the same ones.
-fn length(v: &str, text_width: f32) -> Option<f32> {
+fn length(v: &str, text_width: f32, zoom: f32) -> Option<f32> {
     let split = v
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(v.len());
     let n: f32 = v[..split].parse().ok()?;
     let points = match &v[split..] {
-        "%" => n / 100.0 * text_width,
+        "%" => return Some(n / 100.0 * text_width).filter(|p| p.is_finite() && *p > 0.0),
         "cm" => n * 96.0 / 2.54,
         "mm" => n * 96.0 / 25.4,
         "in" => n * 96.0,
@@ -209,7 +216,7 @@ fn length(v: &str, text_width: f32) -> Option<f32> {
         "px" | "" => n,
         _ => return None,
     };
-    (points.is_finite() && points > 0.0).then_some(points)
+    Some(points * zoom).filter(|p| p.is_finite() && *p > 0.0)
 }
 
 /// The caption under a picture: one part as wide as the text, so a click anywhere beside it lands in it.
@@ -640,7 +647,7 @@ impl EditorView {
                 Ok(_) => format!("{width}%"),
                 Err(_) => width.to_owned(),
             };
-            if width.is_empty() || length(&width, 100.0).is_some() {
+            if width.is_empty() || length(&width, 100.0, 1.0).is_some() {
                 self.set_width(f.block, &width, now);
             }
         }
@@ -1058,15 +1065,20 @@ mod tests {
     #[test]
     fn a_picture_keeps_its_proportions_and_never_passes_the_text() {
         let natural = vec2(400.0, 200.0);
-        let size = |attrs: &str| {
+        let zoomed = |attrs: &str, zoom: f32| {
             let attrs = Attrs::parse(attrs).unwrap_or_default();
-            shown_size(&attrs, None, natural, 1000.0)
+            shown_size(&attrs, None, natural, 1000.0, zoom)
         };
+        let size = |attrs: &str| zoomed(attrs, 1.0);
         assert_eq!(size("{}"), natural);
         assert_eq!(size("{width=50%}"), vec2(500.0, 250.0));
         assert_eq!(size("{height=100px}"), vec2(200.0, 100.0));
         assert_eq!(size("{width=1in}").x, 96.0);
         assert_eq!(size("{width=300%}"), vec2(1000.0, 500.0));
         assert_eq!(size("{width=large}"), natural, "an unknown unit is ignored");
+        // The width of the text has the zoom already.
+        assert_eq!(zoomed("{width=50%}", 2.0), size("{width=50%}"));
+        assert_eq!(zoomed("{width=1in}", 2.0), 2.0 * size("{width=1in}"));
+        assert_eq!(zoomed("{}", 2.0), 2.0 * natural);
     }
 }

@@ -175,9 +175,9 @@ impl EditorView {
         true
     }
 
-    /// How far the document is scrolled, to come back to with [`EditorView::scroll_to`].
+    /// How far the document is scrolled, whatever the zoom, to come back to with [`EditorView::scroll_to`].
     pub fn scroll(&self) -> f32 {
-        self.scroll
+        self.scroll / self.zoom
     }
 
     /// Scrolls to a place given by [`EditorView::scroll`] on the next frame.

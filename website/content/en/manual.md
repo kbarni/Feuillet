@@ -35,7 +35,7 @@ Press `Ctrl+P` and type a few letters of what you want. This is the [palette](#g
 - **The sidebar**, on the left, has four tabs: *Folder*, *Outline*, *Search* and *Properties*. `F9` shows or hides it.
 - **Round buttons**, at the bottom of the strip on the left, open the palette, the settings, this manual (`F1`) and *About Feuillet*. The manual opens as a folder of its own, a copy in which you can try things; to go back to yours, choose it in the palette (`Ctrl+P`).
 - **The page** is in the middle.
-- **The status bar**, at the bottom, tells whether the document is saved and counts its words and characters. With text selected, it counts the selection too.
+- **The status bar**, at the bottom, tells whether the document is saved and counts its words and characters. With text selected, it counts the selection too. On the right are the document's language and the zoom.
 
 #### Make it yours {#first-steps-make-it-yours}
 
@@ -303,6 +303,7 @@ Each rule can be turned off in the settings, under *Typography*. `Ctrl+Z` right 
 - **Focus mode** (`F8`) dims everything but the block you are writing.
 - **Typewriter mode** (`Shift+F8`) keeps the line you are writing in the middle of the window.
 - **`F9`** hides the sidebar.
+- **Zoom** (`Ctrl++`, `Ctrl+-`) shows the document larger or smaller, and `Ctrl+0` in its normal size. The status bar shows the zoom; click it to go back to 100 %. The file and its exports don't change.
 
 ![Focus mode: only the current block stands out](focus)
 
@@ -630,6 +631,9 @@ The palette (`Ctrl+P`) shows the shortcut of every command that has one. On a Ma
 | `Ctrl+Shift+Y` | Version history          |
 | `F8`           | Focus mode               |
 | `Shift+F8`     | Typewriter mode          |
+| `Ctrl++`       | Larger text              |
+| `Ctrl+-`       | Smaller text             |
+| `Ctrl+0`       | Text at its normal size  |
 | `Ctrl+M`       | Mind map                 |
 | `Ctrl+/`       | Markdown source          |
 | `Ctrl+,`       | Settings                 |

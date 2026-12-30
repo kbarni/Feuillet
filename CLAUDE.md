@@ -210,7 +210,8 @@ The app is offline and private (design §1.4). These rules keep it that way.
   its caret. The tree and its commands (add, move, put under, turn into a list item or a heading, delete) are
   `core::map`; the drawing, keys and mouse `gui/src/map.rs`. Text under a heading is shown shortened and is edited on
   the page. Its own commands (`Command::is_idea`) have shortcuts that mean something else on the page.
-  While writing: focus mode (`F8`) and typewriter mode (`Shift+F8`), both in `gui/src/editor/mod.rs`; the Markdown
+  While writing: focus mode (`F8`) and typewriter mode (`Shift+F8`), both in `gui/src/editor/mod.rs`; the zoom of the document (`Ctrl++`, `Ctrl+-`, `Ctrl+0`;
+  `Tokens::zoomed`), kept in the preferences and shown in the status bar; the Markdown
   source, read-only (`Ctrl+/`, `gui/src/source.rs`, its syntax found by `md::source`); a word goal, the property
   `word-goal` (`core::props`, `gui/src/goal.rs`), and a daily goal for all documents, a preference (the words are
   counted by `store::session`, today's number kept by `store::daily`).

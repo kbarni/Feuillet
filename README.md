@@ -19,7 +19,7 @@ to long-form, academic, and scientific writing, as well as simple note-taking an
 - Every command is in the palette (`Ctrl+P`) with its shortcut; everything works from the keyboard.
 - Mind map (`Ctrl+M`): the headings and lists of a document as a map, to put ideas in order before writing. It is the
   same Markdown file, so the map is already the outline of the text.
-- Focus mode (`F8`), typewriter mode (`Shift+F8`), word goals for a document or for each day, six themes.
+- Focus mode (`F8`), typewriter mode (`Shift+F8`), zoom (`Ctrl++`, `Ctrl+-`), word goals for a document or for each day, six themes.
 - Notes to self in the text (`Ctrl+Shift+N`), which are never exported.
 - A book layout (`layout: book`) for novels and stories: indented paragraphs, scene breaks and chapters on new pages, in every export.
 - Spelling with your system's Hunspell dictionaries, and typography while you type: the quotes of each

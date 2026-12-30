@@ -56,6 +56,41 @@ impl Theme {
     }
 }
 
+/// The size the document is shown in, in percent of its normal one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Zoom(u16);
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+impl Zoom {
+    const STEPS: [u16; 13] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
+    /// The zoom of this many percent, or the nearest there is.
+    pub fn new(percent: u16) -> Self {
+        Self(percent.clamp(Self::STEPS[0], Self::STEPS[Self::STEPS.len() - 1]))
+    }
+
+    pub fn percent(self) -> u16 {
+        self.0
+    }
+
+    /// The next step up; the largest stays as it is.
+    pub fn larger(self) -> Self {
+        let next = Self::STEPS.into_iter().find(|s| *s > self.0);
+        next.map_or(self, Self)
+    }
+
+    /// The next step down; the smallest stays as it is.
+    pub fn smaller(self) -> Self {
+        let next = Self::STEPS.into_iter().rev().find(|s| *s < self.0);
+        next.map_or(self, Self)
+    }
+}
+
 /// The typography rules that are on by default, by their names in the file, where those turned off are listed.
 fn typography_rules(o: &mut Options) -> [(&'static str, &mut bool); 5] {
     [
@@ -90,6 +125,7 @@ pub struct Prefs {
     pub focus_mode: bool,
     /// The line being written stays in the middle of the page.
     pub typewriter: bool,
+    pub zoom: Zoom,
     /// The words to write each day, if there is a goal.
     pub daily_goal: Option<usize>,
     /// Spelling isn't checked.
@@ -136,6 +172,7 @@ impl Prefs {
                 Some(("fonts", v)) => p.system_fonts = v.trim() == "system",
                 Some(("focus-mode", v)) => p.focus_mode = v.trim() == "on",
                 Some(("typewriter", v)) => p.typewriter = v.trim() == "on",
+                Some(("zoom", v)) => p.zoom = v.trim().parse().map(Zoom::new).unwrap_or_default(),
                 Some(("daily-goal", v)) => p.daily_goal = parse_goal(v),
                 Some(("spelling", v)) => p.spelling_off = v.trim() == "off",
                 Some(("grammar", v)) => p.grammar_off = v.trim() == "off",
@@ -197,6 +234,9 @@ impl Prefs {
             if on {
                 text.push_str(&format!("{key}=on\n"));
             }
+        }
+        if self.zoom != Zoom::default() {
+            text.push_str(&format!("zoom={}\n", self.zoom.percent()));
         }
         if let Some(n) = self.daily_goal {
             text.push_str(&format!("daily-goal={n}\n"));

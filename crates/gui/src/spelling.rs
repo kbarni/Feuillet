@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use egui::{Context, Ui};
+use feuillet_core::i18n::Language;
 use feuillet_core::{Typography, props};
 use feuillet_proof::{Checker, Grammar, Proof, Status, installed, system_language};
 use feuillet_store::words;
@@ -163,6 +164,12 @@ impl App {
         self.spelling.installed = Some(files.into_iter().map(|f| f.name).collect());
     }
 
+    /// In the status bar: the document's language.
+    pub(crate) fn language_status(&mut self, ui: &mut Ui) {
+        ui.label(language_name(&self.document_language()))
+            .on_hover_text(tr(LANGUAGE_HELP));
+    }
+
     /// In the status bar: why the document isn't checked, when it should be.
     pub(crate) fn spelling_status(&self, ui: &mut Ui) {
         if let Some(text) = self.spelling.proof.checker.as_ref().and_then(trouble) {
@@ -170,6 +177,27 @@ impl App {
             ui.label(egui::RichText::new(text).weak())
                 .on_hover_text(tr(HELP));
         }
+    }
+}
+
+const LANGUAGE_HELP: &str = mark(
+    "The language of the document, for spelling and typography: its property lang, or else the one chosen in the settings, under Spelling.",
+);
+
+/// A language's own name, with its tag when that says more (`English (en_GB)`); the tag alone for a language
+/// that has no name here.
+fn language_name(tag: &str) -> String {
+    match Language::from_tag(tag) {
+        // The interface's Portuguese is Brazil's; the document's may not be.
+        Some(l) => {
+            let name = l.name().split(" (").next().unwrap_or_default();
+            if tag == l.code() {
+                name.to_owned()
+            } else {
+                format!("{name} ({tag})")
+            }
+        }
+        None => tag.to_owned(),
     }
 }
 
@@ -187,5 +215,17 @@ pub(crate) fn trouble(checker: &Checker) -> Option<String> {
         Status::Missing => Some(format!("{} {language}", tr("No spelling dictionary for"))),
         Status::Failed(e) => Some(format!("{}: {e}", tr("Spelling isn't checked"))),
         Status::Off | Status::Loading | Status::Ready(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::language_name;
+
+    #[test]
+    fn a_language_is_named_with_the_country_of_its_tag_only() {
+        assert_eq!(language_name("pt"), "Português");
+        assert_eq!(language_name("pt_PT"), "Português (pt_PT)");
+        assert_eq!(language_name("hu_HU"), "hu_HU");
     }
 }

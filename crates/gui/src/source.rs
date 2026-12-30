@@ -17,8 +17,8 @@ pub(crate) struct Source {
     text: String,
     /// The document revision and the saved one it was written at.
     at: Option<(u64, Option<u64>)>,
-    /// The text laid out: for this width, scale and colour of text.
-    galley: Option<(f32, f32, egui::Color32, Arc<Galley>)>,
+    /// The text laid out: for this width, scale and zoom, and colour of text.
+    galley: Option<(f32, [f32; 2], egui::Color32, Arc<Galley>)>,
     /// The caret was put where it is on the page.
     placed: bool,
 }
@@ -93,7 +93,8 @@ impl App {
                     }
                     let galley = &mut s.galley;
                     let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
-                        let key = (wrap, ui.ctx().pixels_per_point(), tokens.text);
+                        let scale = [ui.ctx().pixels_per_point(), tokens.zoom];
+                        let key = (wrap, scale, tokens.text);
                         if let Some((w, p, c, g)) = galley
                             && (*w, *p, *c) == key
                         {

@@ -28,11 +28,13 @@ const MIN_ZOOM: f32 = 0.2;
 /// A map that fits at this size is shown whole when it opens.
 const READABLE: f32 = 0.7;
 
+/// What the cards were laid out for: a revision, a scale and the zoom of the text, and the tokens' colours.
+type LaidFor = (u64, [f32; 2], crate::theme::Colours);
+
 #[derive(Debug, Default)]
 pub(crate) struct MapView {
     map: Option<(u64, Map)>,
-    /// The cards, for a revision, a scale and the tokens' colours.
-    laid: Option<(u64, f32, crate::theme::Colours, Arc<Vec<Card>>)>,
+    laid: Option<(LaidFor, Arc<Vec<Card>>)>,
     /// The part of the map on screen, and the size it is shown in; `None` before the first frame.
     view: Option<(Rect, Vec2)>,
     /// The centre has the keyboard, and isn't a block.
@@ -752,14 +754,17 @@ impl MapView {
     }
 
     fn cards(&mut self, ui: &Ui, doc: &Document, name: &str, tokens: &Tokens) -> Arc<Vec<Card>> {
-        let (rev, scale) = (doc.revision(), ui.ctx().pixels_per_point());
-        if let Some((r, s, c, cards)) = &self.laid
-            && (*r, *s, *c) == (rev, scale, tokens.colours)
+        let scale = [ui.ctx().pixels_per_point(), tokens.zoom];
+        let key = (doc.revision(), scale, tokens.colours);
+        if let Some((laid, cards)) = &self.laid
+            && *laid == key
         {
             return Arc::clone(cards);
         }
+        // The cards move when their size changes: the chosen one stays in view.
+        self.reveal |= self.laid.as_ref().is_some_and(|l| l.0.1 != scale);
         let cards = Arc::new(lay_out(ui, doc, self.tree(doc), name, tokens));
-        self.laid = Some((rev, scale, tokens.colours, Arc::clone(&cards)));
+        self.laid = Some((key, Arc::clone(&cards)));
         cards
     }
 
